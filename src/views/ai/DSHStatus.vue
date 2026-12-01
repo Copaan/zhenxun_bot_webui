@@ -5,7 +5,7 @@
       <span class="overview-dot" />
       <div class="overview-main"><strong>{{ status ? statusLabel : loading ? '正在读取状态…' : '状态未读取' }}</strong><span v-if="status" class="muted">{{ sdk ? '独立 SDK' : '桌面端' }}<template v-if="status.version"> · v{{ status.version }}</template></span></div>
       <div v-if="status && status.connected" class="overview-chips"><span class="ready-chip" :class="{ 'is-ready': !statusStale }">传输{{ statusStale ? '待确认' : '已连通' }}</span><span :class="['ready-chip', { 'is-ready': chatReady }]"><i :class="chatReady ? 'el-icon-check' : 'el-icon-minus'" />普通聊天</span><span :class="['ready-chip', { 'is-ready': nativeReady }]"><i :class="nativeReady ? 'el-icon-check' : 'el-icon-minus'" />{{ sdk ? (status.permission_pending ? '原生 Agent · 权限待切换' : '原生 Agent') : '新建托管 Agent' }}</span><span v-if="!sdk" :class="['ready-chip', { 'is-ready': connectionReady && status.native_ready }]">已有原生会话转发组件</span><span v-if="sdk" :class="['ready-chip', { 'is-ready': status.permission === 'full' ? fullReady : sandboxReady }]"><i :class="status.permission === 'full' ? 'el-icon-unlock' : 'el-icon-lock'" />{{ permissionLabel }}</span></div>
-      <el-dropdown v-if="status && sdk" trigger="click" @command="hostCommand"><el-button size="small" :disabled="statusStale || configSaving || Boolean(busy)">宿主操作 <i class="el-icon-arrow-down el-icon--right" /></el-button><el-dropdown-menu slot="dropdown"><el-dropdown-item command="agent" icon="el-icon-video-play" :disabled="statusStale || configSaving || Boolean(busy)">启动原生 Agent</el-dropdown-item><el-dropdown-item command="stop" icon="el-icon-switch-button" :disabled="statusStale || configSaving || Boolean(busy) || !status.connected || status.project_owned === false">{{ status.project_owned === false ? "此宿主不归本项目管理" : "停止 SDK 宿主" }}</el-dropdown-item></el-dropdown-menu></el-dropdown>
+      <el-dropdown v-if="status && sdk" trigger="click" @command="hostCommand"><el-button size="small" :disabled="statusStale || configSaving || Boolean(busy)">宿主操作 <i class="el-icon-arrow-down el-icon--right" /></el-button><el-dropdown-menu slot="dropdown"><el-dropdown-item command="agent" icon="el-icon-video-play" :disabled="statusStale || configSaving || Boolean(busy)">启动原生 Agent</el-dropdown-item><el-dropdown-item v-if="status.legacy_stop_available" command="stop-legacy" icon="el-icon-warning-outline">强制停止旧宿主</el-dropdown-item><el-dropdown-item v-else command="stop" icon="el-icon-switch-button" :disabled="statusStale || configSaving || Boolean(busy) || !status.connected || status.project_owned === false">{{ status.project_owned === false ? "此宿主不归本项目管理" : "停止 SDK 宿主" }}</el-dropdown-item></el-dropdown-menu></el-dropdown>
       <p v-if="status && (!status.connected || status.mapping_trusted === false)" class="overview-note">{{ status.reason }}</p>
       <p v-else-if="status && !sdk && status.login_state === 'signed-out'" class="overview-note">请先在 DSH 桌面完成登录。</p>
       <p v-if="!sdk && status && status.chat_compaction_declared === true" class="overview-note">普通聊天预设已声明原生压缩；实际缩减见单轮记录。</p>
@@ -78,7 +78,7 @@ export default {
     configurationSaved() { this.error = '配置已保存，正在重新确认执行器状态；当前显示上次结果。' },
     connectionStatus(status) { this.status = status; this.statusStale = false; this.error = ''; this.$emit('status', status) },
     async refreshAll() { if (this.configSaving || this.busy) return; await this.$refs.connection?.refresh(); await this.load() },
-    hostCommand(action) { if (action === 'agent') this.hostAction('start', 'agent'); else if (action === 'stop') this.hostAction('stop') },
+    hostCommand(action) { if (action === 'agent') this.hostAction('start', 'agent'); else if (['stop', 'stop-legacy'].includes(action)) this.hostAction(action) },
     async stopRun(row) {
       if (this.statusStale || this.configSaving || this.busy || this.choice.busy || this.disposed || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
       this.invalidate()
@@ -97,14 +97,16 @@ export default {
     },
     async hostAction(action, mode = 'chat') {
       if (this.statusStale || this.configSaving || this.busy || this.choice.busy || this.disposed || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
-      if (action === 'stop') {
+      if (action === 'stop-legacy') {
+        try { await this.$confirm('此操作会中断旧宿主的聊天和个人 Agent。外部操作无法撤销；旧任务不会重放。下次使用时自动启动新宿主。', '强制停止旧宿主', { type: 'warning', confirmButtonText: '确认强制停止' }) } catch (_) { return }
+      } else if (action === 'stop') {
         try { await this.$confirm('停止独立 SDK 宿主会关闭其全部会话及后台能力；不影响 DSH 桌面。请先确认原生后台工作。', '停止 SDK 宿主', { type: 'warning' }) } catch (_) { return }
       }
       if (this.statusStale || this.configSaving || this.busy || this.choice.busy || this.disposed || !hasValidAuthToken()) return
       const epoch = businessNetworkEpoch(), token = getAuthToken()
       this.busy = 'host'
       try {
-        const response = await this.postRequest(this.url('/dsh/host/' + action), { mode, ...(action === 'stop' ? { expected_boot: this.status.host_boot } : {}) }, QUIET)
+        const response = await this.postRequest(this.url('/dsh/host/' + action), { mode, ...(action !== 'start' ? { expected_boot: this.status.host_boot } : {}) }, QUIET)
         if (this.statusStale || this.configSaving || this.disposed || document.hidden || !hasValidAuthToken() || epoch !== businessNetworkEpoch() || token !== getAuthToken()) return
         if (!response.suc) throw new Error(response.info)
         if (action === 'stop' && !response.data?.stopped) this.$message.warning(response.info || '宿主停止结果待核验。')
