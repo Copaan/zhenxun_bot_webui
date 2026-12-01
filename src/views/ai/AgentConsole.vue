@@ -39,7 +39,7 @@
             <el-button size="small" type="danger" plain icon="el-icon-switch-button" :loading="stopping" :disabled="run.answering" @click="stop(run)">停止本轮</el-button>
             <small class="muted">5 分钟内未处理视为拒绝</small>
           </div><template v-else><el-input v-model="run.answer" type="textarea" :rows="2" maxlength="4000" placeholder="回答本轮问题；停止对话会取消等待" /><el-button size="small" :loading="run.answering" :disabled="!run.answer.trim()" @click="answerQuestion(run)">提交回答</el-button></template></div>
-        <small v-if="!run.done" class="run-footer muted"><i class="el-icon-loading"></i> {{ run.question ? (run.question.kind === 'approval' ? '等待你的批准' : '等待你的回答') : run.retry ? (run.retry.state === 'waiting' ? '等待 ' + run.retry.delay_seconds + ' 秒后尝试 ' : '正在尝试 ') + run.retry.attempt + '/5' : '生成中' }}</small>
+        <small v-if="!run.done" class="run-footer muted"><i class="el-icon-loading"></i> {{ run.question ? (run.question.kind === 'approval' ? '等待你的批准' : '等待你的回答') : run.retry ? (run.retry.state === 'waiting' ? '等待 ' + run.retry.delay_seconds + ' 秒后尝试 ' : '正在尝试 ') + (run.retry.scope === 'run' ? '本轮第 ' + run.retry.retry + '/' + run.retry.max_retries + ' 次重试' : run.retry.attempt + '/5') : '生成中' }}</small>
         <small v-else class="run-footer" :class="{ error: run.done.error }">{{ footerText(run.done) }}</small>
         <p v-if="run.done && run.done.agent_requested && run.done.agent_available === false" class="muted">Agent 工具未启用：{{ run.done.agent_unavailable_reason || "当前授权或人设没有可用工具" }}</p>
         <p v-if="run.done && run.done.diagnostics && run.done.diagnostics.operation_uncertain" class="error">部分外部操作结果待核查，系统没有自动重试。</p>

@@ -28,7 +28,7 @@
           <div class="save-actions"><p v-if="error" class="action-error" role="alert">{{ error }}</p><el-button v-if="panelId" type="danger" plain :disabled="cannotPublish" @click="deletePanel">删除面板</el-button><el-button type="primary" :loading="busy" :disabled="cannotPublish || !(panelId ? panelRevision : panelsRevision)" @click="publishPanel">{{ panelId ? '发布修改' : '创建面板' }}</el-button></div>
         </el-tab-pane>
         <el-tab-pane label="图文回复" name="cards">
-          <p class="hint">用户发「菜单」时回复带图片和按钮的卡片；「帮助／help／功能」仍显示原帮助。也可以设置加好友、入群时的欢迎，默认关闭，需单独启用。</p>
+          <p class="hint">启用替换后，「菜单／帮助／help／功能」均使用按钮卡片；关闭时使用原帮助。查询具体插件不受影响。也可以设置加好友、入群时的欢迎，默认关闭，需单独启用。</p>
           <el-radio-group v-model="cardKind" size="small" :disabled="busy"><el-radio-button label="help">菜单卡片</el-radio-button><el-radio-button label="welcome_friend">好友欢迎</el-radio-button><el-radio-button label="welcome_group">入群欢迎</el-radio-button></el-radio-group>
           <div class="draft-actions"><el-button size="small" :disabled="locked" @click="exampleDraft">使用示例</el-button><el-select v-model="copyKind" size="small" :disabled="locked" placeholder="从其他卡片复制" @change="copyCard"><el-option v-for="(label, kind) in cardNames" v-show="kind !== cardKind" :key="kind" :value="kind" :label="label" /></el-select><span class="hint">复制不会自动开启欢迎回复。</span></div>
           <QQCardEditor v-if="tab === 'cards'" :key="appId + cardKind" :card.sync="cards[cardKind]" :commands="commands" :kind="cardKind" :disabled="locked" />

@@ -73,7 +73,7 @@
       <el-tab-pane label="按群设置" name="groups" lazy>
         <section class="zx-panel">
           <div class="zx-section-heading"><div><h2>群基础设置</h2><p>这里是各账号继承的群基础设置。账号场景的显式覆盖优先；需单独修改模型、执行器或开关时，请选择“账号场景设置”。</p></div><el-input v-model="groupSearch" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
-          <el-table :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
+          <el-table ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
             <el-table-column label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" /></template></el-table-column>
             <el-table-column label="群" min-width="150"><template #default="{ row }"><div>{{ row.group_name || "未命名" }}</div><small class="muted">{{ row.group_id }}</small></template></el-table-column>
             <el-table-column label="人设" min-width="130"><template #default="{ row }"><el-select v-model="row.persona_id" size="mini" clearable placeholder="默认"><el-option v-for="item in personas" :key="item.id" :label="item.enabled ? item.name : `${item.name}（停用）`" :value="item.id" /></el-select></template></el-table-column>
@@ -83,7 +83,7 @@
             <el-table-column label="语音回复" width="120"><template #default="{ row }"><el-select v-model="row.voice_reply" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in voiceNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
             <el-table-column label="知识库" min-width="220"><template #default="{ row }"><el-checkbox v-model="row.overrideKb" class="override">覆盖</el-checkbox><el-select v-if="row.overrideKb" v-model="row.kbs" size="mini" multiple placeholder="不使用知识库" class="words"><el-option v-for="kb in knowledgeBases" :key="kb.id" :label="kb.name" :value="kb.id" /></el-select><span v-else class="muted">全局</span></template></el-table-column>
             <el-table-column label="唤醒词" min-width="240"><template #default="{ row }"><el-checkbox v-model="row.overrideWords" class="override">覆盖</el-checkbox><el-select v-if="row.overrideWords" v-model="row.words" size="mini" multiple filterable allow-create default-first-option placeholder="不使用唤醒词" class="words" /><span v-else class="muted">全局</span></template></el-table-column>
-            <el-table-column label="" width="90"><template #default="{ row }"><el-button size="mini" type="primary" plain :loading="busy === `group-${row.group_id}`" @click="saveGroup(row)">保存</el-button></template></el-table-column>
+            <el-table-column label="" width="90"><template #default="{ row }"><el-button size="mini" type="primary" plain :loading="busy === `group-${row.group_id}`" @click="saveGroup(row)">保存</el-button><small role="status">{{ groupFeedback[row.group_id] }}</small></template></el-table-column>
           </el-table>
           <el-pagination v-if="filteredGroups.length > 20" :current-page.sync="groupPage" :page-size="20" :total="filteredGroups.length" layout="total, prev, pager, next" />
         </section>
@@ -124,13 +124,13 @@
         <section class="zx-panel">
           <div class="zx-section-heading"><div><h2>Agent 权限</h2><p>个人 Agent 按超管及入口开启。普通工具可按稳定工具标识收紧为仅超管。</p><p class="muted">循环次数、并行调用与工具结果长度在「AI 配置 → 运行设置 → Agent」中。<el-button type="text" size="mini" @click="$router.push({ path: '/ai', query: { section: 'settings', tab: 'agent' } })">打开</el-button></p></div><el-button type="primary" size="small" :loading="busy === 'agent'" :disabled="!agentDirty" @click="saveAgent">保存</el-button></div>
           <el-form label-position="top" class="agent-form">
-            <el-form-item label="仅超管可用的工具标识"><el-select v-model="agentDraft.restricted" multiple filterable allow-create default-first-option placeholder="输入完整工具标识"><el-option v-for="id in agentDraft.restricted" :key="id" :value="id" /></el-select></el-form-item>
+            <el-form-item label="仅超管可用的工具标识"><el-select class="tool-identifiers" v-model="agentDraft.restricted" multiple filterable allow-create default-first-option placeholder="输入完整工具标识"><el-option v-for="id in agentDraft.restricted" :key="id" :value="id" /></el-select></el-form-item>
           </el-form>
           <el-alert v-if="!agent.sandbox.ready" type="info" :closable="false" show-icon :title="`沙箱不可用（${agent.sandbox.reason}），沙箱工具不会提供给 Agent。`" />
         </section>
         <AIMcp @changed="loadAgent(true)" />
         <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>沙箱</h2><p>Agent 在独立的 Docker 容器中执行代码：每个会话一个容器，不挂载宿主目录，不继承宿主环境变量。</p></div><div class="heading-actions"><el-button size="small" icon="el-icon-refresh" :loading="busy === 'sandbox-load'" @click="loadSandbox()">检测</el-button><el-button type="primary" size="small" :loading="busy === 'sandbox'" :disabled="!sandboxDirty" @click="saveSandbox">保存</el-button></div></div>
+          <div class="zx-section-heading"><div><h2>内置 Agent · Docker 代码沙箱</h2><p>Agent 在独立的 Docker 容器中执行代码：每个会话一个容器，不挂载宿主目录，不继承宿主环境变量。</p></div><div class="heading-actions"><el-button size="small" icon="el-icon-refresh" :loading="busy === 'sandbox-load'" @click="loadSandbox()">检测</el-button><el-button type="primary" size="small" :loading="busy === 'sandbox'" :disabled="!sandboxDirty" @click="saveSandbox">保存</el-button></div></div>
           <div class="sandbox-status">
             <span><small class="muted">Docker</small><el-tag size="mini" :type="sandbox.docker.ok ? 'success' : 'danger'">{{ sandbox.docker.ok ? `已连接 ${sandbox.docker.version}` : "不可用" }}</el-tag></span>
             <span><small class="muted">镜像 {{ sandbox.image.name }}</small><el-tag size="mini" :type="sandbox.image.installed ? 'success' : 'warning'">{{ sandbox.image.installed ? `已安装 ${formatBytes(sandbox.image.size)}` : "未安装" }}</el-tag></span>
@@ -186,12 +186,21 @@
                 <p v-if="row.details.delivery.tool_conflicts && row.details.delivery.tool_conflicts.length" class="error-text">同名工具冲突：{{ row.details.delivery.tool_conflicts.join('、') }}</p>
                 <p class="muted">平台确认仅表示请求已被接受，不表示对方已阅读。</p>
               </template>
+              <template v-if="row.details.dsh">
+                <p v-if="row.details.dsh.compaction">原生压缩：{{ compactionLabel(row.details.dsh.compaction) }}</p>
+                <p v-if="row.details.dsh.pruned_results">原生工具结果裁剪：已替换 {{ row.details.dsh.pruned_results }} 条</p>
+                <p v-if="row.details.dsh.pressure" class="muted">会话开始前的记录：<span v-if="row.details.dsh.pressure.pressureTokens != null">上次输入 {{ row.details.dsh.pressure.pressureTokens }} tokens；</span><span v-if="row.details.dsh.pressure.projectedTokens != null">预计输入 {{ row.details.dsh.pressure.projectedTokens }} tokens；</span><span v-if="row.details.dsh.pressure.contextWindow">窗口 {{ row.details.dsh.pressure.contextWindow }} tokens</span></p>
+                <p v-if="row.details.dsh.recovery_committed === 'context_overflow'">上一轮上下文超限，本次新输入已切换到新的托管会话。</p>
+              </template>
+              <p v-if="row.details.dsh && row.details.dsh.model_error" class="error-text">模型请求失败：{{ row.details.dsh.model_error.code || '原因未报告' }}<span v-if="row.details.dsh.model_error.window"> · 上下文窗口 {{ row.details.dsh.model_error.window }}</span><span v-if="row.details.dsh.model_error.input"> · 单次输入 {{ row.details.dsh.model_error.input }}</span><span v-if="row.details.dsh.model_error.output"> · 预留输出 {{ row.details.dsh.model_error.output }}</span></p>
               <strong>本轮准备与注入</strong>
               <p>准备：{{ preparationLabel(row.details) }}</p>
               <p v-if="row.details && row.details.configuration">执行器：{{ runnerNames[row.details.configuration.executor] || row.details.configuration.executor }} · 人设：{{ row.persona || '内置默认' }} · 模型：{{ row.details.configuration.model || '未记录' }}</p>
               <p v-else class="muted">配置快照：未记录</p>
               <template v-if="row.details && row.details.injections">
-                <p>可用工具：{{ (row.details.injections.tools || []).join('、') || '无' }}</p>
+                <p>{{ row.details.dsh ? '拟提供工具' : '可用工具' }}：{{ (row.details.injections.tools || []).join('、') || '无' }}</p>
+                <p v-if="row.details.dsh && row.details.dsh.bridge_registered">守卫确认的真寻工具：{{ Object.keys(row.details.dsh.bridge_registered).join('、') || '无' }} · 联网搜索：{{ { native: '执行端原生', api: '真寻搜索服务', off: '未启用' }[row.details.dsh.search_source] }}</p>
+                <p v-if="row.details.dsh && row.details.dsh.model_tools">模型实际工具：{{ row.details.dsh.model_tools.join('、') || '无' }}</p>
                 <p v-if="row.details.injections.dynamic" class="muted">运行期提醒 · {{ row.details.injections.dynamic.count }} 项 / {{ row.details.injections.dynamic.characters }} 字符 · 仅本轮请求</p>
                 <p v-for="(source, index) in row.details.injections.sources || []" :key="`injection-${index}`" class="muted">{{ injectionSource(source.source) }} · {{ source.role }} · {{ source.count }} 项 / {{ source.characters }} 字符 · {{ source.temporary ? '仅本轮请求' : '随回复保存' }}</p>
               </template>
@@ -212,14 +221,14 @@
             <el-table-column label="输入" min-width="200"><template #default="{ row }"><span class="ellipsis">{{ row.input }}</span></template></el-table-column>
             <el-table-column prop="model" label="模型" min-width="150" />
             <el-table-column label="状态" width="160"><template #default="{ row }"><el-tag size="mini" :type="statusTypes[row.status]">{{ statusNames[row.status] || row.status }}</el-tag></template></el-table-column>
-            <el-table-column label="用量" width="150"><template #default="{ row }">{{ row.tools }} 次工具<small class="muted"> · {{ row.tokens }} tokens · {{ (row.duration / 1000).toFixed(1) }}s</small></template></el-table-column>
+            <el-table-column label="用量" width="150"><template #default="{ row }">{{ row.tools }} 次工具<small class="muted"> · 本轮累计 {{ row.tokens }} tokens · {{ (row.duration / 1000).toFixed(1) }}s</small></template></el-table-column>
           </el-table>
         </section>
       </el-tab-pane>
 
       <el-tab-pane label="会话" name="sessions" lazy>
         <section class="zx-panel usage">
-          <div class="zx-section-heading"><div><h2>今日用量</h2><p>{{ usage.day }} 共 {{ usage.total }} tokens，{{ usage.users }} 位用户</p></div><el-button size="small" icon="el-icon-refresh" @click="loadSessions">刷新</el-button></div>
+          <div class="zx-section-heading"><div><h2>今日用量</h2><p>{{ usage.day }} 共 {{ usage.total }} tokens，{{ usage.users }} 位用户</p></div><el-button size="small" icon="el-icon-refresh" @click="refreshSessions">刷新</el-button></div>
           <div class="usage-top"><span v-for="item in usage.top.slice(0, 10)" :key="item.user_id"><strong>{{ item.user_id }}</strong>{{ item.tokens }}</span></div>
         </section>
         <section class="zx-panel">
@@ -293,7 +302,7 @@ export default {
       loading: false, error: "", busy: "", configModule: "",
       sectionLoading: {}, sectionErrors: {}, loadedSections: {}, dataGeneration: 0, dataRequests: {}, disposed: false,
       providers: [], defaultChat: "", chatEnabled: false, switchRevision: "", chatExecutor: '', dshConnected: false,
-      personas: [], tools: [], skillList: [], knowledgeBases: [], groups: [], groupSearch: "", groupPage: 1,
+      personas: [], tools: [], skillList: [], knowledgeBases: [], groups: [], groupSearch: "", groupFeedback: {}, groupPage: 1,
       draft: emptyDraft(), original: emptyDraft(), tested: false,
       sessions: { total: 0, items: [] }, sessionQuery: { keyword: "", page: 1, page_size: 20 }, sessionLoading: false, summarizing: "", sessionBusy: "",
       usage: { day: "", total: 0, users: 0, top: [] }, detail: null, detailVisible: false,
@@ -361,11 +370,19 @@ export default {
     },
   },
   mounted() {
+    document.addEventListener("scroll", this.alignGroupSelect, true)
     if (this.$route.query.settings === BUILTIN) this.configModule = BUILTIN
     this.reload()
   },
-  beforeDestroy() { this.disposed = true; this.dataGeneration++; clearDirtyState("ai-chat"); clearInterval(this.agentTimer) },
+  beforeDestroy() { document.removeEventListener("scroll", this.alignGroupSelect, true); this.disposed = true; this.dataGeneration++; clearDirtyState("ai-chat"); clearInterval(this.agentTimer) },
   methods: {
+    alignGroupSelect(event) {
+      const input = document.activeElement
+      if (!this.$refs.groupTable?.$el.contains(input) || !event.target.contains?.(input)) return
+      const root = input.closest(".el-select")
+      const select = root && root.__vue__
+      if (select?.visible) select.$refs.popper?.updatePopper()
+    },
     async closeConfig() {
       this.configModule = ''
       if (this.$refs.dshPanel) return this.$refs.dshPanel.refreshAll()
@@ -374,6 +391,10 @@ export default {
         const state = await this.request("get", "/chat/switch")
         if (!this.disposed && generation === this.dataGeneration) this.applySwitch(state.data)
       } catch (_) { if (!this.disposed && generation === this.dataGeneration) this.chatExecutor = '' }
+    },
+    compactionLabel({ attempts, last, reduced }) {
+      const labels = { started: '未收到结束记录', replaced: '已替换，未收到结束记录', reduced: '已缩小', not_smaller: '摘要没有缩小上下文', failed: '失败', unconfirmed: '已结束，缩减未核实' }
+      return `${attempts} 次，确认缩小 ${reduced} 次；最近一次：${labels[last] || '未知'}`
     },
     preparationLabel(details) {
       const prep = details && details.preparation
@@ -423,7 +444,7 @@ export default {
       try {
         if (section === "persona") await Promise.all([this.loadTools(), this.loadKnowledgeBases()])
         if (section === "groups") await Promise.all([this.loadGroups(), this.loadKnowledgeBases()])
-        if (section === "sessions") await this.loadSessions(true)
+        if (section === "sessions") await this.refreshSessions(true)
         if (section === "agent") await Promise.all([this.loadAgent(false, true), this.loadSandbox(false, true)])
         if (section === "console" && !this.agentSaved) await this.loadAgent(true, true)
         if (!this.disposed && generation === this.dataGeneration) this.$set(this.loadedSections, section, true)
@@ -525,13 +546,12 @@ export default {
     async saveGroup(row) {
       const text = row.probabilityText.trim()
       const probability = text === "" ? null : Number(text)
-      if (probability !== null && !(probability >= 0 && probability <= 1)) { this.$message.error("插话判断概率应在 0 到 1 之间。"); return }
+      if (probability !== null && !(probability >= 0 && probability <= 1)) { this.$set(this.groupFeedback, row.group_id, "概率须在 0 到 1 之间"); return }
       this.busy = `group-${row.group_id}`
       try {
         const response = await this.request("put", `/chat/groups/${encodeURIComponent(row.group_id)}`, { active_probability: probability, wake_words: row.overrideWords ? row.words : null, model: row.model || null, voice_reply: row.voice_reply || null, knowledge_bases: row.overrideKb ? row.kbs : null, persona_id: row.persona_id || null, enabled: row.enabled })
-        this.$message.success(response.info)
-        await this.loadPersonas()
-      } catch (error) { this.fail(error, "群设置保存失败。") }
+        this.$set(this.groupFeedback, row.group_id, response.info || "已保存")
+      } catch (error) { this.$set(this.groupFeedback, row.group_id, apiErrorDetail(error, "群设置保存失败。")) }
       finally { this.busy = "" }
     },
     /**
@@ -650,13 +670,25 @@ export default {
       if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(1)} GB`
       return size >= 1024 ** 2 ? `${(size / 1024 ** 2).toFixed(1)} MB` : `${Math.round(size / 1024)} KB`
     },
+    async refreshSessions(propagate = false) {
+      await Promise.all([this.loadSessions(propagate), this.loadUsage()])
+    },
+    async loadUsage() {
+      const isCurrent = this.beginDataRead("usage")
+      try {
+        const response = await this.request("get", "/chat/usage")
+        if (isCurrent()) this.usage = response.data
+      } catch (error) {
+        if (isCurrent()) this.fail(error, "用量加载失败。")
+      }
+    },
     async loadSessions(propagate = false) {
       const isCurrent = this.beginDataRead("sessions")
       this.sessionLoading = true
       try {
-        const [sessions, usage] = await Promise.all([this.request("get", "/chat/sessions", this.sessionQuery), this.request("get", "/chat/usage")])
+        const sessions = await this.request("get", "/chat/sessions", this.sessionQuery)
         if (!isCurrent()) return
-        this.sessions = sessions.data; this.usage = usage.data
+        this.sessions = sessions.data
       } catch (error) {
         if (!isCurrent()) return
         if (propagate === true) throw error
@@ -733,6 +765,8 @@ export default {
 </script>
 
 <style scoped>
+.tool-identifiers { width: min(100%, 36rem); }
+.tool-identifiers ::v-deep .el-select__input { background: transparent; max-width: calc(100% - 2rem); }
 .ai-chat-page > .el-alert, .chat-tabs .el-alert { margin-bottom: 14px; }
 .zx-panel + .zx-panel { margin-top: 14px; }
 .muted { color: var(--text-color-secondary); font-size: 12px; }

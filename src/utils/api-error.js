@@ -1,5 +1,11 @@
 export const apiErrorDetail = (error, fallback) => {
   const detail = error?.response?.data?.detail
+  if (Array.isArray(detail)) {
+    return detail.map(issue => {
+      const key = (issue.loc || []).slice(-1)[0]
+      return (key || "字段") + "：" + (issue.msg || "格式不正确")
+    }).join("\n") || fallback
+  }
   if (typeof detail === "string") return detail
   if (detail && typeof detail === "object") {
     const issues = Array.isArray(detail.issues) ? detail.issues : []

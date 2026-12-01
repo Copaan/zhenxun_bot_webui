@@ -2,7 +2,7 @@
   <div class="card-layout">
     <div>
       <el-form label-position="top" :disabled="disabled" size="small">
-        <el-form-item label="启用此回复"><el-switch v-model="draft.enabled" /><span class="hint"> 保存后生效，不会立即发送。</span></el-form-item>
+        <el-form-item :label="kind === 'help' ? '用按钮卡片替换帮助菜单' : '启用此回复'"><el-switch v-model="draft.enabled" /><span class="hint"> 保存后生效，不会立即发送。</span></el-form-item>
         <el-form-item label="标题（纯文本）" :error="limitError(draft.title, 200)"><el-input v-model="draft.title" maxlength="200" /></el-form-item>
         <el-form-item label="图片地址（可选）" :error="draft.image_url && !safeUrl(draft.image_url) ? '请使用公网 HTTPS 图片直链' : ''"><el-input :value="draft.image_url" clearable placeholder="https://你的图床/图片.png" maxlength="2048" @input="setImageUrl" /><small class="hint">清空地址并保存即可移除图片；浏览器预览成功不代表 QQ 一定支持该图片格式。</small><p v-if="/\.avif(?:[?#]|$)/i.test(draft.image_url)" class="hint">当前地址使用 AVIF。若 QQ 无法显示，请换用同一图片的 JPEG／PNG 直链；本页不会自动修改图片地址。</p><details class="image-help"><summary>只有本地图片？查看准备方法</summary><p>先将图片上传到你有权限使用的图床或公网 HTTPS 静态站点，再粘贴图片直链。地址应能直接打开图片，无需登录；分享网页地址、本机路径和内网地址不能使用。</p><p>请使用允许 QQ 客户端访问的图片，勿上传隐私资料。本页不提供图床服务，也不会自动把本机文件公开到互联网。</p></details></el-form-item>
         <el-form-item label="正文（纯文本）" :error="limitError(draft.body, 8000)"><el-input v-model="draft.body" type="textarea" :autosize="{ minRows: 4, maxRows: 12 }" maxlength="8000" /><small class="hint">支持换行；**加粗**、HTML 等标记会作为普通文字显示。</small></el-form-item>

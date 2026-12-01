@@ -24,7 +24,7 @@
           class="text-xs ml-3"
           :style="{ color: 'var(--text-color-secondary)' }"
         >
-          每 30 秒刷新
+          今日每 30 秒刷新，其他时段每 5 分钟刷新
         </span>
       </div>
 
@@ -148,7 +148,6 @@ export default {
       fontSize: 14,
       areaHeight: 300,
       compact: window.innerWidth < 768,
-      botInfo: null,
       chCnt: { num: 0, day: 0, week: 0, month: 0, year: 0 },
       callCnt: { num: 0, day: 0, week: 0, month: 0, year: 0 },
       progressItems: {
@@ -174,7 +173,6 @@ export default {
     this._viewEpoch = 0
     this._requests = new Map()
     this._chartSizes = new Map()
-    this.botInfo = this.$store.state.botInfo || {}
   },
   async mounted() {
     window.addEventListener("resize", this.handleResize)
@@ -184,19 +182,18 @@ export default {
       this.chartObserver.observe(this.$refs.midInfo)
       this.chartObserver.observe(this.$refs.chartArea)
     }
-    if (!this.botInfo.self_id) return
+    if (!this.statsBotId) return
     const echarts = await this.$loadEcharts()
     if (this.destroyed || !this.$refs.chart) return
     this.chart = echarts.init(this.$refs.chart, null, chartDisplayOptions())
-    const statsBotId = this.botInfo.storage_bot_id || this.botInfo.self_id
     this._stopView = observeViewActivity(this.$el, active => {
       this._viewActive = active
       this._viewEpoch += 1
       clearInterval(this.countInterval)
       if (active) {
-        this.loadCounts(statsBotId, true)
-        this.loadMonth(statsBotId)
-        this.countInterval = setInterval(() => this.loadCounts(statsBotId, true), 30000)
+        this.loadCounts(this.statsBotId, true)
+        this.loadMonth(this.statsBotId)
+        this.countInterval = setInterval(() => this.loadCounts(this.statsBotId, true, Date.now() - this._lastFull < 300000), 30000)
         this.handleResize()
       }
     })
@@ -207,7 +204,21 @@ export default {
     EventBus.$on("sidebar-aside", this.sidebarResizeHandler)
     EventBus.$on("change-theme", this.themeChangeHandler)
   },
+  watch: {
+    statsBotId() {
+      this._viewEpoch += 1
+      this._lastFull = 0
+      this.chCnt = this.callCnt = { num: 0, day: 0, week: 0, month: 0, year: 0 }
+      this.chatAndCallMonth = {}
+      this.renderChart()
+      if (this._viewActive && this._stopView && this.statsBotId) {
+        this.loadCounts(this.statsBotId, true)
+        this.loadMonth(this.statsBotId)
+      }
+    },
+  },
   computed: {
+    statsBotId() { const bot = this.$store.state.botInfo; return bot?.storage_bot_id || bot?.self_id },
     /**
      * 消息接收与功能调用两组统计数据
      */
@@ -293,7 +304,7 @@ export default {
       return Math.min(100, (counts[key] / counts.num) * 100)
     },
     async loadMonth(botId) {
-      if (!this._viewActive || this._requests.has("loadMonth")) return
+      if (!botId || !this._viewActive || this._requests.has("loadMonth")) return
       const epoch = this._viewEpoch
       this._requests.set("loadMonth", true)
       const loading = this.getLoading(".chart-area")
@@ -308,19 +319,30 @@ export default {
         }
       } finally {
         this._requests.delete("loadMonth")
-        if (!this.destroyed && this._viewActive && epoch !== this._viewEpoch) this.loadMonth(this.botInfo.storage_bot_id || this.botInfo.self_id)
+        if (!this.destroyed && this._viewActive && epoch !== this._viewEpoch) this.loadMonth(this.statsBotId)
         loading.close()
       }
     },
-    async loadCounts(botId, silent = false) {
-      if (!this._viewActive || this._requests.has("loadCounts")) return
+    async loadCounts(botId, silent = false, todayOnly = false) {
+      if (!botId || !this._viewActive || this._requests.has("loadCounts")) return
       const epoch = this._viewEpoch
       this._requests.set("loadCounts", true)
       const loadings = silent ? [] : [this.getLoading(".message-area"), this.getLoading(".function-area")]
       try {
-        const resp = await this.getRequest(`${this.$root.prefix}/main/get_chat_and_call_count`, { bot_id: botId }, { suppressErrorToast: silent }).catch(() => null)
+        let resp = await this.getRequest(`${this.$root.prefix}/main/${todayOnly ? "today_counts" : "get_chat_and_call_count"}`, { bot_id: botId }, { suppressErrorToast: silent }).catch(() => null)
         if (this.destroyed || epoch !== this._viewEpoch || !resp) return
         if (resp.suc && !resp.warning) {
+          if (todayOnly && resp.data.day === this._statsDay) {
+            this.chCnt = { ...this.chCnt, day: resp.data.chat }
+            this.callCnt = { ...this.callCnt, day: resp.data.call }
+            return
+          }
+          if (todayOnly) {
+            resp = await this.getRequest(`${this.$root.prefix}/main/get_chat_and_call_count`, { bot_id: botId }, { suppressErrorToast: true }).catch(() => null)
+            if (this.destroyed || epoch !== this._viewEpoch || !resp?.suc || resp.warning) return
+          }
+          this._lastFull = Date.now()
+          this._statsDay = resp.data.stats_day
           this.chCnt = resp.data.chat
           this.callCnt = resp.data.call
         } else if (!silent) {
@@ -329,7 +351,7 @@ export default {
       } finally {
         this._requests.delete("loadCounts")
         loadings.forEach((item) => item.close())
-        if (!this.destroyed && this._viewActive && epoch !== this._viewEpoch) this.loadCounts(this.botInfo.storage_bot_id || this.botInfo.self_id, true)
+        if (!this.destroyed && this._viewActive && epoch !== this._viewEpoch) this.loadCounts(this.statsBotId, true)
       }
     },
     chartOption() {

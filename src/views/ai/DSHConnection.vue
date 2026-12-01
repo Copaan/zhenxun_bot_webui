@@ -251,7 +251,7 @@ export default {
         if (!result.suc) throw new Error(result.info)
         this.$emit('connected', result.data)
         if (result.data.transport !== snapshot.transport || !result.data.connected) throw new Error(result.data.reason || '尚未连接，请检查 DSH。')
-        this.notice = changed ? '配置已保存，连接成功。' : '连接成功。'
+        this.notice = snapshot.transport === 'sdk' ? '普通聊天已连接。个人 Agent 的实际权限见上方状态。' : '桌面端已连接。'
       } catch (error) {
         if (current()) { this.error = (saved && changed ? '配置已保存，但连接未完成：' : '') + apiErrorDetail(error, '结果暂不可确认，请刷新后查询。'); if (!saved) this.uncertain = !error.response || error.response.status >= 500 }
         if (current() && saved && !statusRead) {

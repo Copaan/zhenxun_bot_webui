@@ -284,10 +284,10 @@ export default {
     async loadMetrics() {
       try {
         const response = await this.getRequest(
-          `${this.$root.prefix}/main/get_chat_and_call_count`, null,
+          `${this.$root.prefix}/main/today_counts`, null,
           { suppressErrorToast: true }
         )
-        if (response.suc && response.data) this.metrics = { chat_day: response.data.chat.day, call_day: response.data.call.day }
+        if (response.suc && response.data) this.metrics = { chat_day: response.data.chat, call_day: response.data.call }
       } catch (error) {
         console.debug("Dashboard metrics unavailable", error)
       }
