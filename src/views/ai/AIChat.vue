@@ -122,7 +122,7 @@
       <el-tab-pane name="agent" lazy>
         <span slot="label">Agent</span>
         <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>Agent 权限</h2><p>个人 Agent 按超管及入口开启。普通工具可按稳定工具标识收紧为仅超管。</p><p class="muted">循环次数、并行调用与工具结果长度在「AI 配置 → 运行设置 → Agent」中。<el-button type="text" size="mini" @click="$router.push({ path: '/ai', query: { section: 'settings', tab: 'agent' } })">打开</el-button></p></div><el-button type="primary" size="small" :loading="busy === 'agent'" :disabled="!agentDirty" @click="saveAgent">保存</el-button></div>
+          <div class="zx-section-heading"><div><h2>Agent 权限</h2><p>各超管自行开启入口，全实例共享一个 Agent。普通工具可按稳定工具标识收紧为仅超管。</p><p class="muted">循环次数、并行调用与工具结果长度在「AI 配置 → 运行设置 → Agent」中。<el-button type="text" size="mini" @click="$router.push({ path: '/ai', query: { section: 'settings', tab: 'agent' } })">打开</el-button></p></div><el-button type="primary" size="small" :loading="busy === 'agent'" :disabled="!agentDirty" @click="saveAgent">保存</el-button></div>
           <el-form label-position="top" class="agent-form">
             <el-form-item label="仅超管可用的工具标识"><el-select class="tool-identifiers" v-model="agentDraft.restricted" multiple filterable allow-create default-first-option placeholder="输入完整工具标识"><el-option v-for="id in agentDraft.restricted" :key="id" :value="id" /></el-select></el-form-item>
           </el-form>
@@ -232,16 +232,16 @@
           <div class="usage-top"><span v-for="item in usage.top.slice(0, 10)" :key="item.user_id"><strong>{{ item.user_id }}</strong>{{ item.tokens }}</span></div>
         </section>
         <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>会话</h2><p>每个群共用一段短期记忆，私聊按用户区分；可查看、导出或重置。</p></div><el-input v-model="sessionQuery.keyword" size="small" clearable placeholder="群号或用户 id" class="search" @change="sessionQuery.page = 1; loadSessions()" /></div>
+          <div class="zx-section-heading"><div><h2>会话</h2><p>普通群聊按群、私聊按用户隔离；旧超管对话可原地切换为实例共享 Agent。</p></div><el-input v-model="sessionQuery.keyword" size="small" clearable placeholder="群号或用户 id" class="search" @change="sessionQuery.page = 1; loadSessions()" /></div>
           <el-table v-loading="sessionLoading" :data="sessions.items" size="small" empty-text="暂无会话">
-            <el-table-column prop="bot_id" label="机器人账号" min-width="120" />
-            <el-table-column label="场景" min-width="120"><template #default="{ row }">{{ row.group_id ? `群 ${row.group_id}` : "私聊" }}</template></el-table-column>
-            <el-table-column label="用户" min-width="120"><template #default="{ row }">{{ row.user_id || (row.group_id ? "全群" : "") }}</template></el-table-column>
+            <el-table-column label="机器人账号" min-width="120"><template #default="{ row }">{{ row.shared ? "全实例" : row.bot_id }}</template></el-table-column>
+            <el-table-column label="场景" min-width="120"><template #default="{ row }">{{ row.legacy_agent ? "可接管的旧 Agent" : row.shared ? "共享 Agent" : row.group_id ? `群 ${row.group_id}` : "私聊" }}</template></el-table-column>
+            <el-table-column label="用户" min-width="120"><template #default="{ row }">{{ row.shared ? "超管 / WebUI" : row.user_id || (row.group_id ? "全群" : "") }}</template></el-table-column>
             <el-table-column label="对话" min-width="150"><template #default="{ row }">{{ row.name || '历史对话' }} <el-tag v-if="row.active" size="mini" type="success">当前</el-tag><el-tag v-if="row.archived" size="mini" type="info">已归档</el-tag></template></el-table-column>
             <el-table-column prop="messages" label="消息数" width="80" />
             <el-table-column label="最后消息" min-width="160"><template #default="{ row }">{{ formatTime(row.last_at) }}</template></el-table-column>
-            <el-table-column label="" min-width="460"><template #default="{ row }"><el-button v-if="row.local && (row.group_id || row.user_id)" size="mini" @click="openScene(row.scene_id)">场景设置</el-button><el-button size="mini" @click="viewSession(row)">查看</el-button><el-button size="mini" @click="exportSession(row)">导出</el-button><el-button size="mini" :loading="summarizing === row.session_id" @click="summarizeSession(row)">整理记忆</el-button><el-button size="mini" type="danger" plain @click="resetSession(row)">重置</el-button>
-              <el-dropdown v-if="row.local" trigger="click" @command="sessionAction(row, $event)"><el-button size="mini" :disabled="Boolean(sessionBusy)">管理对话<i class="el-icon-arrow-down el-icon--right"></i></el-button><el-dropdown-menu slot="dropdown"><el-dropdown-item command="new">在此场景新建</el-dropdown-item><el-dropdown-item command="switch" :disabled="row.active || row.archived">切换到此对话</el-dropdown-item><el-dropdown-item command="rename">重命名</el-dropdown-item><el-dropdown-item :command="row.archived ? 'unarchive' : 'archive'">{{ row.archived ? '恢复归档' : '归档' }}</el-dropdown-item><el-dropdown-item command="delete" divided>删除短期对话</el-dropdown-item></el-dropdown-menu></el-dropdown>
+            <el-table-column label="" min-width="460"><template #default="{ row }"><el-button v-if="row.local && (row.group_id || row.user_id)" size="mini" @click="openScene(row.scene_id)">场景设置</el-button><el-button size="mini" @click="viewSession(row)">查看</el-button><el-button size="mini" @click="exportSession(row)">导出</el-button><el-button size="mini" :loading="summarizing === row.session_id" @click="summarizeSession(row)">整理记忆</el-button><el-button size="mini" type="danger" plain :disabled="row.legacy_agent" @click="resetSession(row)">重置</el-button>
+              <el-dropdown v-if="row.local" trigger="click" @command="sessionAction(row, $event)"><el-button size="mini" :disabled="Boolean(sessionBusy)">管理对话<i class="el-icon-arrow-down el-icon--right"></i></el-button><el-dropdown-menu slot="dropdown"><el-dropdown-item command="new">在此场景新建</el-dropdown-item><el-dropdown-item command="switch" :disabled="row.active || row.archived">切换到此对话</el-dropdown-item><el-dropdown-item command="rename" :disabled="row.legacy_agent">重命名</el-dropdown-item><el-dropdown-item :disabled="row.legacy_agent && !row.archived" :command="row.archived ? 'unarchive' : 'archive'">{{ row.archived ? '恢复归档' : '归档' }}</el-dropdown-item><el-dropdown-item command="delete" :disabled="row.legacy_agent" divided>删除短期对话</el-dropdown-item></el-dropdown-menu></el-dropdown>
             </template></el-table-column>
           </el-table>
           <el-pagination layout="total, prev, pager, next" :total="sessions.total" :page-size="sessionQuery.page_size" :current-page.sync="sessionQuery.page" @current-change="loadSessions" />
@@ -549,7 +549,9 @@ export default {
       if (probability !== null && !(probability >= 0 && probability <= 1)) { this.$set(this.groupFeedback, row.group_id, "概率须在 0 到 1 之间"); return }
       this.busy = `group-${row.group_id}`
       try {
-        const response = await this.request("put", `/chat/groups/${encodeURIComponent(row.group_id)}`, { active_probability: probability, wake_words: row.overrideWords ? row.words : null, model: row.model || null, voice_reply: row.voice_reply || null, knowledge_bases: row.overrideKb ? row.kbs : null, persona_id: row.persona_id || null, enabled: row.enabled })
+        const prob = probability === (row.active_probability ?? null) ? {} : { active_probability: probability }
+        const response = await this.request("put", `/chat/groups/${encodeURIComponent(row.group_id)}`, { ...prob, wake_words: row.overrideWords ? row.words : null, model: row.model || null, voice_reply: row.voice_reply || null, knowledge_bases: row.overrideKb ? row.kbs : null, persona_id: row.persona_id || null, enabled: row.enabled })
+        row.active_probability = probability
         this.$set(this.groupFeedback, row.group_id, response.info || "已保存")
       } catch (error) { this.$set(this.groupFeedback, row.group_id, apiErrorDetail(error, "群设置保存失败。")) }
       finally { this.busy = "" }
@@ -730,12 +732,12 @@ export default {
           const result = await this.$prompt("请输入对话名称", action === "new" ? "新建对话" : "重命名", { inputValue: action === "rename" ? row.name : "新对话", inputValidator: value => Boolean(value && value.trim() && value.trim().length <= 80) || "名称为 1～80 个字符" })
           name = result.value.trim()
         } else if (["archive", "delete", "reset"].includes(action)) {
-          const message = action === "delete" ? "删除短期对话？长期记忆和用量记录保留。" : action === "reset" ? "清空此对话的短期历史？长期记忆保留。" : "归档此对话并停止当前运行？历史保留。"
+          const message = action === "delete" ? "删除短期对话？长期记忆和用量记录保留。" : action === "reset" ? "清空此对话的短期历史？长期记忆保留。" : row.shared ? "归档共享对话？历史保留，有运行时不能归档。" : "归档此对话并停止当前运行？历史保留。"
           if (!(await this.confirm(message, "管理对话"))) return
         }
         if (!current() || this.sessionBusy) return
         this.sessionBusy = row.session_id
-        const response = await this.request("post", "/chat/sessions", { scene_id: row.scene_id, session_id: row.session_id, expected_revision: row.revision, action, ...(name ? { name } : {}) })
+        const response = await this.request("post", "/chat/sessions", { scene_id: row.scene_id, session_id: action === "new" ? null : row.session_id, expected_revision: row.revision, action, ...(name ? { name } : {}) })
         if (!current()) return
         this.$message.success(response.info)
         await this.loadSessions(true)
@@ -744,7 +746,8 @@ export default {
     },
     async resetSession(row) {
       if (row.local) return this.sessionAction(row, "reset")
-      if (!(await this.confirm("清空该会话的短期记忆？用户下次聊天将从头开始。", "重置会话"))) return
+      const effect = row.shared ? "解除当前 DSH 关联并清空真寻短期历史？远端历史保留，请显式选择或新建下一段共享会话。" : "清空该会话的短期记忆？下次聊天将从头开始。"
+      if (!(await this.confirm(effect, "重置会话"))) return
       try {
         const query = new URLSearchParams({ session_id: row.session_id })
         if (row.dsh && row.dsh.revision != null) query.set("expected_revision", row.dsh.revision)

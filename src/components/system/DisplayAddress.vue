@@ -1,6 +1,7 @@
 <template>
   <section class="display-address">
     <h4>启动后显示的对外地址</h4>
+    <el-alert v-if="info.warning" :title="info.warning" type="warning" :closable="false" />
     <p>实际监听：{{ actual }} · 当前浏览器入口：{{ browser }}</p>
     <el-radio-group :value="value.mode" @input="change({ mode: $event })" size="small">
       <el-radio-button label="auto">自动</el-radio-button>

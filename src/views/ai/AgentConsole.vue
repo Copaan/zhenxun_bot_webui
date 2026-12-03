@@ -1,19 +1,16 @@
 <template>
   <div class="agent-console">
     <div class="console-toolbar">
-      <el-select v-model="personaId" size="small" placeholder="默认人设" clearable :disabled="running" class="persona-select" @change="loadHistory">
+      <el-select v-if="!agent" v-model="personaId" size="small" placeholder="默认人设" clearable :disabled="running" class="persona-select" @change="loadHistory">
         <el-option v-for="item in personas" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
-      <el-select v-model="owner" clearable size="small" placeholder="选择 Bot 与超管" :disabled="running || changing" @change="loadHistory">
-        <el-option v-for="item in owners" :key="item.id" :label="item.label" :value="item.id" />
-      </el-select>
-      <el-switch :value="agent" active-text="个人 Agent" :disabled="!owner || historyLoading || running || changing" @change="toggleEntry" />
+      <el-switch :value="agent" active-text="共享 Agent" inactive-text="普通聊天" :disabled="historyLoading || running || changing" @change="toggleEntry" />
       <span class="spacer"></span>
-      <el-button v-if="executor !== 'dsh'" size="small" icon="el-icon-folder-opened" @click="openFiles">沙箱文件</el-button>
+      <el-button v-if="executor !== 'dsh'" :disabled="historyLoading || Boolean(historyError) || !resolvedSession" size="small" icon="el-icon-folder-opened" @click="openFiles">沙箱文件</el-button>
       <el-button size="small" icon="el-icon-brush" :disabled="running || changing || historyLoading" @click="clearView">清空本页</el-button>
-      <el-button size="small" type="danger" plain icon="el-icon-delete" :disabled="running || changing || historyLoading || !resolvedSession || Boolean(historyError)" @click="resetHistory">{{ agent ? '重置个人 Agent' : '重置会话' }}</el-button>
+      <el-button size="small" type="danger" plain icon="el-icon-delete" :disabled="running || changing || historyLoading || !resolvedSession || Boolean(historyError)" @click="resetHistory">{{ agent ? '重置共享 Agent' : '重置会话' }}</el-button>
     </div>
-    <p class="muted">{{ agent ? '与所选超管已开启的入口共用个人会话；本轮回复留在控制台。' : '普通控制台对话' }}{{ executor === 'dsh' ? ' · 原生工作区与模型由 DSH 保留。' : ' · 内置执行器' }}</p>
+    <p class="muted">{{ agent ? '全体超管与管理控制台共用此对话。群回复可能引用这里的内容；本轮回复留在控制台。' : '普通控制台对话' }}{{ executor === 'dsh' ? ' · 原生工作区与模型由 DSH 保留。' : ' · 内置执行器' }}</p>
     <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"><el-button type="text" @click="loadHistory">重新读取</el-button></el-alert>
 
     <div ref="log" class="console-log">
@@ -96,7 +93,7 @@ export default {
   },
   data() {
     return {
-      personaId: this.initialPersona, agent: false, owner: null, owners: [], changing: false, input: "", history: [], runs: [], running: false, stopping: false, controller: null,
+      personaId: this.initialPersona, agent: false, changing: false, input: "", history: [], runs: [], running: false, stopping: false, controller: null,
       files: { visible: false, path: ".", items: [], error: "", loading: false, preview: null },
       requestSeq: 0, disposed: false, stoppingChildren: [],
       resolvedSession: null, resolvedRevision: null, executor: 'local', historySeq: 0, historyLoading: false, historyError: '',
@@ -106,7 +103,7 @@ export default {
     sessionId() { if (this.resolvedSession) return this.resolvedSession; return `webui_console:${this.personaId == null ? "default" : this.personaId}` },
   },
   watch: {
-    initialPersona(value) { if (!this.running && value !== this.personaId) { this.personaId = value; this.loadHistory() } },
+    initialPersona(value) { if (!this.running && !this.agent && value !== this.personaId) { this.personaId = value; this.loadHistory() } },
   },
   mounted() {
     this.loadHistory()
@@ -129,10 +126,10 @@ export default {
      * 载入当前人设控制台会话的历史消息
      */
     async toggleEntry(agent) {
-      if (this.running || this.changing || !this.owner) return
+      if (this.running || this.changing) return
       this.changing = true
       try {
-        const response = await this.putRequest(this.url('/console/entry'), { owner: this.owner, agent }, QUIET)
+        const response = await this.putRequest(this.url('/console/entry'), { agent }, QUIET)
         if (!response.suc) throw new Error(response.info)
       } catch (error) { this.$message.error(apiErrorDetail(error, '入口设置未确认。')) }
       finally { this.changing = false; this.loadHistory() }
@@ -144,12 +141,12 @@ export default {
       this.historyLoading = true
       this.runs = []; this.history = []; this.resolvedSession = null; this.resolvedRevision = null
       try {
-        const target = await this.getRequest(this.url('/console/session'), { persona_id: this.personaId, owner: this.owner || undefined }, QUIET)
+        const target = await this.getRequest(this.url('/console/session'), { persona_id: this.personaId }, QUIET)
         if (!current()) return
         if (!target.suc) throw new Error(target.info)
-        this.owners = target.data.owners; this.owner = target.data.owner; this.agent = target.data.agent
+        this.agent = target.data.agent
         this.resolvedSession = target.data.session_id; this.resolvedRevision = target.data.revision; this.executor = target.data.executor
-        if (!this.resolvedSession) { this.history = []; this.historyError = ''; return }
+        if (!this.resolvedSession) { this.history = []; this.historyError = target.data.selection_issue || ''; return }
         const response = await this.getRequest(this.url("/chat/sessions/messages"), { session_id: this.resolvedSession }, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
@@ -166,13 +163,12 @@ export default {
       const session = this.resolvedSession, revision = this.resolvedRevision, seq = this.historySeq
       const token = getAuthToken(), epoch = businessNetworkEpoch()
       const current = () => !this.disposed && seq === this.historySeq && session === this.resolvedSession && !this.running && hasValidAuthToken() && token === getAuthToken() && epoch === businessNetworkEpoch() && !isBusinessNetworkFrozen()
-      const owner = this.owners.find(item => item.id === this.owner)
-      if (this.agent && (!owner || revision == null)) { await this.loadHistory(); return }
+      if (this.agent && revision == null) { await this.loadHistory(); return }
       this.changing = true
       try {
-        const target = this.agent ? owner.label + ' 的共享个人 Agent' : '当前控制台会话'
+        const target = this.agent ? '全实例共享 Agent' : '当前控制台会话'
         const effect = this.executor === 'dsh' ? '解除当前 DSH 关联，原生历史保留。' : '清空短期历史，此操作无法撤销。'
-        await this.$confirm(`重置${target}？这会停止该会话正在执行和排队的任务。${effect}`, '确认重置会话', { type: 'warning', confirmButtonText: '确认重置' })
+        await this.$confirm(`重置${target}？共享会话有任务时不能重置。${effect}`, '确认重置会话', { type: 'warning', confirmButtonText: '确认重置' })
         if (!current()) return
         const query = new URLSearchParams({ session_id: session })
         if (revision != null) query.set('expected_revision', revision)
@@ -200,7 +196,7 @@ export default {
         const response = await fetch(`${getBaseUrl()}${this.url("/console/run")}`, {
           method: "POST",
           headers: { Authorization: getAuthToken(), "Content-Type": "application/json" },
-          body: JSON.stringify({ message, persona_id: this.personaId, agent: this.agent, owner: this.owner, session_id: this.resolvedSession, executor: this.executor }),
+          body: JSON.stringify({ message, persona_id: this.agent ? null : this.personaId, agent: this.agent, revision: this.resolvedRevision, session_id: this.resolvedSession, executor: this.executor }),
           signal: this.controller.signal,
         })
         if (!response.ok) throw new Error(ERRORS[response.status] || `请求失败（${response.status}）`)

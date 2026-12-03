@@ -14,7 +14,8 @@
       <el-form inline label-position="top">
         <el-form-item label="记录范围"><el-select v-model="form.scope"><el-option v-for="(v,k) in scopes" :key="k" :label="v" :value="k" /></el-select></el-form-item>
         <template v-if="form.scope !== 'all'">
-          <el-form-item label="记录平台"><el-input v-model.trim="form.platform" placeholder="使用列表中的平台值，如 qq" /></el-form-item>
+          <el-form-item label="旧版记录"><el-checkbox v-model="form.legacy">仅未标记平台</el-checkbox></el-form-item>
+          <el-form-item v-if="!form.legacy" label="记录平台"><el-input v-model.trim="form.platform" placeholder="使用列表中的平台值，如 qq" /></el-form-item>
           <el-form-item label="存储 Bot ID"><el-input v-model.trim="form.bot" placeholder="使用列表中的存储 ID" /></el-form-item>
         </template>
         <el-form-item v-if="single" :label="form.scope === 'group' ? '群 ID' : '私聊用户 ID'"><el-input v-model.trim="form.target" /></el-form-item>
@@ -52,7 +53,7 @@ export default {
   data: () => ({
     state: null, busy: false, error: "", ticket: null, rows: [], more: false, searched: false,
     policy: { rows: 0, segments: 30 },
-    form: { scope: "all", bot: "", platform: "", target: "", sender: "all", range: "any", before: null, period: [], action: "segments" },
+    form: { scope: "all", legacy: false, bot: "", platform: "", target: "", sender: "all", range: "any", before: null, period: [], action: "segments" },
     scopes: { all: "全库", bot: "单 Bot", groups: "该 Bot 全部群聊", privates: "该 Bot 全部私聊", group: "单群", private: "单私聊" },
     labels: { running: "运行中", interrupted: "已中断", completed: "已完成", failed: "失败", budget: "达到时间预算，仍需检查", db_pressure: "数据库繁忙，已暂停" }
   }),
@@ -61,7 +62,7 @@ export default {
     summary() {
       if (!this.ticket) return ""
       const s = this.ticket.selection
-      return [this.scopes[s.scope], s.platform, s.bot, s.target, { all: "所有发送方", bot: "Bot 发言", user: "成员发言" }[s.sender], s.before ? s.before + " 之前（不含）" : s.start + " 至 " + s.end, this.ticket.timezone, (s.action === "rows" ? "删除整行：" : "清除消息段：") + (this.ticket.at_least ? "至少 " : "") + this.ticket.matched + " 条"].filter(Boolean).join(" · ")
+      return [this.scopes[s.scope], s.legacy_platform ? "仅旧版未标记平台" : s.platform, s.bot, s.target, { all: "所有发送方", bot: "Bot 发言", user: "成员发言" }[s.sender], s.before ? s.before + " 之前（不含）" : s.start + " 至 " + s.end, this.ticket.timezone, (s.action === "rows" ? "删除整行：" : "清除消息段：") + (this.ticket.at_least ? "至少 " : "") + this.ticket.matched + " 条"].filter(Boolean).join(" · ")
     }
   },
   watch: { form: { deep: true, handler() { this.ticket = null; this.rows = []; this.more = false; this.searched = false } } },
@@ -82,7 +83,7 @@ export default {
     save() { return this.run(async () => { await this.api("put", "policy", this.policy); await this.load(); this.$message.success("已保存；不会立即清理") }) },
     selection() {
       const f = this.form; const s = { scope: f.scope, sender: f.sender }
-      if (f.scope !== "all") Object.assign(s, { bot: f.bot, platform: f.platform })
+      if (f.scope !== "all") Object.assign(s, { bot: f.bot, platform: f.legacy ? "" : f.platform, legacy_platform: f.legacy })
       if (this.single) s.target = f.target
       if (f.range === "before") { if (!f.before) throw new Error("请选择截止日期"); s.before = f.before }
       if (f.range === "period") { if (!f.period?.length) throw new Error("请选择起止日期"); [s.start,s.end] = f.period }

@@ -392,7 +392,7 @@
               <span>检测到的局域网地址</span>
               <code v-for="address in detectedAddresses" :key="address">{{ address }}</code>
             </div>
-            <DisplayAddress v-if="displayInfo" v-model="display" :info="displayInfo" :port="network.port" :host="network.mode === 'lan' ? '0.0.0.0' : network.mode === 'local' ? '127.0.0.1' : network.host.replace(/^\[|\]$/g, '')" />
+            <DisplayAddress v-if="displayInfo" v-model="display" @input="displayEdited = true" :info="displayInfo" :port="network.port" :host="network.mode === 'lan' ? '0.0.0.0' : network.mode === 'local' ? '127.0.0.1' : network.host.replace(/^\[|\]$/g, '')" />
             <el-checkbox v-model="switchEntry">重启后改用所选监听入口（默认保留当前浏览器入口）</el-checkbox>
             <probe-result :result="results.network" />
             <el-button
@@ -529,7 +529,7 @@ export default {
       },
       cache: { mode: "MEMORY", host: "127.0.0.1", port: 6379, password: "" },
       network: { mode: "lan", host: "", port: 8080 },
-      displayInfo: null, display: { mode: "auto" }, switchEntry: false,
+      displayInfo: null, displayEdited: false, display: { mode: "auto" }, switchEntry: false,
       detectedAddresses: [],
       results: { database: null, cache: null, network: null },
       probing: { database: false, cache: false, network: false },
@@ -772,6 +772,7 @@ export default {
         Object.assign(this.database, draft.database || {})
         Object.assign(this.cache, draft.cache || {})
         Object.assign(this.network, draft.network || {})
+        this.displayEdited = false
         this.displayInfo = draft.display
         this.display = draft.display?.preference || { mode: "auto" }
         this.detectedAddresses = draft.detected_addresses || []
@@ -898,7 +899,7 @@ export default {
             database: this.database,
             cache: this.cache,
             network: this.network,
-            display: this.display,
+            display: this.displayInfo?.warning && !this.displayEdited ? null : this.display,
             accept_warnings: this.acceptWarnings,
           },
           { ...this.setupHeaders, signal: controller.signal }

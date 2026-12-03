@@ -19,7 +19,10 @@
       <el-table-column label="每日次数" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_count" size="mini" :min="0" :controls="false" placeholder="全局" /></template></el-table-column>
       <el-table-column label="本群日预算" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_tokens" size="mini" :min="0" :controls="false" placeholder="不限" /></template></el-table-column>
       <el-table-column label="偷表情" width="110"><template #default="{ row }"><el-select v-model="row.form.steal" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
-      <el-table-column label="运行状态" min-width="240"><template #default="{ row }"><span v-if="!row.states.length" class="muted">{{ statesLoading ? "正在读取运行状态…" : stateError ? "状态暂不可确认" : "本次运行以来该群还没有消息" }}</span><div v-for="item in row.states" :key="item.bot_id"><small>Bot {{ item.bot_id }} · {{ modeNames[item.mode] }} · 今日插话 {{ item.count }} 次、{{ item.used_tokens }} tokens<template v-if="item.stolen"> · 偷了 {{ item.stolen }} 张表情</template><template v-if="item.mode === 'listen'"> · 待判断 {{ item.pending }} 条</template><template v-if="item.unanswered"> · 连续 {{ item.unanswered }} 次没人理</template><template v-if="item.last_proactive_at"> · 上次插话 {{ formatTime(item.last_proactive_at * 1000) }}</template><template v-if="item.cooldown_left"> · 冷却剩 {{ item.cooldown_left }} 秒</template></small></div></template></el-table-column>
+      <el-table-column label="生效策略与运行状态" min-width="260"><template #default="{ row }">
+        <template v-if="!row.states.length"><div>{{ row.policy }}</div><small class="muted">{{ statesLoading ? "正在读取运行状态…" : stateError ? "状态暂不可确认" : "本次运行以来该群还没有消息" }}</small></template>
+        <div v-for="item in row.states" :key="item.bot_id"><div>Bot {{ item.bot_id }} · {{ item.summary || modeNames[item.mode] }}</div><small>今日插话 {{ item.count }} 次、{{ item.used_tokens }} tokens<template v-if="item.stolen"> · 偷了 {{ item.stolen }} 张表情</template><template v-if="item.mode === 'listen'"> · 待判断 {{ item.pending }} 条</template><template v-if="item.unanswered"> · 连续 {{ item.unanswered }} 次没人理</template><template v-if="item.last_proactive_at"> · 上次插话 {{ formatTime(item.last_proactive_at * 1000) }}</template><template v-if="item.cooldown_left"> · 冷却剩 {{ item.cooldown_left }} 秒</template></small></div>
+      </template></el-table-column>
       <el-table-column label="操作" width="80" fixed="right"><template #default="{ row }"><el-button type="text" size="mini" :loading="row.saving" @click="save(row)">保存</el-button><small role="status">{{ row.feedback }}</small></template></el-table-column>
     </el-table>
 
@@ -132,7 +135,7 @@ export default {
         if (!current()) return
         this.rows = groups.data.map((item) => ({
           group_id: item.group_id, group_name: item.group_name, enabled: item.enabled, saving: false, feedback: "",
-          form: formOf(item.proactive || {}),
+          form: formOf(item.proactive || {}), saved: formOf(item.proactive || {}), policy: "",
           states: [],
         }))
         this.tasks = tasks.data.tasks
@@ -151,19 +154,30 @@ export default {
         this.overview = data
         const states = new Map()
         for (const item of data.groups || []) { const items = states.get(item.group_id) || []; items.push(item); states.set(item.group_id, items) }
-        for (const row of this.pagedRows) row.states = states.get(row.group_id) || []
+        for (const row of this.pagedRows) {
+          row.states = states.get(row.group_id) || []
+          row.policy = data.policies?.[row.group_id]?.summary || ""
+        }
       } catch (error) { if (current()) this.stateError = apiErrorDetail(error, "当前页运行状态暂不可确认，请刷新重试。") }
       finally { if (!this.disposed && request === this.stateRequest) this.statesLoading = false }
     },
     /**
-     * 保存一个群的主动对话设置，全部为空时清除覆盖
+     * 保存本次调整的群设置；清空某项时仅移除该项覆盖
      * @param {object} row 群
      */
     async save(row) {
       if (this.loading || this.disposed || row.saving) return
-      const payload = Object.fromEntries(FIELDS.map((key) => [key, number(row.form[key])]))
+      const saved = { ...row.form }
+      const payload = Object.fromEntries(FIELDS.filter(key => number(saved[key]) !== number(row.saved[key])).map(key => [key, number(saved[key])]))
+      if (!Object.keys(payload).length) { row.feedback = "没有修改"; return }
       row.saving = true
-      try { row.feedback = (await this.request("put", `/chat/groups/${encodeURIComponent(row.group_id)}/proactive`, payload)).info || "已保存" }
+      try {
+        const response = await this.request("put", `/chat/groups/${encodeURIComponent(row.group_id)}/proactive`, payload)
+        row.saved = saved
+        row.policy = response.data?.summary || ""
+        row.feedback = "已保存"
+        this.loadStates()
+      }
       catch (error) { row.feedback = apiErrorDetail(error, "主动对话设置保存失败。") } finally { row.saving = false }
     },
     /**
