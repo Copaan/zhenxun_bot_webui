@@ -51,6 +51,7 @@
           </div>
         </div>
 
+        <KnowledgeSources :key="current.id" :kb-id="current.id" :request="request" @changed="loadDocs(true); loadBases()" />
         <div class="upload-row">
           <el-button size="small" type="primary" icon="el-icon-upload2" :loading="uploading" @click="$refs.file.click()">上传文档</el-button>
           <el-checkbox v-model="extractImages" size="small">提取 pdf / docx / pptx 中的图片（每张图调用一次视觉模型）</el-checkbox>
@@ -72,10 +73,12 @@
           <el-table-column label="操作" width="110" fixed="right">
             <template #default="{ row }">
               <el-button type="text" size="mini" :disabled="row.status !== 'ready'" @click="openChunks(row)">分块</el-button>
-              <el-button type="text" size="mini" class="danger" @click="removeDoc(row)">删除</el-button>
+              <el-button v-if="row.status === 'failed' && row.kind !== 'source'" type="text" size="mini" @click="retryDoc(row)">重试</el-button>
+              <el-button v-if="row.kind !== 'source'" type="text" size="mini" class="danger" @click="removeDoc(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
+        <el-pagination v-if="docTotal > 50" layout="prev, pager, next" :page-size="50" :total="docTotal" :current-page.sync="docPage" @current-change="loadDocs(true)" />
 
         <div class="zx-section-heading search-heading"><div><h2>检索测试</h2><p>按对话中的检索方式查询当前知识库。</p></div></div>
         <div class="upload-row">
@@ -125,6 +128,7 @@
 
 <script>
 import ManualDependencyDialog from "@/components/plugin/ManualDependencyDialog.vue"
+import KnowledgeSources from "./KnowledgeSources.vue"
 import { apiErrorDetail } from "@/utils/api-error"
 import { modelProfile } from "@/utils/ai-models"
 
@@ -135,12 +139,12 @@ const emptyForm = () => ({ visible: false, saving: false, id: null, name: "", de
 
 export default {
   name: "AIKnowledge",
-  components: { ManualDependencyDialog },
+  components: { ManualDependencyDialog, KnowledgeSources },
   props: { providers: { type: Array, default: () => [] } },
   data() {
     return {
       status: { components: [], models: {}, types: [] },
-      bases: [], current: null, docs: [], docsLoading: false, rebuilding: null,
+      bases: [], current: null, docs: [], docsLoading: false, rebuilding: null, docTotal: 0, docPage: 1, docRequest: 0,
       form: emptyForm(), uploading: false, extractImages: false,
       query: "", hits: [], notices: [], searching: false, searched: false,
       chunkVisible: false, chunkDoc: null, chunks: [], chunkTotal: 0, chunkPage: 1, chunkSize: 20, chunkLoading: false,
@@ -175,6 +179,9 @@ export default {
     fail(error, fallback) { this.$message.error(apiErrorDetail(error, fallback)) },
     formatTime(value) { return value ? new Date(value).toLocaleString() : "" },
     formatSize(size) { return size > 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(size / 1024)} KB` },
+    async retryDoc(row) {
+      try { await this.request("post", "/knowledge/docs/" + row.id + "/retry"); await this.loadDocs() } catch (e) { this.fail(e, "文档重试失败。") }
+    },
     async loadStatus() {
       try { this.status = (await this.request("get", "/knowledge/status")).data } catch (error) { this.fail(error, "知识库状态加载失败。") }
     },
@@ -201,6 +208,7 @@ export default {
     },
     selectBase(kb) {
       this.current = kb
+      this.docTotal = 0; this.docPage = 1
       this.hits = []; this.notices = []; this.searched = false
       this.loadDocs(true)
     },
@@ -211,17 +219,18 @@ export default {
     async loadDocs(loading = false) {
       clearTimeout(this.timer)
       if (!this.current) return
-      const id = this.current.id
+      const id = this.current.id, seq = ++this.docRequest
       this.docsLoading = loading
       try {
-        const { data } = await this.request("get", `/knowledge/bases/${id}/docs`)
-        if (!this.current || this.current.id !== id) return
+        const { data } = await this.request("get", `/knowledge/bases/${id}/docs?offset=${(this.docPage - 1) * 50}&limit=50`)
+        if (!this.current || this.current.id !== id || seq !== this.docRequest) return
+        this.docTotal = data.total
         const finished = this.busy
         this.docs = data.items
         this.rebuilding = data.rebuilding
         if (this.busy) this.timer = setTimeout(() => this.loadDocs(), POLL_MS)
         else if (finished) this.loadBases()
-      } catch (error) { this.fail(error, "文档加载失败。") } finally { this.docsLoading = false }
+      } catch (error) { if (seq === this.docRequest) this.fail(error, "文档加载失败。") } finally { if (seq === this.docRequest) this.docsLoading = false }
     },
     editBase(kb) {
       this.form = kb
