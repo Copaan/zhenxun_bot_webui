@@ -11,6 +11,7 @@
         <el-form-item label="策略操作"><el-button @click="save">保存策略</el-button></el-form-item>
       </el-form>
       <h3>查询和清理范围</h3>
+      <p>先选日期，再查询或预览。两者使用相同的范围，预览不会删除记录。</p>
       <el-form inline label-position="top">
         <el-form-item label="记录范围"><el-select v-model="form.scope"><el-option v-for="(v,k) in scopes" :key="k" :label="v" :value="k" /></el-select></el-form-item>
         <template v-if="form.scope !== 'all'">
@@ -20,13 +21,13 @@
         </template>
         <el-form-item v-if="single" :label="form.scope === 'group' ? '群 ID' : '私聊用户 ID'"><el-input v-model.trim="form.target" /></el-form-item>
         <el-form-item label="发送方"><el-select v-model="form.sender"><el-option label="全部" value="all" /><el-option label="成员" value="user" /><el-option label="Bot" value="bot" /></el-select></el-form-item>
-        <el-form-item label="日期条件"><el-select v-model="form.range"><el-option label="不限（仅查询）" value="any" /><el-option label="指定日期之前（不含当日）" value="before" /><el-option label="日期区间（含首尾两天）" value="period" /></el-select></el-form-item>
-        <el-form-item v-if="form.range !== 'any'" label="选择日期">
-          <el-date-picker v-if="form.range === 'before'" v-model="form.before" type="date" value-format="yyyy-MM-dd" />
-          <el-date-picker v-else v-model="form.period" type="daterange" value-format="yyyy-MM-dd" />
+        <el-form-item label="日期条件"><el-select v-model="form.range"><el-option label="指定日期之前（不含当日）" value="before" /><el-option label="日期区间（含首尾两天）" value="period" /></el-select></el-form-item>
+        <el-form-item label="选择日期">
+          <el-date-picker v-if="form.range === 'before'" key="before" v-model="form.before" type="date" value-format="yyyy-MM-dd" placeholder="选择截止日期" />
+          <el-date-picker v-else key="period" v-model="form.period" type="daterange" value-format="yyyy-MM-dd" start-placeholder="开始日期" end-placeholder="结束日期" />
         </el-form-item>
       </el-form>
-      <el-button @click="browse(false)">查询最近记录</el-button>
+      <el-button :disabled="!dateFilter" @click="browse(false)">查询最近记录</el-button>
       <el-table v-if="searched" :data="rows" size="mini" empty-text="此范围内没有记录">
         <el-table-column prop="create_time" label="时间" min-width="175" /><el-table-column prop="platform" label="平台" /><el-table-column prop="bot_id" label="存储 Bot ID" /><el-table-column prop="group_id" label="群 ID" /><el-table-column prop="user_id" label="用户 ID" /><el-table-column prop="message_id" label="平台消息 ID" />
         <el-table-column v-if="single" prop="plain_text" label="正文摘要" min-width="220" />
@@ -35,7 +36,7 @@
       <h3>手动清理</h3>
       <p>清除消息段会影响图片等内容的还原；删除整行会减少发言排行和累计数，插件无法再读取相应正文。删除不等于立即释放磁盘空间。</p>
       <el-radio-group v-model="form.action"><el-radio label="segments">仅清消息段</el-radio><el-radio label="rows">删除整行</el-radio></el-radio-group>
-      <el-button :disabled="form.range === 'any'" @click="preview">预览影响</el-button>
+      <el-button :disabled="!dateFilter" @click="preview">预览影响</el-button>
       <div v-if="ticket" class="confirmation"><strong>{{ summary }}</strong><el-button type="danger" :disabled="!ticket.matched" @click="execute">确认清理</el-button></div>
       <h3>最近维护</h3>
       <el-table :data="state.jobs" size="mini" empty-text="尚无运行记录">
@@ -53,12 +54,21 @@ export default {
   data: () => ({
     state: null, busy: false, error: "", ticket: null, rows: [], more: false, searched: false,
     policy: { rows: 0, segments: 30 },
-    form: { scope: "all", legacy: false, bot: "", platform: "", target: "", sender: "all", range: "any", before: null, period: [], action: "segments" },
+    form: { scope: "all", legacy: false, bot: "", platform: "", target: "", sender: "all", range: "before", before: null, period: [], action: "segments" },
     scopes: { all: "全库", bot: "单 Bot", groups: "该 Bot 全部群聊", privates: "该 Bot 全部私聊", group: "单群", private: "单私聊" },
     labels: { running: "运行中", interrupted: "已中断", completed: "已完成", failed: "失败", budget: "达到时间预算，仍需检查", db_pressure: "数据库繁忙，已暂停" }
   }),
   computed: {
     single() { return ["group", "private"].includes(this.form.scope) },
+    dateFilter() {
+      const { range, before, period } = this.form
+      if (range === "before" && before) return { before }
+      if (range === "period" && period?.length === 2) {
+        const [start, end] = period
+        if (start && end && start <= end) return { start, end }
+      }
+      return null
+    },
     summary() {
       if (!this.ticket) return ""
       const s = this.ticket.selection
@@ -82,11 +92,14 @@ export default {
     refresh() { return this.run(this.load) },
     save() { return this.run(async () => { await this.api("put", "policy", this.policy); await this.load(); this.$message.success("已保存；不会立即清理") }) },
     selection() {
-      const f = this.form; const s = { scope: f.scope, sender: f.sender }
-      if (f.scope !== "all") Object.assign(s, { bot: f.bot, platform: f.legacy ? "" : f.platform, legacy_platform: f.legacy })
+      if (!this.dateFilter) throw new Error("请先选择截止日期或完整的起止日期")
+      const f = this.form; const s = { scope: f.scope, sender: f.sender, ...this.dateFilter }
+      if (f.scope !== "all") {
+        s.bot = f.bot
+        if (f.legacy) s.legacy_platform = true
+        else s.platform = f.platform
+      }
       if (this.single) s.target = f.target
-      if (f.range === "before") { if (!f.before) throw new Error("请选择截止日期"); s.before = f.before }
-      if (f.range === "period") { if (!f.period?.length) throw new Error("请选择起止日期"); [s.start,s.end] = f.period }
       return s
     },
     browse(next) { return this.run(async () => {
