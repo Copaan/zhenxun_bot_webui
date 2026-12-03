@@ -172,11 +172,12 @@
           <div class="zx-section-heading"><div><h2>运行记录</h2><p>记录普通聊天、控制台对话、所有主动发言（插话、任务）以及监听、偷表情判断与记忆整理的输入、输出、用量与工具调用，保留 30 天；展开一行查看工具参数与结果。</p></div><div class="heading-actions"><el-select v-model="runQuery.source" size="small" clearable placeholder="全部来源" class="run-filter" @change="loadAgent()"><el-option label="聊天" value="qq" /><el-option label="控制台" value="webui" /><el-option v-for="(label, value) in proactiveSources" :key="value" :label="label" :value="value" /></el-select><el-select v-model="runQuery.status" size="small" clearable placeholder="全部状态" class="run-filter" @change="loadAgent()"><el-option v-for="(label, value) in statusNames" :key="value" :label="label" :value="value" /></el-select><el-button size="small" icon="el-icon-refresh" @click="loadAgent()">刷新</el-button></div></div>
           <el-table :data="agent.runs" size="small" row-key="run_id" empty-text="暂无运行记录" @expand-change="loadRun">
             <el-table-column type="expand"><template #default="{ row }"><div class="call-detail">
-              <strong>输入</strong><pre>{{ row.input }}</pre><strong>输出</strong><pre>{{ row.error || row.output || "无" }}</pre>
+              <strong>输入</strong><pre>{{ row.input }}</pre><strong>输出</strong><pre>{{ row.output || "无" }}</pre>
+              <template v-if="row.error"><strong>运行说明</strong><pre>{{ row.error }}</pre></template>
               <template v-if="row.details && row.details.delivery">
-                <p v-if="row.details.delivery.reply_kind">回复：{{ replyKinds[row.details.delivery.reply_kind] || row.details.delivery.reply_kind }}</p>
+                <p v-if="row.details.delivery.reply_kind">回复：{{ row.details.delivery.reply_issue === 'silent_marker' ? '模型选择沉默' : replyKinds[row.details.delivery.reply_kind] || row.details.delivery.reply_kind }}</p>
                 <p v-if="row.details.external_stop_guarantee === 'unverified'" class="error-text">外部执行器是否已停止尚未确认；真寻已停止等待，但外部操作可能仍在进行。</p>
-                <p>投递：{{ deliveryNames[row.details.delivery.status] || row.details.delivery.status }}<span v-if="row.details.delivery.uncertain">（结果未知，不自动补发）</span></p>
+                <p>投递：{{ deliveryLabel(row.details.delivery) }}<span v-if="row.details.delivery.uncertain">（结果未知，不自动补发）</span></p>
                 <pre v-if="row.details.delivery.text">确认送达内容：{{ row.details.delivery.text }}</pre>
                 <p v-if="row.details.delivery.error" class="error-text">{{ row.details.delivery.error }}</p>
                 <p v-if="row.details.delivery.deduplicated">已避免重复发送 {{ row.details.delivery.deduplicated }} 个片段。</p>
@@ -184,7 +185,7 @@
                 <p v-if="row.details.delivery.permission_reason" class="error-text">权限检查：{{ row.details.delivery.permission_reason }}</p>
                 <p v-if="row.details.delivery.operation_uncertain" class="error-text">外部操作结果待核查，不自动重试。</p>
                 <p v-if="row.details.delivery.tool_conflicts && row.details.delivery.tool_conflicts.length" class="error-text">同名工具冲突：{{ row.details.delivery.tool_conflicts.join('、') }}</p>
-                <p class="muted">平台确认仅表示请求已被接受，不表示对方已阅读。</p>
+                <p v-if="row.details.delivery.receipts && row.details.delivery.receipts.length" class="muted">平台确认仅表示请求已被接受，不表示对方已阅读。</p>
               </template>
               <template v-if="row.details.dsh">
                 <p v-if="row.details.dsh.compaction">原生压缩：{{ compactionLabel(row.details.dsh.compaction) }}</p>
@@ -220,7 +221,7 @@
             <el-table-column label="来源" min-width="150"><template #default="{ row }"><div>{{ row.source === "webui" ? "控制台" : row.group_id ? `群 ${row.group_id}` : "私聊" }}<el-tag v-if="proactiveSources[row.source]" size="mini" class="source-tag">{{ proactiveSources[row.source] }}</el-tag></div><small class="muted">{{ row.user_id }}{{ row.persona ? ` · ${row.persona}` : "" }}</small></template></el-table-column>
             <el-table-column label="输入" min-width="200"><template #default="{ row }"><span class="ellipsis">{{ row.input }}</span></template></el-table-column>
             <el-table-column prop="model" label="模型" min-width="150" />
-            <el-table-column label="状态" width="160"><template #default="{ row }"><el-tag size="mini" :type="statusTypes[row.status]">{{ statusNames[row.status] || row.status }}</el-tag></template></el-table-column>
+            <el-table-column label="状态" width="160"><template #default="{ row }"><el-tag size="mini" :type="statusTypes[row.status]">{{ runStatusLabel(row) }}</el-tag></template></el-table-column>
             <el-table-column label="用量" width="150"><template #default="{ row }">{{ row.tools }} 次工具<small class="muted"> · 本轮累计 {{ row.tokens }} tokens · {{ (row.duration / 1000).toFixed(1) }}s</small></template></el-table-column>
           </el-table>
         </section>
@@ -313,9 +314,9 @@ export default {
       sandboxDraft: {}, sandboxSaved: "", sandboxTest: null,
       agentDraft: { restricted: [] }, agentSaved: "", agentTimer: null,
       decisionNames: { auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时" }, decisionTypes: { auto: "info", approved: "success", rejected: "danger", timeout: "warning" },
-      deliveryNames: { sent: "全部送达", partial: "部分送达", failed: "失败", unknown: "结果未知", skipped: "主动跳过", pending: "尚未结算" },
+      deliveryNames: { sent: "全部送达", partial: "部分送达", failed: "未送达", unknown: "结果未知", skipped: "已跳过发送", pending: "尚未结算" },
       replyKinds: { answer: "生成了回答", tool_reply: "工具已代答", silent: "主动未发言", failure: "没有有效回答", skipped: "已跳过" },
-      statusNames: { completed: "执行完成", queued: "排队中", running: "执行中", delivering: "投递中", settling: "收尾中", stopping: "停止中", interrupted: "已中断", cancelled: "已取消", timeout: "已超时", exhausted: "预算耗尽", skipped: "已跳过", ok: "完成", silent: "未发言", partial: "部分送达", failed: "投递失败", unknown: "结果待核验", error: "出错", stopped: "已停止" }, statusTypes: { completed: "success", queued: "info", running: "info", delivering: "info", settling: "info", stopping: "info", interrupted: "warning", cancelled: "info", timeout: "warning", exhausted: "warning", skipped: "info", ok: "success", silent: "info", partial: "warning", failed: "danger", unknown: "warning", error: "danger", stopped: "info" },
+      statusNames: { completed: "执行完成", queued: "排队中", running: "执行中", delivering: "投递中", settling: "收尾中", stopping: "停止中", interrupted: "已中断", cancelled: "已取消", timeout: "已超时", exhausted: "预算耗尽", skipped: "已跳过", ok: "完成", silent: "未发言", partial: "部分送达", failed: "未送达", unknown: "结果待核验", error: "出错", stopped: "已停止" }, statusTypes: { completed: "success", queued: "info", running: "info", delivering: "info", settling: "info", stopping: "info", interrupted: "warning", cancelled: "info", timeout: "warning", exhausted: "warning", skipped: "info", ok: "success", silent: "info", partial: "warning", failed: "danger", unknown: "warning", error: "danger", stopped: "info" },
       proactiveSources: { interject: "插话", task: "任务", listen: "接话判断", steal: "偷表情", memory: "记忆整理" },
       voiceNames: { off: "关闭", voice: "语音提问时", always: "总是" },
       runnerNames: { local: "本地 Agent", dsh: "DeepSeek Harness" },
@@ -376,6 +377,21 @@ export default {
   },
   beforeDestroy() { document.removeEventListener("scroll", this.alignGroupSelect, true); this.disposed = true; this.dataGeneration++; clearDirtyState("ai-chat"); clearInterval(this.agentTimer) },
   methods: {
+    deliveryLabel(delivery) {
+      if (delivery.status === "failed") {
+        if (delivery.uncertain) return this.deliveryNames.unknown
+        if (delivery.attempted === true) return "发送失败"
+        if (delivery.operation_uncertain) return "结果待核验"
+        if (delivery.attempted === false) return "未尝试发送"
+      }
+      return this.deliveryNames[delivery.status] || delivery.status
+    },
+    runStatusLabel(row) {
+      const delivery = row.details?.delivery
+      if (row.status === "error" && delivery?.reply_issue === "silent_marker") return "模型未作答"
+      if (row.status === "failed" && delivery?.status === "failed") return this.deliveryLabel(delivery)
+      return this.statusNames[row.status] || row.status
+    },
     alignGroupSelect(event) {
       const input = document.activeElement
       if (!this.$refs.groupTable?.$el.contains(input) || !event.target.contains?.(input)) return
