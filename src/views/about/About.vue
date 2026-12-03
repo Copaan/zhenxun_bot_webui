@@ -203,6 +203,8 @@ const UPDATE_ERROR_LABELS = {
   release_not_found: "未找到对应的正式版发布",
   release_blocked: "该正式版不比当前版本新或无法比较版本号，已禁止更新",
   git_transport_failed: "连接 Git 仓库失败，请检查网络或切换更新源",
+  update_origin_unverified: "未能核对或修正本地 origin，已停止更新。请检查 Git 配置及写入权限",
+  update_source_older: "所选源的代码版本低于本地，已停止更新。请换源或等待镜像同步",
   official_git_clone_failed: "拉取官方仓库失败",
   archive_path_escape: "更新包包含非法路径，已拒绝",
   archive_root_invalid: "更新包目录结构无效",
@@ -393,7 +395,11 @@ export default {
       const actions = { install: "安装插件", update: "更新插件", uninstall: "卸载插件" }
       return actions[item.action] || "待应用修改"
     },
-    changeSource(source) { if (source === "aliyun") this.options.method = "git" },
+    changeSource(source) {
+      if (source === "aliyun") this.options.method = "git"
+      this.updateInfo = null
+      this.checkUpdates(false)
+    },
     async checkUpdates(refresh) {
       if (this.destroyed || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
       this.updateController?.abort()
@@ -405,10 +411,11 @@ export default {
       const token = getAuthToken()
       const current = () => sequence === this.updateReadSequence && !this.destroyed && !isBusinessNetworkFrozen() && epoch === businessNetworkEpoch() && token === getAuthToken() && hasValidAuthToken()
       this.checking = true; this.updateError = ""
+      const query = { channel: this.options.channel, source: this.options.source }
       try {
         const response = refresh
-          ? await this.postRequest(`${this.$root.prefix}/system/update/check`, { channel: this.options.channel }, options)
-          : await this.getRequest(`${this.$root.prefix}/system/update/status`, { channel: this.options.channel }, options)
+          ? await this.postRequest(`${this.$root.prefix}/system/update/check`, query, options)
+          : await this.getRequest(`${this.$root.prefix}/system/update/status`, query, options)
         if (!current()) return
         if (!response || !response.suc) throw new Error(response && response.info)
         this.updateInfo = response.data
@@ -459,11 +466,11 @@ export default {
     },
     jobSourceLabel(job) {
       if (!job) return ""
-      const source = job.effective_source || job.source
+      const attempts = job.attempted_sources || []
+      const source = job.effective_source || attempts[attempts.length - 1] || job.source
       const label = source === "aliyun" ? "阿里云" : "GitHub"
-      return (job.attempted_sources || []).length > 1
-        ? `阿里云传输失败，已回退 ${label}`
-        : `实际来源：${label}`
+      if (!job.effective_source) return attempts.length ? `已尝试：${attempts.map(item => item === "aliyun" ? "阿里云" : "GitHub").join(" → ")}` : `更新源：${label}`
+      return attempts.length > 1 ? `阿里云传输失败，实际来源：${label}` : `实际来源：${label}`
     },
     async startUpdate(component) {
       const force = component.key === "bot" && this.options.force
