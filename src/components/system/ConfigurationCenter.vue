@@ -31,7 +31,7 @@
         <div v-if="noSearchResults" class="configuration-empty">没有匹配的配置，请尝试名称、配置键或说明。</div>
       <div v-show="section === 'env' && !noSearchResults">
         <div class="configuration-connection">
-      <details><summary><i class="el-icon-connection"></i> 网络入口<span v-if="networkStatus.network_runtime"> · {{ (networkStatus.network_runtime.scheme || '待确认').toUpperCase() }}</span><span v-if="networkStatus.network_configured && networkStatus.network_configured.pending_restart"> · 待重启</span><span v-if="networkStatus.network_runtime && networkStatus.network_runtime.http_state === 'degraded'"> · 入口降级</span></summary><NetworkStatus :status="networkStatus" /></details>
+      <details @toggle="networkOpen = $event.target.open"><summary><i class="el-icon-connection"></i> 网络入口<span v-if="networkStatus.network_runtime"> · {{ (networkStatus.network_runtime.scheme || '待确认').toUpperCase() }}</span><span v-if="networkStatus.network_configured && networkStatus.network_configured.pending_restart"> · 待重启</span><span v-if="networkStatus.network_runtime && networkStatus.network_runtime.http_state === 'degraded'"> · 入口降级</span></summary><NetworkStatus :status="networkStatus" /><div v-if="networkOpen"><DisplayAddressSettings /></div></details>
       <el-button type="text" icon="el-icon-position" @click="$router.push('/network-proxy', () => {}, (error) => $message.error(error.message))">网络代理设置</el-button>
     </div>
 
@@ -130,6 +130,7 @@ import ConfigGroupEditor from "@/components/config/ConfigGroupEditor.vue"
 import SchemaField from "@/components/config/SchemaField.vue"
 import { fieldMatches, isSecretPath, validateField } from "@/components/config/schema-utils"
 import { changeIssues, collectChanges, groupMatches, markSaved, normalizeGroups, saveSimpleConfig } from "@/components/config/simple-config"
+import DisplayAddressSettings from "./DisplayAddressSettings.vue"
 import NetworkStatus from "@/components/system/NetworkStatus.vue"
 import { apiErrorDetail, apiErrorIssues } from "@/utils/api-error"
 import { handleApplyResult } from "@/utils/apply-result"
@@ -138,9 +139,10 @@ import { TLS_ACCEPT, uploadTlsFile } from "@/utils/tls-upload"
 
 export default {
   name: "ConfigurationCenter",
-  components: { ConfigGroupEditor, SchemaField, NetworkStatus, FileTable },
+  components: { DisplayAddressSettings, ConfigGroupEditor, SchemaField, NetworkStatus, FileTable },
   data() {
     return {
+      networkOpen: false,
       envCategory: "access", networkStatus: {}, rawLoading: false, searchQuery: "", filesVisited: false, rawVisited: false, envIssues: [],
       loading: false, saving: "", validating: false, section: "env", envRevision: "", simpleRevision: "", envFields: {}, originalEnvFields: {}, envDescriptors: [], envSourceFile: "", customEnv: [], originalCustomEnv: [], customEnvError: "", customEnvSequence: 0, groups: [], selectedGroup: "", launcherManaged: false,
       rawFile: "env", rawContent: "", rawOriginal: "", rawRevision: "", rawError: "", rawIssues: [], rawLoaded: {}, pluginInvalid: {}, pluginIssues: [], selectedOrphan: "",

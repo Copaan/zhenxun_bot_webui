@@ -392,6 +392,8 @@
               <span>检测到的局域网地址</span>
               <code v-for="address in detectedAddresses" :key="address">{{ address }}</code>
             </div>
+            <DisplayAddress v-if="displayInfo" v-model="display" :info="displayInfo" :port="network.port" :host="network.mode === 'lan' ? '0.0.0.0' : network.mode === 'local' ? '127.0.0.1' : network.host.replace(/^\[|\]$/g, '')" />
+            <el-checkbox v-model="switchEntry">重启后改用所选监听入口（默认保留当前浏览器入口）</el-checkbox>
             <probe-result :result="results.network" />
             <el-button
               class="probe-button"
@@ -461,6 +463,7 @@ import logoUrl from "@/assets/image/logo.png"
 import { buildRestartTargets } from "@/utils/restart-targets"
 import { confirmAndRestart } from "@/utils/restart-flow"
 import { startRestartRecovery } from "@/utils/restart-recovery"
+import DisplayAddress from "@/components/system/DisplayAddress.vue"
 import DatabaseFields from "@/components/system/DatabaseFields.vue"
 
 const RESTART_RECEIPT_KEY = "zhenxunSetupRestartReceipt"
@@ -501,7 +504,7 @@ const restoreRunningStates = ["preparing", "pending", "snapshot_ready", "applyin
 
 export default {
   name: "SettingForm",
-  components: { DatabaseFields, ProbeResult },
+  components: { DisplayAddress, DatabaseFields, ProbeResult },
   data() {
     return {
       logoUrl,
@@ -526,6 +529,7 @@ export default {
       },
       cache: { mode: "MEMORY", host: "127.0.0.1", port: 6379, password: "" },
       network: { mode: "lan", host: "", port: 8080 },
+      displayInfo: null, display: { mode: "auto" }, switchEntry: false,
       detectedAddresses: [],
       results: { database: null, cache: null, network: null },
       probing: { database: false, cache: false, network: false },
@@ -768,6 +772,8 @@ export default {
         Object.assign(this.database, draft.database || {})
         Object.assign(this.cache, draft.cache || {})
         Object.assign(this.network, draft.network || {})
+        this.displayInfo = draft.display
+        this.display = draft.display?.preference || { mode: "auto" }
         this.detectedAddresses = draft.detected_addresses || []
       } catch (error) {
         if (sequence !== this.readSequence || signal.aborted) return
@@ -892,6 +898,7 @@ export default {
             database: this.database,
             cache: this.cache,
             network: this.network,
+            display: this.display,
             accept_warnings: this.acceptWarnings,
           },
           { ...this.setupHeaders, signal: controller.signal }
@@ -918,7 +925,7 @@ export default {
       }
     },
     async restartSavedConfiguration(receipt, askConfirmation) {
-      const policy = this.network.mode === "lan" ? "network" : this.network.mode
+      const policy = !this.switchEntry ? "preserve" : this.network.mode === "local" || /^(127\.|::1$|\[::1\]$)/.test(this.network.mode === "custom" ? this.network.host : "") ? "local" : "network"
       const options = {
         prompt: "首次配置已保存，需要重启后才能开始使用真寻。",
         request: () => this.postRequest(
@@ -1109,6 +1116,7 @@ export default {
         customHost: this.network.host,
         port: this.network.port,
         accessUrls: urls,
+        preferReturned: true,
       })
     },
   },

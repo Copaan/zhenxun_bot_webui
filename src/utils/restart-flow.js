@@ -44,7 +44,8 @@ export async function requestRestartWithRecovery(vm, { request, recovery = {} })
       bootId: data.boot_id,
       accessUrls: authoritative ? returnedUrls || [] : recovery.accessUrls || [],
       accessTargets: authoritative ? returnedTargets || [] : recovery.accessTargets || [],
-      preferredUrl: authoritative ? data.preferred_url || "" : recovery.preferredUrl || "",
+      preferredUrl: recovery.policy && recovery.policy !== "preserve" && (returnedUrls || []).includes(recovery.preferredUrl)
+        ? recovery.preferredUrl : authoritative ? data.preferred_url || "" : recovery.preferredUrl || "",
       policy: recovery.policy || "preserve",
       returnRoute: recovery.returnRoute,
       message: recovery.message,

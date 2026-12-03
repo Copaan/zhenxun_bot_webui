@@ -4,12 +4,12 @@
     <i v-else class="el-icon-warning-outline warning"></i>
     <h2>{{ expired ? "登录已失效" : manualRequired ? "请手动打开目标入口" : timedOut ? "自动连接等待超时" : "正在重启真寻" }}</h2>
     <p>{{ expired ? expiredMessage : timedOut ? "服务可能仍在启动，可以重新检测或手动打开下列地址。" : state.message }}</p>
-    <p v-if="insecureTargets">当前 HTTPS 页面无法安全探测 HTTP 入口，请手动打开目标地址并重新登录。</p>
-    <div v-if="insecureTargets" class="restart-actions">
+    <p v-if="manualRequired && insecureTargets">当前 HTTPS 页面无法安全探测 HTTP 入口，请手动打开目标地址并重新登录。</p>
+    <div v-if="manualRequired && insecureTargets" class="restart-actions">
       <el-button v-for="url in httpTargets" :key="url" type="warning" icon="el-icon-link" @click="finish(url, true)">打开 {{ url }} 并重新登录</el-button>
     </div>
-    <div v-if="expired || (timedOut && !manualRequired)" class="restart-actions">
-      <el-button v-if="!expired" type="primary" @click="retry">重新检测</el-button>
+    <div v-if="expired || timedOut || manualRequired" class="restart-actions">
+      <el-button v-if="!expired && !manualRequired" type="primary" @click="retry">重新检测</el-button>
       <el-button @click="dismiss">关闭等待页</el-button>
     </div>
     <div v-if="timedOut || manualRequired" class="restart-addresses">
@@ -181,7 +181,6 @@ export default {
       this.poll(this.runId)
     },
     dismiss() {
-      if (this.manualRequired) return
       this.stopPolling()
       this.visible = false
       clearRestartRecovery({ resumeNetwork: true })

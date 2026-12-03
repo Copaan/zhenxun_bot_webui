@@ -670,7 +670,6 @@ export default {
   mounted() {
     this._stopNetworkWatch = onBusinessNetworkChange(this.handleRecoveryNetwork)
     this.getMenus()
-    this.loadRestartStatus()
     this.loadStartupStatus()
     this.restorePluginOperation()
     this.$store.dispatch("initStatusSocket")
@@ -713,7 +712,6 @@ export default {
       this.startupPollTimer = null
       if (!frozen && !this._isDestroyed && !this._isBeingDestroyed) {
         this.loadStartupStatus()
-        this.loadRestartStatus()
         this.$store.dispatch("initStatusSocket")
         this.restorePluginOperation()
       }

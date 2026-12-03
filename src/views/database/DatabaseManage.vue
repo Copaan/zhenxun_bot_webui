@@ -2,9 +2,11 @@
   <div class="data-page" v-loading="loading">
     <header class="page-header">
       <div><h1>数据与缓存</h1><p>配置持久化数据库，检查连接并管理真寻缓存。</p></div>
-      <el-button icon="el-icon-refresh" @click="loadRuntime">重新检查</el-button>
+      <el-button v-if="section === 'runtime'" icon="el-icon-refresh" @click="loadRuntime">重新检查</el-button>
     </header>
 
+    <el-radio-group v-model="section" size="small"><el-radio-button label="runtime">数据库与缓存</el-radio-button><el-radio-button label="history">聊天记录</el-radio-button></el-radio-group>
+    <HistoryMaintenance v-if="section === 'history'" /><template v-else>
     <DatabaseConnectionStatus :result="{ runtime: runtime.database?.connection }" :checking="loading" />
     <section class="settings-band">
       <div class="section-heading">
@@ -75,13 +77,14 @@
       <span>{{ launcherManaged ? "保存后可确认重启" : "保存后需手动重启" }}</span>
       <el-button :loading="probing" @click="probe">测试连接</el-button>
       <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
-    </footer>
+    </footer></template>
 
   </div>
 </template>
 
 <script>
 import DatabaseConnectionStatus from "@/components/system/DatabaseConnectionStatus.vue"
+import HistoryMaintenance from "./HistoryMaintenance.vue"
 import DatabaseFields from "@/components/system/DatabaseFields.vue"
 import { handleApplyResult } from "@/utils/apply-result"
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
@@ -102,10 +105,10 @@ const databaseTabs = [
 
 export default {
   name: "DatabaseManage",
-  components: { DatabaseConnectionStatus, DatabaseFields },
+  components: { HistoryMaintenance, DatabaseConnectionStatus, DatabaseFields },
   data() {
     return {
-      loading: false, saving: false, probing: false, cacheAction: "", revision: "", launcherManaged: false, runtime: {}, operationError: "",
+      section: "runtime", loading: false, saving: false, probing: false, cacheAction: "", revision: "", launcherManaged: false, runtime: {}, operationError: "",
       databaseTabs,
       databaseMode: "sqlite",
       savedDatabaseMode: "sqlite",

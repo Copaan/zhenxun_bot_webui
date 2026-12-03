@@ -74,8 +74,8 @@
         <span class="muted">{{ overview.bots.length }} 个连接</span>
       </div>
       <div class="daily-grid">
-        <div><strong>{{ metrics.chat_day }}</strong><span>收到消息</span></div>
-        <div><strong>{{ metrics.call_day }}</strong><span>插件调用</span></div>
+        <div><strong>{{ metrics.chat_day ?? "—" }}</strong><span>收到消息</span></div>
+        <div><strong>{{ metrics.call_day ?? "—" }}</strong><span>插件调用</span></div>
         <div><strong>{{ overview.process.version }}</strong><span>当前版本</span></div>
         <div><strong>{{ formatDuration(overview.process.uptime_seconds) }}</strong><span>运行时间</span></div>
       </div>
@@ -96,7 +96,8 @@
         <div><span class="eyebrow">趋势</span><h2>近30天统计</h2></div>
       </div>
       <dashboard-analytics v-if="analyticsVisible" />
-      <div v-else class="empty-state">向下滚动后加载统计数据</div>
+      <el-button v-else-if="metricsSettled && (loadError || (!supportsObserver && overview))" @click="showAnalytics">加载统计</el-button>
+      <div v-else class="empty-state">进入可视区域后加载统计数据</div>
     </section>
 
     <section class="details-section">
@@ -125,7 +126,10 @@ export default {
   components: { DashboardAnalytics, DashboardRuntimeDetails },
   data: () => ({
     overview: null,
-    metrics: { chat_day: 0, call_day: 0 },
+    metrics: { chat_day: null, call_day: null },
+    metricsPending: false,
+    metricsSettled: false,
+    supportsObserver: typeof window.IntersectionObserver === "function",
     loadError: "",
     refreshing: false,
     analyticsVisible: false,
@@ -225,17 +229,18 @@ export default {
     document.addEventListener("visibilitychange", this.syncOverviewPolling)
     this.networkUnsubscribe = onBusinessNetworkChange(this.syncOverviewPolling)
     this.syncOverviewPolling()
-    this.loadMetrics()
-    this.$nextTick(this.observeAnalytics)
   },
   activated() { this.pageActive = true; this.syncOverviewPolling() },
   deactivated() { this.pageActive = false; this.syncOverviewPolling() },
+  watch: {
+    "$route.path": "syncOverviewPolling",
+  },
   beforeDestroy() {
     this.pageDisposed = true
     this.stopOverviewPolling()
     document.removeEventListener("visibilitychange", this.syncOverviewPolling)
     this.networkUnsubscribe?.()
-    this.analyticsObserver?.disconnect()
+    this.disconnectAnalytics()
   },
   methods: {
     stopOverviewPolling() {
@@ -243,10 +248,13 @@ export default {
       this.overviewTimer = null
     },
     canPollOverview() {
-      return !this.pageDisposed && this.pageActive && !document.hidden && !isBusinessNetworkFrozen()
+      return !this.pageDisposed && this.pageActive && this.$route.path === "/dashboard" &&
+        !document.hidden && !isBusinessNetworkFrozen()
     },
     syncOverviewPolling() {
-      if (!this.canPollOverview()) { this.stopOverviewPolling(); return }
+      if (!this.canPollOverview()) { this.stopOverviewPolling(); this.disconnectAnalytics(); return }
+      if (!this.metricsSettled && !this.metricsPending) this.loadMetrics()
+      this.$nextTick(this.observeAnalytics)
       if (this.overviewTimer) return
       if (this.overviewRequest) this.overviewResumePending = true
       this.loadOverview(false)
@@ -277,32 +285,45 @@ export default {
         if (!response.suc || !response.data) throw new Error(response.info || "运行状态暂时不可用")
         this.overview = response.data
         this.loadError = ""
+        this.$nextTick(this.observeAnalytics)
       } catch (error) {
         if (this.canPollOverview()) this.loadError = error?.response?.data?.detail || error.message || "运行状态暂时不可用"
       }
     },
     async loadMetrics() {
+      this.metricsPending = true
       try {
         const response = await this.getRequest(
           `${this.$root.prefix}/main/today_counts`, null,
           { suppressErrorToast: true }
         )
-        if (response.suc && response.data) this.metrics = { chat_day: response.data.chat, call_day: response.data.call }
+        if (this.canPollOverview() && response.suc && response.data) this.metrics = { chat_day: response.data.chat, call_day: response.data.call }
       } catch (error) {
         console.debug("Dashboard metrics unavailable", error)
+      } finally {
+        this.metricsPending = false
+        if (this.canPollOverview()) {
+          this.metricsSettled = true
+          this.$nextTick(this.observeAnalytics)
+        }
       }
     },
+    disconnectAnalytics() {
+      this.analyticsObserver?.disconnect()
+      this.analyticsObserver = null
+    },
+    showAnalytics() {
+      if (!this.canPollOverview() || this.analyticsVisible) return
+      this.disconnectAnalytics()
+      this.analyticsVisible = true
+    },
     observeAnalytics() {
-      if (!this.$refs.analyticsAnchor || !("IntersectionObserver" in window)) {
-        this.analyticsVisible = true
-        return
-      }
-      this.analyticsObserver = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          this.analyticsVisible = true
-          this.analyticsObserver.disconnect()
-        }
-      }, { rootMargin: "240px" })
+      if (!this.canPollOverview() || !this.overview || !this.metricsSettled ||
+          this.analyticsVisible || this.analyticsObserver || !this.supportsObserver ||
+          !this.$refs.analyticsAnchor) return
+      this.analyticsObserver = new IntersectionObserver((entries, observer) => {
+        if (observer === this.analyticsObserver && entries.some(entry => entry.isIntersecting)) this.showAnalytics()
+      })
       this.analyticsObserver.observe(this.$refs.analyticsAnchor)
     },
     hideGettingStarted() {

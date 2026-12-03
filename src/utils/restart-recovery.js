@@ -45,23 +45,7 @@ const choosePreferredOrigin = ({ policy, preferredUrl, targets, currentOrigin })
   const validOrigins = uniqueTargets(targets.map((target) => target.url))
   const explicit = normalizeBaseUrl(preferredUrl)
   const eligibleExplicit = explicit && validOrigins.includes(explicit) ? explicit : null
-  if (policy === "preserve" && current) {
-    if (validOrigins.includes(current)) return current
-    const source = new URL(current)
-    if (targetKind(source) === 'local' && validOrigins.some(origin => {
-      const target = new URL(origin)
-      return targetKind(target) === 'local' && target.protocol === source.protocol && target.port === source.port
-    })) return current
-    const currentHostname = new URL(current).hostname.toLowerCase()
-    if (
-      eligibleExplicit &&
-      new URL(eligibleExplicit).hostname.toLowerCase() === currentHostname
-    ) return eligibleExplicit
-    const sameHost = validOrigins.find(
-      (origin) => new URL(origin).hostname.toLowerCase() === currentHostname
-    )
-    if (sameHost) return sameHost
-  }
+  if (policy === "preserve" && current) return current
   if (eligibleExplicit) return eligibleExplicit
   const wantedKind = policy === "local" ? "local" : policy === "network" ? "network" : null
   if (wantedKind) {
@@ -189,10 +173,11 @@ export const recoverySessionIsCurrent = (state) => {
 export const recoveryStatusMatches = (state, payload) => {
   const data = payload?.data
   return Boolean(payload?.suc !== false && data?.boot_id && data.boot_id !== state.bootId &&
-    data.transaction_verification_known !== false && !data.transaction_verification_pending)
+    data.transaction_verification_known === true && data.transaction_verification_pending === false)
 }
 
 export const recoveryProbeTargets = (state, sourceOrigin = window.location.origin) => {
+  if (state.policy === "preserve") return state.accessUrls.includes(sourceOrigin) ? [sourceOrigin] : []
   let candidates = uniqueTargets([state.preferredOrigin, ...(state.fallbackUrls || [])])
     .filter(url => state.accessUrls.includes(url))
   if (new URL(sourceOrigin).protocol === "https:") {
@@ -207,7 +192,6 @@ export const recoveryProbeTargets = (state, sourceOrigin = window.location.origi
         !httpListeners.has(`${target.hostname}:${target.port || "443"}`)
     })
   }
-  if (state.policy === 'preserve' && state.preferredOrigin === sourceOrigin && candidates.includes(sourceOrigin)) return [sourceOrigin]
   return candidates
 }
 

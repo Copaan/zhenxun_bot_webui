@@ -12,7 +12,7 @@
         <el-form-item label="人设"><el-select v-model="draft.persona_id" filterable><el-option label="跟随绑定或默认人设" :value="null" /><el-option v-for="item in personas.filter(p => p.enabled)" :key="item.id" :value="item.id" :label="item.name" /></el-select><small>有效：{{ personaName(state.effective.persona_id) }} · {{ source('persona_id') }}</small></el-form-item>
       </el-form>
       <el-alert v-if="state.capabilities.native_selection_preserved" title="DSH 保留原生会话的模型、思考等级和模式；这里的本地聊天模型仅供 local 使用。DSH 语音输入尚未接入，STT 选择不会伪装成已生效。" type="info" :closable="false" />
-      <p>选择 TTS 不会自动开启语音回复；输出方式仍由原语音回复设置决定。路由组仅使用适合当前任务的成员，不改变失败重试策略。</p>
+      <p>TTS 同时用于按需朗读和自动语音回复。选择模型不会开启自动语音回复。路由组仅使用适合当前任务的成员，不改变失败重试策略。</p>
     </template>
     <div class="scene-actions"><el-button size="small" :disabled="saving" :loading="loading" @click="refresh">刷新</el-button><el-button size="small" :disabled="saving || !state" @click="inherit">全部恢复继承</el-button><el-button size="small" type="primary" :loading="saving" :disabled="!state || !dirty || loading" @click="save">保存场景设置</el-button></div>
   </section>
