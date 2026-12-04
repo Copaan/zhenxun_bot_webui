@@ -9,8 +9,13 @@
       <p v-if="status && (!status.connected || status.mapping_trusted === false)" class="overview-note">{{ status.reason }}</p>
       <p v-else-if="status && !sdk && status.login_state === 'signed-out'" class="overview-note">请先在 DSH 桌面完成登录。</p>
       <p v-if="!sdk && status && status.chat_compaction_declared === true" class="overview-note">普通聊天预设已声明原生压缩；实际缩减见单轮记录。</p>
-      <details v-if="!sdk && status && status.chat_preset_patch" class="overview-note"><summary>{{ status.chat_preset_issue }} 查看预设配置</summary><p>在 DSH 桌面无任务时退出，备份当前 DSH home 下的 profiles/desktop/cordis.patch.yml。缺少预设时合并以下列表项；已存在时只更新其中 preset-zhenxun-chat 条目，不重复添加，也不要覆盖其他配置。重新打开桌面后刷新状态。</p><el-input type="textarea" readonly :rows="7" :value="status.chat_preset_patch" /></details>
-      <p v-else-if="status && !sdk && status.connected && !chatReady" class="overview-note">{{ status.reason }}</p>
+      <template v-if="!sdk && profile">
+        <p v-if="profile.state === 'blocked'" class="overview-note">{{ profile.reason }}</p>
+        <p v-else-if="profile.state === 'needs_config'" class="overview-note">需补齐或更新：{{ profile.needs.map(key => key === 'chat' ? '普通聊天预设' : '共享 Agent 转发组件').join('、') }}。点击下方「配置并连接」，不需要手改文件。</p>
+        <p v-else-if="profile.state === 'current'" class="overview-note">{{ profile.loaded ? '磁盘配置与桌面实际加载的组件均已核验。' : '磁盘配置已核验，尚未确认桌面加载。请先刷新；仍未加载时，在任务结束后重开桌面。' }}</p>
+        <details v-if="profile.executable" class="overview-note"><summary>桌面位置与配置文件</summary><p>程序：<code>{{ profile.executable }}</code></p><p v-if="profile.path">配置：<code>{{ profile.path }}</code></p><p v-if="profile.backup">本次备份：<code>{{ profile.backup }}</code></p></details>
+      </template>
+      <p v-if="status && !sdk && status.connected && !chatReady && !profile?.loaded" class="overview-note">{{ status.chat_preset_issue || status.reason }}</p>
     </div>
     <el-alert v-if="status && status.restart_required" :title="status.restart_reason" type="warning" :closable="false" show-icon />
     <el-alert v-if="sdk && status.connected && status.permission !== 'full' && status.sandbox?.available === false" title="本机沙箱不可用，DSH 执行的命令会被拒绝，只能逐条申请越权执行" type="warning" :closable="false" show-icon><p class="alert-text">{{ status.sandbox.detail }}。请在运行 Bot 的机器上安装 bubblewrap：Debian / Ubuntu 用 <code>apt install bubblewrap</code>，CentOS / RHEL / Fedora 用 <code>dnf install bubblewrap</code>，Arch 用 <code>pacman -S bubblewrap</code>；在容器中运行时还需允许创建用户命名空间。安装后点击刷新即可生效。也可以在连接的高级设置中把 Agent 权限改为完全权限（只对原生 Agent 生效，普通聊天始终在沙箱内）。批准时回复“全部允许”可放行本轮后续请求。</p></el-alert>
@@ -54,6 +59,7 @@ export default {
   components: { DSHConnection },
   data: () => ({ status: null, statusStale: false, configSaving: false, error: "", loading: false, busy: "", seq: 0, disposed: false, choice: { visible: false, loading: false, busy: false, seq: 0, items: [], selected: null, revision: 0, allowed_actions: [], listError: '', detailError: '', detailLoading: false, detailSeq: 0 } }),
   computed: {
+    profile() { return this.status?.desktop_profile },
     readyTransport() {
       const s = this.status
       const canUpdate = !this.statusStale && s?.transport === 'sdk' && s.connected && s.mapping_trusted !== false && s.handoff_phase === 'automatic'
@@ -221,7 +227,7 @@ export default {
 .overview-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ready-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-color-secondary); color: var(--text-color-secondary); font-size: 12px; line-height: 20px; }
 .ready-chip.is-ready { border-color: var(--success-color); color: var(--success-color); }
-.overview-note { flex-basis: 100%; margin: 0; padding-left: 24px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.6; }
+.overview-note { flex-basis: 100%; min-width: 0; margin: 0; padding-left: 24px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .dsh-card { margin-bottom: 14px; padding: 16px 18px; border: 1px solid var(--border-color-light); border-radius: 10px; background: var(--bg-color-secondary); }
 .dsh-card:last-of-type { margin-bottom: 0; }
 .card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
