@@ -3,20 +3,39 @@
     <div class="zx-section-heading">
       <div>
         <h2>表情库</h2>
-        <p>AI 会收藏群里的表情包并在合适时发送，开启“偷表情”后还会自动收集；也可以手动上传 png / jpg / gif / webp（单张不超过 2MB）。备注和适用场合写得越准，AI 用得越恰当；没有备注的可在“聊天设置”中开启自动补写。共 {{ total }}<template v-if="stickerLimit"> / {{ stickerLimit }}</template> 个<template v-if="blocked">，{{ blocked }} 张设为不再收集（<el-button type="text" size="mini" @click="clearBlocks">清空</el-button>）</template>。</p>
+        <p>AI 会收藏群里的表情包并在合适时发送，开启“偷表情”后还会自动收集；也可以手动上传 png / jpg / gif / webp（单张不超过 15MB）。备注和适用场合写得越准，AI 用得越恰当；没有备注的可在“聊天设置”中开启自动补写。共 {{ total }}<template v-if="stickerLimit"> / {{ stickerLimit }}</template> 个<template v-if="blocked">，{{ blocked }} 张设为不再收集（<el-button type="text" size="mini" @click="clearBlocks">清空</el-button>）</template>。</p>
       </div>
       <div class="heading-actions">
         <el-input v-model="stickerQuery" size="small" clearable placeholder="搜索备注、标签、场合" class="search" @change="resetStickerPage" />
         <el-select v-model="source" size="small" clearable placeholder="全部来源" class="filter" @change="resetStickerPage"><el-option v-for="(label, value) in sourceNames" :key="value" :label="label" :value="value" /></el-select>
         <el-select v-model="sort" size="small" class="filter" :disabled="!!stickerQuery" @change="resetStickerPage"><el-option v-for="(label, value) in sortNames" :key="value" :label="label" :value="value" /></el-select>
+        <el-dropdown trigger="click" @command="startAnalyzeAll">
+          <el-button size="small" type="primary" plain icon="el-icon-magic-stick" :loading="analyzing.running">
+            {{ analyzing.running ? `分析中 ${analyzing.done}/${analyzing.total}` : "AI 分析表情" }}<i class="el-icon-arrow-down el-icon--right" />
+          </el-button>
+          <el-dropdown-menu slot="dropdown">
+            <el-dropdown-item command="missing" :disabled="analyzing.running">仅分析未完善说明的表情</el-dropdown-item>
+            <el-dropdown-item command="all" :disabled="analyzing.running">重新分析全部表情（覆盖原说明）</el-dropdown-item>
+          </el-dropdown-menu>
+        </el-dropdown>
         <el-button size="small" icon="el-icon-download" :loading="importing" @click="importQQ">从 QQ 收藏导入</el-button>
         <el-button size="small" icon="el-icon-upload2" :loading="uploading" @click="$refs.file.click()">上传</el-button>
-        <input ref="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="file-input" @change="upload" />
+        <input ref="file" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" class="file-input" @change="upload" />
       </div>
+    </div>
+    <div v-if="analyzing.running || (analyzing.total && analyzing.done)" class="analyze-bar">
+      <span v-if="analyzing.running">
+        <i class="el-icon-loading" /> AI 正在分析表情包：{{ analyzing.done }} / {{ analyzing.total }}（成功 {{ analyzing.succeeded }}，失败 {{ analyzing.failed }}）
+      </span>
+      <span v-else class="muted">
+        上次 AI 分析完成：共 {{ analyzing.total }} 个，成功 {{ analyzing.succeeded }}，失败 {{ analyzing.failed }}<template v-if="analyzing.last_error">（{{ analyzing.last_error }}）</template>
+      </span>
+      <el-button v-if="analyzing.running" size="mini" type="warning" plain @click="stopAnalyze">停止</el-button>
     </div>
     <div v-if="stickers.length" class="batch-bar">
       <el-checkbox :value="allSelected" :indeterminate="selected.length > 0 && !allSelected" @change="toggleAll">全选</el-checkbox>
       <span class="muted">已选 {{ selected.length }} 个</span>
+      <el-button size="mini" icon="el-icon-magic-stick" :disabled="!selected.length || analyzing.running" @click="analyzeSelected">AI 分析选中</el-button>
       <el-button size="mini" :disabled="selected.length < 2" @click="openMerge">合并</el-button>
       <el-button size="mini" :disabled="!selected.length" @click="removeSelected(false)">删除</el-button>
       <el-button size="mini" type="danger" plain :disabled="!selected.length" @click="removeSelected(true)">删除并不再收集</el-button>
@@ -51,8 +70,9 @@
         <el-form-item label="适用场合"><el-input v-model="stickerForm.usage" type="textarea" :autosize="{ minRows: 4, maxRows: 9 }" maxlength="255" show-word-limit /></el-form-item>
       </el-form>
       <template #footer>
+        <el-button size="small" icon="el-icon-magic-stick" :loading="stickerForm.analyzing" :disabled="stickerForm.saving" @click="analyzeSingle">AI 生成说明</el-button>
         <el-button size="small" @click="stickerForm.visible = false">取消</el-button>
-        <el-button size="small" type="primary" :loading="stickerForm.saving" @click="saveSticker">保存</el-button>
+        <el-button size="small" type="primary" :loading="stickerForm.saving" :disabled="stickerForm.analyzing" @click="saveSticker">保存</el-button>
       </template>
     </el-dialog>
 
@@ -77,7 +97,7 @@
 import { apiErrorDetail } from "@/utils/api-error"
 
 const QUIET = { suppressErrorToast: true }
-const MAX_BYTES = 2 * 1024 * 1024
+const MAX_BYTES = 15 * 1024 * 1024
 
 export default {
   name: "AISocial",
@@ -86,7 +106,9 @@ export default {
       stickerLoading: false, uploading: false, importing: false, stickers: [], stickerLimit: 0, stickerQuery: "",
       page: 1, pageSize: 30, matchedTotal: 0, listRequest: 0, destroyed: false,
       total: 0, blocked: 0, source: "", sort: "used", selected: [],
-      stickerForm: { visible: false, saving: false, id: null, remark: "", tags: [], usage: "" },
+      stickerForm: { visible: false, saving: false, analyzing: false, id: null, remark: "", tags: [], usage: "" },
+      analyzing: { running: false, total: 0, done: 0, succeeded: 0, failed: 0, last_error: "" },
+      analyzeTimer: null,
       mergeForm: { visible: false, saving: false, keep: null },
       previewing: { visible: false, loading: false, title: "", src: "" },
       sourceNames: { ai: "AI 收藏", steal: "偷表情", webui: "WebUI", qq: "QQ 收藏" },
@@ -99,7 +121,7 @@ export default {
     selectedStickers() { return this.stickers.filter((s) => this.selected.includes(s.id)) },
   },
   mounted() { this.loadStickers() },
-  beforeDestroy() { this.destroyed = true; this.listRequest += 1 },
+  beforeDestroy() { this.destroyed = true; this.listRequest += 1; clearTimeout(this.analyzeTimer) },
   methods: {
     async request(method, url, data) {
       const response = await this[`${method}Request`](`${this.$root.prefix}/ai${url}`, data, QUIET)
@@ -127,6 +149,10 @@ export default {
         this.stickerLimit = data.limit
         this.total = data.total
         this.blocked = data.blocked
+        if (data.analyzing) {
+          this.analyzing = data.analyzing
+          if (data.analyzing.running) this.pollAnalyze()
+        }
         const ids = new Set(data.items.map((s) => s.id))
         this.selected = this.selected.filter((id) => ids.has(id))
       } catch (error) {
@@ -144,23 +170,93 @@ export default {
      * @param {Event} event 文件选择事件
      */
     async upload(event) {
-      const file = event.target.files[0]
+      const files = [...event.target.files]
       event.target.value = ""
-      if (!file) return
-      if (file.size > MAX_BYTES) { this.$message.warning("图片超过 2MB。"); return }
+      if (!files.length) return
       this.uploading = true
+      let lastUploaded = null
+      let added = 0
       try {
-        const data = await new Promise((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(reader.result)
-          reader.onerror = () => reject(reader.error)
-          reader.readAsDataURL(file)
-        })
-        const response = await this.request("post", "/chat/stickers", { data, remark: file.name.replace(/\.[^.]+$/, "").slice(0, 64) })
-        this.$message.success(response.info)
+        for (const file of files) {
+          if (file.size > MAX_BYTES) { this.$message.warning(`${file.name} 超过 15MB，已跳过。`); continue }
+          const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(reader.result)
+            reader.onerror = () => reject(reader.error)
+            reader.readAsDataURL(file)
+          })
+          try {
+            const response = await this.request("post", "/chat/stickers", { data })
+            lastUploaded = response.data
+            added += 1
+          } catch (error) { this.fail(error, `${file.name} 上传失败。`) }
+        }
+        if (added) {
+          this.$message.success(files.length > 1 ? `已上传 ${added} 个表情，可点击“AI 分析表情”批量生成说明。` : "已上传。")
+          await this.loadStickers()
+          if (files.length === 1 && lastUploaded) this.editSticker(lastUploaded)
+        }
+      } finally { this.uploading = false }
+    },
+    async startAnalyzeAll(mode) {
+      const overwrite = mode === "all"
+      if (overwrite) {
+        try { await this.$confirm("重新分析全部表情并覆盖现有备注、标签和适用场合？（之后可逐张微调）", "AI 分析全部表情", { type: "warning" }) } catch { return }
+      }
+      try {
+        const res = await this.request("post", "/chat/stickers/analyze", { overwrite })
+        this.analyzing = res.data
+        this.$message.success(res.info)
+        this.pollAnalyze()
+      } catch (error) { this.fail(error, "启动分析失败。") }
+    },
+    async analyzeSelected() {
+      if (!this.selected.length) return
+      try {
+        const res = await this.request("post", "/chat/stickers/analyze", { ids: this.selected, overwrite: true })
+        this.analyzing = res.data
+        this.$message.success(res.info)
+        this.pollAnalyze()
+      } catch (error) { this.fail(error, "启动分析失败。") }
+    },
+    async stopAnalyze() {
+      clearTimeout(this.analyzeTimer)
+      try {
+        const res = await this.request("post", "/chat/stickers/analyze/stop")
+        this.analyzing = res.data
+        this.$message.success(res.info)
         await this.loadStickers()
-        this.editSticker(response.data)
-      } catch (error) { this.fail(error, "上传失败。") } finally { this.uploading = false }
+      } catch (error) { this.fail(error, "停止失败。") }
+    },
+    pollAnalyze() {
+      clearTimeout(this.analyzeTimer)
+      if (this.destroyed || !this.analyzing.running) return
+      this.analyzeTimer = setTimeout(async () => {
+        if (this.destroyed) return
+        try {
+          const res = await this.request("get", "/chat/stickers/analyze")
+          const prevDone = this.analyzing.done
+          this.analyzing = res.data
+          if (res.data.done !== prevDone || !res.data.running) await this.loadStickers()
+          if (res.data.running) this.pollAnalyze()
+        } catch {
+          if (!this.destroyed && this.analyzing.running) this.pollAnalyze()
+        }
+      }, 2000)
+    },
+    async analyzeSingle() {
+      const form = this.stickerForm
+      if (!form.id) return
+      form.analyzing = true
+      try {
+        const res = await this.request("post", `/chat/stickers/${form.id}/analyze`)
+        const item = res.data
+        form.remark = item.remark || ""
+        form.tags = [...(item.tags || [])]
+        form.usage = item.usage || ""
+        this.$message.success("AI 已生成说明，可直接修改后保存。")
+        await this.loadStickers()
+      } catch (error) { this.fail(error, "AI 分析失败。") } finally { form.analyzing = false }
     },
     async importQQ() {
       this.importing = true
@@ -179,7 +275,7 @@ export default {
       catch (error) { this.fail(error, "图片加载失败。") } finally { this.previewing.loading = false }
     },
     editSticker(s) {
-      this.stickerForm = { visible: true, saving: false, id: s.id, remark: s.remark, tags: [...s.tags], usage: s.usage }
+      this.stickerForm = { visible: true, saving: false, analyzing: false, id: s.id, remark: s.remark, tags: [...s.tags], usage: s.usage }
     },
     async saveSticker() {
       const form = this.stickerForm
@@ -247,7 +343,8 @@ export default {
 .muted { color: var(--text-color-secondary, #909399); }
 .danger { color: var(--danger-color); }
 .file-input { display: none; }
-.batch-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.batch-bar, .analyze-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.analyze-bar { padding: 8px 12px; border-radius: 6px; background: var(--bg-color-secondary); font-size: 13px; }
 .batch-bar .el-button + .el-button { margin-left: 0; }
 .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; min-height: 60px; }
 .sticker-card { position: relative; display: flex; gap: 12px; padding: 10px; border: 1px solid var(--border-color-light); border-radius: 8px; background: var(--bg-color-secondary); transition: border-color 0.2s; }

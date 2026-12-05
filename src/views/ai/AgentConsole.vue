@@ -12,6 +12,12 @@
     </div>
     <p class="muted">{{ agent ? '全体超管与管理控制台共用此对话。群回复可能引用这里的内容；本轮回复留在控制台。' : '普通控制台对话' }}{{ executor === 'dsh' ? ' · 原生工作区与模型由 DSH 保留。' : ' · 内置执行器' }}</p>
     <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"><el-button type="text" @click="loadHistory">重新读取</el-button></el-alert>
+    <el-alert v-else-if="unmappedAgent" title="当前 DSH 共享 Agent 已解除会话关联，发送消息前请新建会话或选择已有会话。" type="info" :closable="false" show-icon>
+      <div class="unmapped-actions">
+        <el-button size="mini" type="primary" :loading="changing" :disabled="running || historyLoading" @click="createDshAgentSession">新建共享会话</el-button>
+        <el-button size="mini" :disabled="running || changing" @click="$emit('open-dsh')">前往 DSH 设置选择已有会话</el-button>
+      </div>
+    </el-alert>
 
     <div ref="log" class="console-log">
       <p v-if="!history.length && !runs.length" class="muted empty">发送一条消息开始对话。</p>
@@ -96,7 +102,7 @@ export default {
       personaId: this.initialPersona, agent: false, changing: false, input: "", history: [], runs: [], running: false, stopping: false, controller: null,
       files: { visible: false, path: ".", items: [], error: "", loading: false, preview: null },
       requestSeq: 0, disposed: false, stoppingChildren: [],
-      resolvedSession: null, resolvedRevision: null, executor: 'local', historySeq: 0, historyLoading: false, historyError: '',
+      resolvedSession: null, resolvedRevision: null, unmappedAgent: false, executor: 'local', historySeq: 0, historyLoading: false, historyError: '',
     }
   },
   computed: {
@@ -139,13 +145,14 @@ export default {
       const seq = ++this.historySeq, epoch = businessNetworkEpoch(), credential = getAuthToken()
       const current = () => !this.disposed && !document.hidden && seq === this.historySeq && epoch === businessNetworkEpoch() && credential === getAuthToken() && hasValidAuthToken()
       this.historyLoading = true
-      this.runs = []; this.history = []; this.resolvedSession = null; this.resolvedRevision = null
+      this.runs = []; this.history = []; this.resolvedSession = null; this.resolvedRevision = null; this.unmappedAgent = false
       try {
         const target = await this.getRequest(this.url('/console/session'), { persona_id: this.personaId }, QUIET)
         if (!current()) return
         if (!target.suc) throw new Error(target.info)
         this.agent = target.data.agent
         this.resolvedSession = target.data.session_id; this.resolvedRevision = target.data.revision; this.executor = target.data.executor
+        this.unmappedAgent = Boolean(target.data.unmapped_agent)
         if (!this.resolvedSession) { this.history = []; this.historyError = target.data.selection_issue || ''; return }
         const response = await this.getRequest(this.url("/chat/sessions/messages"), { session_id: this.resolvedSession }, QUIET)
         if (!current()) return
@@ -154,6 +161,18 @@ export default {
         this.historyError = ''; this.scroll()
       } catch (error) { if (current()) this.historyError = apiErrorDetail(error, '会话暂不可确认，保留上次记录。') }
       finally { if (current()) this.historyLoading = false }
+    },
+    async createDshAgentSession() {
+      if (this.running || this.changing || this.historyLoading || this.disposed || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
+      this.changing = true
+      try {
+        const response = await this.postRequest(this.url('/dsh/session'), { remote_id: null, expected_revision: this.resolvedRevision ?? 0 }, QUIET)
+        if (!response.suc) throw new Error(response.info)
+        this.$message.success(response.info || '已新建 DSH 共享 Agent 会话。')
+        await this.loadHistory()
+      } catch (error) {
+        if (!this.disposed) this.$message.error(apiErrorDetail(error, '新建共享会话失败，请检查 DSH 连接状态。'))
+      } finally { this.changing = false }
     },
     clearView() {
       ++this.historySeq; this.historyLoading = false; this.history = []; this.runs = []
@@ -230,12 +249,16 @@ export default {
       if (item.type === "accepted") {
         run.run_id = item.run_id
         if (item.session_id) this.resolvedSession = item.session_id
+        if (item.revision !== undefined) this.resolvedRevision = item.revision
         if (item.executor) this.executor = item.executor
+        this.unmappedAgent = false
       } else if (item.type === "question") {
         run.question = { id: item.question_id, text: item.question, kind: item.kind || 'text' }; run.answer = ''
       } else if (item.type === "retry") {
         this.$set(run, 'retry', item)
       } else if (item.type === "settled") {
+        if (item.session_id) this.resolvedSession = item.session_id
+        if (item.revision !== undefined) this.resolvedRevision = item.revision
         if (run.done && run.run_id === item.run_id) run.done = { ...run.done, outcome: item.outcome, phase: item.phase, details: item.details }
       } else if (item.type === "tool_start") {
         this.$set(run, 'retry', null)
@@ -248,6 +271,7 @@ export default {
         if (item.output) run.blocks.push({ type: "turn", text: item.output })
         run.done = item
         run.blocks.filter((block) => block.type === "tool" && !block.done).forEach((block) => Object.assign(block, { done: true, is_error: true, result: "执行已中断，未收到完成收据。" }))
+        if (item.stale_session) this.$nextTick(() => this.loadHistory())
         if (!item.error && !item.stopped) this.$emit("done", item)
       }
       this.scroll()
@@ -353,6 +377,7 @@ export default {
 <style scoped>
 .console-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .console-toolbar .el-button + .el-button { margin-left: 0; }
+.unmapped-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .persona-select { width: 200px; }
 .spacer { flex: 1; }
 .muted { color: var(--text-color-secondary); font-size: 12px; }

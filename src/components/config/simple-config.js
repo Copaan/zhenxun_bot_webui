@@ -45,7 +45,7 @@ export function changeIssues(groups, changes) {
  * @param {object} changes collectChanges 的结果
  * @returns {Promise<object>} 接口响应
  */
-export async function saveSimpleConfig(vm, revision, changes) {
+export async function saveSimpleConfig(vm, revision, changes, verifyDsh = false) {
   const fields = {}
   const unsetFields = []
   Object.entries(changes).forEach(([module, values]) => {
@@ -54,7 +54,7 @@ export async function saveSimpleConfig(vm, revision, changes) {
       else (fields[module] = fields[module] || {})[key] = clone(value)
     })
   })
-  const response = await vm.putRequest(`${vm.$root.prefix}/system/configuration/files/simple`, { expected_revision: revision, fields, unset_fields: unsetFields })
+  const response = await vm.putRequest(`${vm.$root.prefix}/system/configuration/files/simple`, { expected_revision: revision, fields, unset_fields: unsetFields, ...(verifyDsh ? { verify_dsh: true } : {}) }, verifyDsh ? { timeout: 120000 } : undefined)
   if (!response.suc) throw new Error(response.info)
   return response
 }

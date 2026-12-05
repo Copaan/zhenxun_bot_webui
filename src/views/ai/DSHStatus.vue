@@ -21,9 +21,11 @@
     <el-alert v-if="sdk && status.connected && status.permission !== 'full' && status.sandbox?.available === false" title="本机沙箱不可用，DSH 执行的命令会被拒绝，只能逐条申请越权执行" type="warning" :closable="false" show-icon><p class="alert-text">{{ status.sandbox.detail }}。请在运行 Bot 的机器上安装 bubblewrap：Debian / Ubuntu 用 <code>apt install bubblewrap</code>，CentOS / RHEL / Fedora 用 <code>dnf install bubblewrap</code>，Arch 用 <code>pacman -S bubblewrap</code>；在容器中运行时还需允许创建用户命名空间。安装后点击刷新即可生效。也可以在连接的高级设置中把 Agent 权限改为完全权限（只对原生 Agent 生效，普通聊天始终在沙箱内）。批准时回复“全部允许”可放行本轮后续请求。</p></el-alert>
     <el-alert v-if="sdk && status.permission_pending" title="Agent 权限已修改，Agent 空闲时下次运行会自动重启工作进程后生效。" type="info" :closable="false" show-icon />
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <div class="dsh-card"><div class="card-heading"><h3><i class="el-icon-connection" />回复与连接</h3></div><DSHConnection ref="connection" :disabled="Boolean(busy) || choice.busy" :ready-transport="readyTransport" @configure="$emit('configure')" @executor="$emit('executor', $event)" @saving="configurationBusy" @saved="configurationSaved" @connected="connectionStatus" /></div>
+    <p v-if="status && status.last_check" class="muted" role="status">最近双向检查：{{ status.last_check.verified ? (status.last_check.agent ? '普通聊天、共享 Agent 均通过' : '普通聊天通过') : ((status.last_check.reason || '未完成') + (status.last_check.stage ? '（' + status.last_check.stage + ' / ' + (status.last_check.method || '-') + '）' : '')) }}</p>
+    <div class="dsh-card"><div class="card-heading"><h3><i class="el-icon-connection" />回复与连接</h3></div><DSHConnection ref="connection" :disabled="Boolean(busy) || choice.busy" @configure="$emit('configure')" @executor="$emit('executor', $event)" @saving="configurationBusy" @saved="configurationSaved" /></div>
     <div v-if="status" class="dsh-card">
       <div class="card-heading"><h3><i class="el-icon-chat-dot-square" />会话</h3><span v-if="sdk && status.connected && !status.native_ready" class="muted">共享 Agent 会在首次使用时启动；要提前选择会话，可在“宿主操作”中启动。</span><el-button size="small" icon="el-icon-plus" :loading="choice.loading" :disabled="statusStale || configSaving || !status.connected || (sdk && !status.native_ready)" @click="openChoice()">选择 Agent 会话</el-button></div>
+      <p class="muted">只显示此 DSH 执行端的会话。群或私聊的 Agent 开关独立保存；切换不会搬运短期历史。</p>
       <el-table :data="status.sessions || []" size="small" empty-text="还没有会话，普通聊天会在首次对话时自动建立。">
         <el-table-column label="归属" min-width="160"><template #default="{ row }"><span class="owner-cell"><i :class="ownerIcon(row)" />{{ owner(row) }}</span></template></el-table-column>
         <el-table-column label="模式" min-width="100"><template #default="{ row }"><el-tag size="mini" :type="row.native ? '' : row.mode === 'agent' ? 'warning' : 'info'" effect="plain">{{ row.native ? '原生 Agent' : row.mode === 'agent' ? '旧版 Agent' : '普通聊天' }}</el-tag></template></el-table-column>
@@ -32,7 +34,7 @@
           <el-button v-if="row.inflight && row.inflight.run_id" size="mini" type="warning" plain :disabled="!allows(row, 'stop') || statusStale || Boolean(busy) || configSaving" @click="stopRun(row)">停止当前轮次</el-button>
           <el-button v-if="row.shared" size="mini" :disabled="!allows(row, 'new') && !allows(row, 'select') || statusStale || Boolean(busy) || configSaving || !status.connected" @click="openChoice()">选择会话</el-button>
           <el-button size="mini" :disabled="!allows(row, 'new') || statusStale || Boolean(busy) || configSaving" @click="change(row, 'new')">新建</el-button>
-          <el-dropdown trigger="click" @command="change(row, $event)"><el-button size="mini" icon="el-icon-more" :disabled="statusStale || Boolean(busy) || configSaving" aria-label="更多会话操作" /><el-dropdown-menu slot="dropdown"><el-dropdown-item command="reset" icon="el-icon-refresh-left" :disabled="!allows(row, 'reset') || statusStale || Boolean(busy) || configSaving">重置对话</el-dropdown-item><el-dropdown-item command="archive" icon="el-icon-folder" :disabled="!allows(row, 'archive') || statusStale || Boolean(busy) || configSaving">{{ sdk ? '解除关联' : row.native ? '归档' : '归档并新建' }}</el-dropdown-item></el-dropdown-menu></el-dropdown>
+          <el-dropdown trigger="click" @command="change(row, $event)"><el-button size="mini" icon="el-icon-more" :disabled="statusStale || Boolean(busy) || configSaving" aria-label="更多会话操作" /><el-dropdown-menu slot="dropdown"><el-dropdown-item command="reset" icon="el-icon-refresh-left" :disabled="!allows(row, 'reset') || statusStale || Boolean(busy) || configSaving">重置对话</el-dropdown-item><el-dropdown-item command="archive" icon="el-icon-folder" :disabled="!allows(row, 'archive') || statusStale || Boolean(busy) || configSaving">{{ sdk ? '解除关联' : '归档并解除关联' }}</el-dropdown-item></el-dropdown-menu></el-dropdown>
         </div></template></el-table-column>
       </el-table>
       <el-collapse class="dsh-notes"><el-collapse-item><span slot="title" class="notes-title"><i class="el-icon-info" />能力与操作说明</span><ul><li>图片由 DSH 识别。聊天工具按当前用户和人设授权；普通群聊与私聊不开放宿主工具。</li><li>原生 Agent 的工具与后台任务由 DSH 管理；停止当前轮次不代表后台任务全部结束。</li><li>新建保留原会话。重置还会清除真寻短期历史；{{ sdk ? '解除关联不删除或归档 SDK 记录。' : '归档保留桌面历史，不永久删除。' }}</li><li>模型临时错误最多尝试 5 次；不会自动重发用户输入或补发未知结果。</li></ul></el-collapse-item></el-collapse>
@@ -60,11 +62,6 @@ export default {
   data: () => ({ status: null, statusStale: false, configSaving: false, error: "", loading: false, busy: "", seq: 0, disposed: false, choice: { visible: false, loading: false, busy: false, seq: 0, items: [], selected: null, revision: 0, allowed_actions: [], listError: '', detailError: '', detailLoading: false, detailSeq: 0 } }),
   computed: {
     profile() { return this.status?.desktop_profile },
-    readyTransport() {
-      const s = this.status
-      const canUpdate = !this.statusStale && s?.transport === 'sdk' && s.connected && s.mapping_trusted !== false && s.handoff_phase === 'automatic'
-      return this.chatReady || canUpdate ? s.transport : ''
-    },
     connectionReady() { const s = this.status; return Boolean(!this.statusStale && s?.connected && !s.restart_required && s.mapping_trusted !== false && s.login_state !== 'signed-out') }, nativeReady() { return this.connectionReady && this.status.native_ready === true && (this.sdk ? !this.status.permission_pending : this.status.standard_ready === true) }, sdk() { return this.status?.transport === 'sdk' }, chatReady() { return this.connectionReady && this.status.presets?.chat === true }, sandboxReady() { return this.status?.sandbox?.available === true }, fullReady() { return this.nativeReady && this.status?.worker_permission === 'full' }, permissionLabel() { if (this.status?.permission === 'full') return this.fullReady ? '共享 Agent · 完全权限' : '共享 Agent · 完全权限待生效'; if (this.status?.sandbox?.available == null) return 'SDK 沙箱未验证'; if (!this.sandboxReady) return '沙箱不可用'; const runner = this.status?.sandbox?.runner; return runner ? '沙箱 · ' + runner : '沙箱' }, tone() { if (!this.status || this.statusStale) return 'idle'; return this.status.connected && !this.status.restart_required && this.status.mapping_trusted !== false && this.chatReady ? 'success' : this.status.connected ? 'warning' : 'idle' }, statusLabel() { if (this.statusStale) return '状态待确认'; if (this.status?.mapping_trusted === false) return '需要处理'; if (this.status?.handoff_phase === 'waiting') return '等待任务收尾'; if (this.status?.handoff_phase === 'automatic') return '下次运行自动更新'; if (this.status?.restart_required) return '需要手动迁移'; if (!this.status?.connected) return '未连接'; if (this.status.login_state === 'signed-out') return '桌面未登录'; if (!this.chatReady) return this.sdk ? '普通聊天未启动' : '普通聊天预设未就绪'; return '已连接' }, selectedSession() { return this.choice.items.find(item => item.remote_id === this.choice.selected) } },
   mounted() {
     this.load()
@@ -81,7 +78,6 @@ export default {
   methods: {
     configurationBusy(value) { this.configSaving = value; if (value) { this.statusStale = true; this.invalidate(); this.choice.visible = false } else if (this.statusStale) this.$nextTick(() => { if (this.statusStale && !this.configSaving) this.load() }) },
     configurationSaved() { this.error = '配置已保存，正在重新确认执行器状态；当前显示上次结果。' },
-    connectionStatus(status) { this.status = status; this.statusStale = false; this.error = ''; this.$emit('status', status) },
     async refreshAll() { if (this.configSaving || this.busy) return; await this.$refs.connection?.refresh(); await this.load() },
     hostCommand(action) { if (action === 'agent') this.hostAction('start', 'agent'); else if (['stop', 'stop-legacy'].includes(action)) this.hostAction(action) },
     async stopRun(row) {
@@ -193,7 +189,7 @@ export default {
       const text = {
         new: newAgent ? `为 ${this.owner(row)} 新建共享 Agent 会话？旧历史保留，结果待核验的任务不会重跑。` : '新建普通对话？旧历史保留，未确认的输入不会重发。',
         archive: (this.sdk ? '解除当前 SDK 会话关联？原会话保留在 SDK。' : '归档当前桌面会话并解除关联？桌面历史保留。') + (row.shared ? '请显式选择或新建下一段共享会话。' : '下次对话时会建立新关联。'),
-        reset: (this.sdk || row.native ? '解除本会话关联并清除真寻短期历史？DSH 原会话保留。' : '归档桌面会话并清除真寻短期历史？桌面历史保留。') + (row.shared ? '请显式选择或新建下一段共享会话。' : ''),
+        reset: '解除本会话关联并清除真寻短期历史？DSH 原会话保留。' + (row.shared ? '请显式选择或新建下一段共享会话。' : ''),
       }[action]
       try { await this.$confirm(text, 'DSH 会话', { type: 'warning' }) } catch (_) { return }
       if (this.statusStale || this.configSaving || this.busy || this.choice.busy || this.disposed || !hasValidAuthToken()) return

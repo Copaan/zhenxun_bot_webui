@@ -115,7 +115,7 @@
 
       <el-tab-pane label="控制台" name="console" lazy>
         <section class="zx-panel">
-          <AgentConsole v-if="tab === 'console'" :personas="personas" :initial-persona="consolePersona" @done="onConsoleDone" />
+          <AgentConsole v-if="tab === 'console'" :personas="personas" :initial-persona="consolePersona" @done="onConsoleDone" @open-dsh="tab = 'dsh'" />
         </section>
       </el-tab-pane>
 

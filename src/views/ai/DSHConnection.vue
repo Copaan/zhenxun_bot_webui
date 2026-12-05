@@ -2,11 +2,12 @@
   <section class="dsh-connection" aria-label="DSH 连接配置">
     <div v-if="loaded" class="executor-row">
       <strong>全局回复执行器</strong>
-      <el-radio-group :value="runner" size="small" aria-label="全局回复执行器" :disabled="formDisabled || sdkBusy || !runner || uncertain || Boolean(serverSnapshot)" @input="switchRunner">
+      <el-radio-group :value="activeExecutor" size="small" aria-label="全局回复执行器" :disabled="formDisabled || sdkBusy || !runner || uncertain || Boolean(serverSnapshot)" @input="switchExecutor">
         <el-radio-button label="local">内置 Agent</el-radio-button>
-        <el-radio-button label="dsh" :disabled="!dshSelectable">DSH</el-radio-button>
+        <el-radio-button label="desktop" :disabled="!dshSelectable">DSH 桌面端</el-radio-button>
+        <el-radio-button label="sdk" :disabled="!dshSelectable">DSH 独立 SDK</el-radio-button>
       </el-radio-group>
-      <small role="status">{{ runnerMessage || (!runner ? '执行器状态未确认，请刷新。' : !dshSelectable && runner !== 'dsh' ? '请先保存连接并确认 DSH 普通聊天就绪。' : '对之后收到的新消息生效。') }}</small>
+      <small role="status">{{ runnerMessage || (!runner ? '执行器状态未确认，请刷新。' : !dshSelectable && runner !== 'dsh' ? '当前后端不支持切换前验证，请先更新真寻本体。' : '三选一全局切换，切到 DSH 前会验证对应后端连接；不会改变各入口的 Agent 开关。') }}</small>
     </div>
     <el-form v-if="loaded" label-position="top" size="small" :disabled="formDisabled" @submit.native.prevent="save">
       <div class="transport-options" role="radiogroup" aria-label="连接方式">
@@ -23,10 +24,10 @@
         </div>
         <el-collapse v-if="sdkInfo && (sdkInfo.detail || sdkInfo.cleanup_pending || sdkInfo.retained_environments)" class="install-details"><el-collapse-item title="安装详情"><p v-if="sdkInfo.cleanup_pending">{{ sdkInfo.cleanup_detail || '临时文件或安装进程清理尚未完成，请核对后再操作。' }}</p><p v-if="sdkInfo.retained_environments">保留了 {{ sdkInfo.retained_environments }} 个仍被引用或无法安全删除的旧环境，下次修复安装时会重新核对。</p><pre v-if="sdkInfo.detail" class="install-detail">{{ sdkInfo.detail }}</pre></el-collapse-item></el-collapse>
         <div class="connection-fields">
-          <el-form-item label="DeepSeek 服务商"><el-select v-model="draft.sdk_provider" filterable placeholder="选择已保存的服务商" @change="providerChanged"><el-option v-if="providers.length === 1" label="自动选择唯一服务商" value="" /><el-option v-for="provider in providers" :key="provider.name" :label="provider.name" :value="provider.name" /></el-select><small v-if="!providers.length && !sdkLoading" class="field-warning">尚无可用的官方 DeepSeek 服务商。</small></el-form-item>
+          <el-form-item label="模型服务商"><el-select v-model="draft.sdk_provider" filterable placeholder="选择已保存的服务商" @change="providerChanged"><el-option v-if="providers.length === 1" label="自动选择唯一服务商" value="" /><el-option v-for="provider in providers" :key="provider.name" :label="provider.name" :value="provider.name" /></el-select><small v-if="!providers.length && !sdkLoading" class="field-warning">尚无可用的模型服务商（需配置密钥并启用模型）。</small></el-form-item>
           <el-form-item label="新会话模型"><el-select v-model="draft.sdk_model" filterable :disabled="!selectedProvider" placeholder="选择模型"><el-option label="使用服务商默认模型" value="" /><el-option v-for="model in models" :key="model" :label="model" :value="model" /></el-select></el-form-item>
         </div>
-        <div class="field-foot"><small>SDK 复用此服务商的密钥和模型，使用固定的 DeepSeek 官方 Messages 接口，不使用服务商自定义地址。</small><el-button type="text" icon="el-icon-setting" @click="openAIConfiguration">管理服务商与模型</el-button></div>
+        <div class="field-foot"><small>SDK 复用此服务商的密钥、接口地址和模型，支持官方 DeepSeek 及自定义兼容接口。</small><el-button type="text" icon="el-icon-setting" @click="openAIConfiguration">管理服务商与模型</el-button></div>
       </template>
       <el-form-item v-else label="桌面安装位置（可选）">
         <el-input v-model.trim="draft.desktop_install" placeholder="自动发现，或填写 Bot 主机上的安装目录 / DeepSeek Harness.exe" clearable />
@@ -38,7 +39,7 @@
           <el-form-item label="SDK 程序位置"><el-switch v-model="customSdk" active-text="使用自定义 SDK" @change="customChanged" /><el-input v-if="customSdk" v-model.trim="draft.sdk_bin" placeholder="程序完整路径，或 PATH 中的 dsh" /><code v-else class="path-value">{{ draft.sdk_bin || (sdkInfo && sdkInfo.path || '安装完成后自动填写') }}</code></el-form-item>
           <div class="connection-fields"><el-form-item label="SDK 数据目录"><el-input v-model.trim="draft.sdk_home" placeholder="留空使用真寻专用目录" clearable /><small>不要与桌面端共用。</small></el-form-item><el-form-item label="新会话思考等级"><el-input v-model.trim="draft.sdk_thinking" placeholder="留空使用 SDK 默认值" clearable /></el-form-item></div>
         </template>
-        <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">命令直接以 Bot 进程的系统权限运行，且不再请求批准。{{ draft.transport === 'desktop' ? '桌面端的沙箱仍由桌面设置决定，这里只自动批准。' : '' }}</small></el-form-item><div class="connection-fields"><el-form-item label="允许共享 Agent 使用 DSH 原生工具"><el-switch v-model="draft.allow_tools" /><small v-if="draft.allow_tools" class="field-warning">只有已开启入口的超管和管理控制台可用。群回复可能引用其他超管、私聊或控制台的内容。</small></el-form-item></div>
+        <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">命令直接以 Bot 进程的系统权限运行，且不再请求批准。{{ draft.transport === 'desktop' ? '桌面端的沙箱仍由桌面设置决定，这里只自动批准。' : '' }}</small></el-form-item><div class="connection-fields"><el-form-item label="允许共享 Agent 使用 DSH 原生工具"><el-switch v-model="draft.allow_tools" /><small v-if="draft.allow_tools" class="field-warning">只有已开启入口的超管和管理控制台可用。群回复可能引用其他超管、私聊或控制台的内容。</small></el-form-item><el-form-item label="普通聊天故障自动降级"><el-switch v-model="draft.fallback_to_local" /><small>DSH 离线或未就绪时，普通聊天自动降级到本地内置模型（不影响共享 Agent）。</small></el-form-item><el-form-item label="降级回复附带提示"><el-switch v-model="draft.fallback_notice" :disabled="!draft.fallback_to_local" /><small>开启后在降级回复末尾附简短说明。</small></el-form-item></div>
         <p class="muted">连接不会自动启用 AI 或切换聊天执行器；已有会话的模型和模式保持不变。安装只使用独立目录，不修改 Bot 或桌面依赖。</p>
       </el-collapse-item></el-collapse>
       <div v-if="error || sdkError || notice" class="connection-result" aria-live="polite"><el-alert v-if="error || sdkError" :title="error || sdkError" type="error" :closable="false" show-icon /><el-alert v-else :title="notice" :type="noticeWarning ? 'warning' : 'success'" :closable="false" show-icon /></div>
@@ -55,20 +56,22 @@ import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 import { clearDirtyState, setDirtyState } from "@/utils/dirty-state"
 
-const KEYS = ['transport', 'desktop_install', 'desktop_url', 'home', 'sdk_bin', 'sdk_home', 'sdk_provider', 'sdk_model', 'sdk_thinking', 'permission', 'allow_tools']
+const BOOL_KEYS = ['allow_tools', 'fallback_to_local', 'fallback_notice']
+const KEYS = ['transport', 'desktop_install', 'desktop_url', 'home', 'sdk_bin', 'sdk_home', 'sdk_provider', 'sdk_model', 'sdk_thinking', 'permission', ...BOOL_KEYS]
 const QUIET = { suppressErrorToast: true }
 const copy = value => JSON.parse(JSON.stringify(value))
 export default {
   name: 'DSHConnection',
-  props: { disabled: Boolean, readyTransport: String },
-  data: () => ({ runner: '', runnerMessage: '', loaded: false, loading: false, saving: false, disposed: false, seq: 0, available: false, ownerToken: '', revision: '', original: {}, baseline: '', draft: {}, error: '', notice: '', noticeWarning: false, uncertain: false, advanced: [], customSdk: false, serverSnapshot: null, sdkInfo: null, sdkLoading: false, sdkBusy: false, sdkError: '', sdkSeq: 0, installUncertain: false }),
+  props: { disabled: Boolean },
+  data: () => ({ runner: '', canVerify: false, runnerMessage: '', loaded: false, loading: false, saving: false, disposed: false, seq: 0, available: false, ownerToken: '', revision: '', original: {}, baseline: '', draft: {}, error: '', notice: '', noticeWarning: false, uncertain: false, advanced: [], customSdk: false, serverSnapshot: null, sdkInfo: null, sdkLoading: false, sdkBusy: false, sdkError: '', sdkSeq: 0, installUncertain: false }),
   computed: {
-    dshSelectable() { return !this.dirty && this.readyTransport === this.draft.transport },
+    activeExecutor() { if (!this.runner) return ''; if (this.runner === 'local') return 'local'; const saved = this.baseline ? JSON.parse(this.baseline).transport : this.draft.transport; return saved === 'sdk' ? 'sdk' : 'desktop' },
+    dshSelectable() { return this.canVerify },
     dirty() { return this.loaded && JSON.stringify(this.draft) !== this.baseline },
     formDisabled() { return this.disabled || this.saving || this.loading || !this.available },
     transports: () => [
       { value: 'desktop', label: '桌面端', icon: 'el-icon-monitor', description: '连接 Bot 所在机器上已登录的 DSH 桌面，默认自动发现。' },
-      { value: 'sdk', label: '独立 SDK', icon: 'el-icon-box', description: '在独立目录运行 SDK，复用已配置的官方 DeepSeek 服务商。' },
+      { value: 'sdk', label: '独立 SDK', icon: 'el-icon-box', description: '在独立目录运行 SDK，复用已配置的模型服务商。' },
     ],
     permissions: () => [
       { value: 'sandbox', label: '沙箱', icon: 'el-icon-lock', description: '命令在沙箱内运行，越权操作需超管批准，可回复“全部允许”放行本轮。' },
@@ -130,6 +133,7 @@ export default {
         ])
         if (!current()) return
         this.runner = switchState?.suc && ['local','dsh'].includes(switchState.data?.executor) ? switchState.data.executor : ''
+        this.canVerify = switchState?.data?.verify_dsh_before_save === true
         this.$emit('executor', this.runner)
         if (!response.suc || response.warning) throw new Error(response.warning || response.info)
         const group = (response.data.config_groups || []).find(item => item.module === 'ai_chat')
@@ -137,37 +141,47 @@ export default {
         if (!field || !field.default_value || !response.data.config_revision) throw new Error('当前后端没有可编辑的 DSH 配置，请检查 AI 聊天插件是否已加载。')
         const original = field.value == null ? {} : field.value
         if (typeof original !== 'object' || Array.isArray(original)) throw new Error('DSH 配置不是对象，请先在聊天设置中修正。')
-        const effective = { desktop_install: '', ...field.default_value, ...original }
+        const effective = { desktop_install: '', fallback_to_local: true, fallback_notice: true, ...field.default_value, ...original }
         if (effective.transport === 'sdk') {
           for (const [old, key] of [['bin', 'sdk_bin'], ['api_provider', 'sdk_provider'], ['model', 'sdk_model'], ['reasoning_effort', 'sdk_thinking']]) {
             if (Object.prototype.hasOwnProperty.call(original, old) && !Object.prototype.hasOwnProperty.call(original, key)) effective[key] = original[old]
           }
         }
         const snapshot = { original, draft: Object.fromEntries(KEYS.map(key => [key, effective[key]])), revision: response.data.config_revision }
-        if (preserve && this.dirty && JSON.stringify(snapshot.draft) !== JSON.stringify(this.draft)) { this.serverSnapshot = snapshot; this.notice = '已刷新状态，未保存草稿已保留。' }
-        else { this.applyConfig(snapshot); this.error = ''; this.notice = '' }
+        if (preserve && this.dirty && JSON.stringify(snapshot.draft) !== JSON.stringify(this.draft)) { this.serverSnapshot = snapshot; this.noticeWarning = false; this.notice = '已刷新状态，未保存草稿已保留。' }
+        else { this.applyConfig(snapshot); this.error = ''; this.notice = ''; this.noticeWarning = false }
         this.available = true
       } catch (error) { if (current()) { this.runner = ''; this.error = apiErrorDetail(error, '读取 DSH 配置失败，请重试。') } }
       finally { if (current()) this.loading = false }
     },
-    async switchRunner(next) {
-      if (!['local','dsh'].includes(next) || !this.runner || next === this.runner || (next === 'dsh' && !this.dshSelectable) || this.formDisabled || this.sdkBusy || this.uncertain || this.serverSnapshot || !this.readable() || this.ownerToken !== getAuthToken()) return
+    async switchExecutor(next) {
+      if (!['local', 'desktop', 'sdk'].includes(next) || !this.runner || next === this.activeExecutor || (next !== 'local' && !this.dshSelectable) || this.formDisabled || this.sdkBusy || this.uncertain || this.serverSnapshot || !this.readable() || this.ownerToken !== getAuthToken()) return
+      const targetRunner = next === 'local' ? 'local' : 'dsh'
+      if (next !== 'local') {
+        if (this.draft.transport !== next) this.draft.transport = next
+        if (next === 'sdk' && !this.sdkInfo) await this.loadSDK()
+        try { this.validate() } catch (error) { this.error = error.message; return }
+      }
       const current = this.guard()
-      this.saving = true; this.runnerMessage = ''; this.$emit('saving', true)
+      const needsDshSave = next !== 'local' && this.dirty
+      const value = needsDshSave ? this.connectionValue() : null
+      this.saving = true; this.runnerMessage = ''; this.error = ''; this.notice = ''; this.noticeWarning = false; this.$emit('saving', true)
       let failure = ''
       try {
-        const response = await saveSimpleConfig(this, this.revision, { ai_chat: { AGENT_RUNNER: next } })
+        const response = await saveSimpleConfig(this, this.revision, { ai_chat: { AGENT_RUNNER: targetRunner, ...(needsDshSave ? { DSH: value } : {}) } }, targetRunner === 'dsh')
         if (current() && response.data?.apply_mode === 'failed') failure = response.info || '配置未生效。'
       } catch (error) { failure = apiErrorDetail(error, '切换结果未确认，请刷新核对。') }
       finally {
-        this.saving = false; this.$emit('saving', false)
+        this.saving = false
         if (current()) {
           this.runner = ''
           await this.load(true)
           if (this.readable() && this.ownerToken === getAuthToken()) {
-            this.runnerMessage = failure || (this.runner === next ? '' : '未确认切换生效，请刷新核对。')
+            this.runnerMessage = failure || (this.activeExecutor === next ? '' : '未确认切换生效，请刷新核对。')
+            if (!failure && this.activeExecutor === next) this.$emit('saved')
           }
         } else if (this.readable()) this.resume()
+        this.$emit('saving', false)
       }
     },
     async openAIConfiguration() {
@@ -220,12 +234,12 @@ export default {
     },
     validate() {
       if (!['desktop', 'sdk'].includes(this.draft.transport)) throw new Error('请选择桌面端或 SDK。')
-      if (KEYS.filter(key => key !== 'allow_tools').some(key => typeof this.draft[key] !== 'string')) throw new Error('连接地址、路径、服务商、模型和思考等级必须是文本。')
+      if (KEYS.filter(key => !BOOL_KEYS.includes(key)).some(key => typeof this.draft[key] !== 'string')) throw new Error('连接地址、路径、服务商、模型和思考等级必须是文本。')
       if (!['sandbox', 'full'].includes(this.draft.permission)) throw new Error('请选择 Agent 权限。')
-      if (typeof this.draft.allow_tools !== 'boolean') throw new Error('Agent 选项必须为开关。')
+      if (BOOL_KEYS.some(key => typeof this.draft[key] !== 'boolean')) throw new Error('开关选项必须为布尔值。')
       if (this.draft.transport === 'sdk') {
         if (!this.draft.sdk_bin?.trim()) throw new Error('请先安装 SDK，或在高级设置填写自定义程序位置（也可填写 PATH 中的 dsh）。')
-        if (!this.selectedProvider || !this.models.length) throw new Error('请选择已配置密钥和启用模型的官方 DeepSeek 服务商。')
+        if (!this.selectedProvider || !this.models.length) throw new Error('请选择已配置密钥和启用模型的服务商。')
         if (this.draft.sdk_model && !this.models.includes(this.draft.sdk_model)) throw new Error('所选模型已不可用，请重新选择。')
       }
       if (this.draft.transport === 'desktop' && this.draft.desktop_url) {
@@ -234,54 +248,35 @@ export default {
         if (!/^http:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]):[1-9]\d{0,4}\/?$/.test(this.draft.desktop_url) || url.username || url.password || url.search || url.hash) throw new Error('桌面地址必须是带端口的本机回环 HTTP 地址，不要填写凭据、路径、查询参数或外部服务器。')
       }
     },
+    connectionValue() {
+      const previous = JSON.parse(this.baseline), value = copy(this.original)
+      for (const key of KEYS) if (this.draft[key] !== previous[key]) value[key] = this.draft[key]
+      return value
+    },
     async save() {
       if (this.disabled || this.saving || this.loading || this.sdkBusy || !this.loaded || this.uncertain || this.serverSnapshot || !this.readable() || this.ownerToken !== getAuthToken()) return
+      if (!this.canVerify) { this.error = '当前后端不支持连接预检，请先更新真寻本体。'; return }
       try { this.validate() } catch (error) { this.error = error.message; return }
-      const current = this.guard(), snapshot = copy(this.draft), previous = JSON.parse(this.baseline), value = copy(this.original), changed = this.dirty
-      for (const key of KEYS) if (snapshot[key] !== previous[key]) value[key] = snapshot[key]
+      const current = this.guard(), value = this.connectionValue(), snapshot = copy(this.draft), changed = this.dirty
       this.saving = true; this.error = ''; this.notice = ''; this.noticeWarning = false; this.$emit('saving', true)
-      let saved = !changed, statusRead = false
       try {
-        if (changed) {
-          const response = await saveSimpleConfig(this, this.revision, { ai_chat: { DSH: value } })
-          if (!current()) { if (this.ownerToken === getAuthToken()) this.uncertain = true; return }
-          if (response.data?.apply_mode === 'failed') throw new Error(response.info || '配置应用失败。')
-          if (!response.data?.revision) throw new Error('保存结果暂不可确认，请刷新。')
-          this.original = value; this.baseline = JSON.stringify(snapshot); this.revision = response.data.revision; this.uncertain = false; this.serverSnapshot = null; saved = true
-          setDirtyState('dsh-connection', this.dirty); notifyRestartStatusChanged(); this.$emit('saved')
-        }
-        if (!current()) return
-        let result
-        if (snapshot.transport === 'desktop') {
-          result = await this.postRequest(this.$root.prefix + '/ai/dsh/desktop/configure', { expected_settings: snapshot }, QUIET)
+        const result = await saveSimpleConfig(this, this.revision, changed ? { ai_chat: { DSH: value } } : {}, true)
+        if (!current()) { if (this.ownerToken === getAuthToken()) this.uncertain = true; return }
+        const check = result.data?.dsh_check
+        if (!result.data?.revision || (!check?.verified && !check?.pending_desktop_reload)) throw new Error('未收到配置与双向连接的确认，请刷新核对。')
+        this.original = value; this.baseline = JSON.stringify(snapshot); this.revision = result.data.revision
+        this.uncertain = false; this.serverSnapshot = null; setDirtyState('dsh-connection', this.dirty)
+        if (check.pending_desktop_reload) {
+          this.noticeWarning = true
+          this.notice = check.reason || '配置与桌面补丁已保存，请重启 DSH 桌面后再点击连接。'
         } else {
-          const start = await this.postRequest(this.$root.prefix + '/ai/dsh/host/start', { mode: 'chat', expected_settings: snapshot }, QUIET)
-          if (!current()) return
-          if (!start.suc) throw new Error(start.info)
-          statusRead = true
-          result = await this.getRequest(this.$root.prefix + '/ai/dsh/status', null, QUIET)
+          this.noticeWarning = false
+          this.notice = check.agent ? '普通聊天与共享 Agent 的双向连接均已验证。' : '普通聊天的双向连接已验证；未开启 DSH Agent 能力。'
         }
-        if (!current()) return
-        if (!result.suc) throw new Error(result.info)
-        statusRead = true
-        this.$emit('connected', result.data)
-        if (result.data.transport !== snapshot.transport || !result.data.connected) throw new Error(result.data.reason || '尚未连接，请检查 DSH。')
-        if (snapshot.transport === 'sdk') this.notice = '普通聊天已连接。共享 Agent 的实际权限见上方状态。'
-        else {
-          const profile = result.data.desktop_profile
-          this.noticeWarning = !profile?.loaded || result.data.logged_in !== true
-          this.notice = (profile?.changed ? '已补齐桌面配置。' : '桌面配置已是当前版本。') +
-            (profile?.loaded ? '桌面已加载聊天预设和 Agent 转发组件。' : '尚未确认桌面已加载，稍后刷新；仍未加载时，请在任务结束后重开 DSH 桌面。') +
-            (result.data.logged_in === false ? '聊天前请先在桌面登录。' : '')
-        }
+        if (changed) notifyRestartStatusChanged()
+        this.$emit('saved')
       } catch (error) {
-        if (current()) { this.error = (saved && changed ? '配置已保存，但连接未完成：' : '') + apiErrorDetail(error, '结果暂不可确认，请刷新后查询。'); if (!saved) this.uncertain = !error.response || error.response.status >= 500 }
-        if (current() && saved && !statusRead) {
-          try {
-            const result = await this.getRequest(this.$root.prefix + '/ai/dsh/status', null, QUIET)
-            if (current() && result.suc) this.$emit('connected', result.data)
-          } catch (_) { /* 保留连接错误及上次已知状态。 */ }
-        }
+        if (current()) { this.error = apiErrorDetail(error, '连接结果未确认，请刷新核对。'); this.uncertain = !error.response || error.response.status >= 500 }
       } finally { this.saving = false; this.$emit('saving', false) }
     },
   },

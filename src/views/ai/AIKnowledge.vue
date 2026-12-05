@@ -28,7 +28,7 @@
 
     <div class="kb-layout">
       <aside class="zx-panel kb-list">
-        <el-button type="primary" size="small" icon="el-icon-plus" class="full" :disabled="!status.models.embedding && !embeddingModels.length" @click="editBase(null)">新建知识库</el-button>
+        <el-button type="primary" size="small" icon="el-icon-plus" class="full" @click="editBase(null)">新建知识库</el-button>
         <button v-for="kb in bases" :key="kb.id" type="button" class="kb-item" :class="{ active: current && current.id === kb.id }" @click="selectBase(kb)">
           <span :title="kb.name">{{ kb.name }}</span>
           <small class="muted">{{ kb.docs }} 个文档<template v-if="kb.global"> · 全局</template><template v-if="kb.rebuilding"> · 重建中</template></small>
@@ -41,7 +41,7 @@
           <div>
             <h2>{{ current.name }}</h2>
             <p>{{ current.description || "无说明（说明会告诉 AI 这个库里有什么，建议填写）" }}</p>
-            <small class="muted mono">{{ current.embedding_model }}<template v-if="current.dimensions"> · {{ current.dimensions }} 维</template> · 分块 {{ current.chunk_size }} / 重叠 {{ current.chunk_overlap }} · 每次检索 {{ current.top_k }} 条</small>
+            <small class="muted mono">{{ current.embedding_model || "纯关键词（BM25）" }}<template v-if="current.dimensions"> · {{ current.dimensions }} 维</template> · 分块 {{ current.chunk_size }} / 重叠 {{ current.chunk_overlap }} · 每次检索 {{ current.top_k }} 条</small>
           </div>
           <div class="heading-actions">
             <el-switch :value="current.global" active-text="全局启用" :disabled="busyGlobal" @change="setGlobal" />
@@ -55,6 +55,7 @@
         <div class="upload-row">
           <el-button size="small" type="primary" icon="el-icon-upload2" :loading="uploading" @click="$refs.file.click()">上传文档</el-button>
           <el-checkbox v-model="extractImages" size="small">提取 pdf / docx / pptx 中的图片（每张图调用一次视觉模型）</el-checkbox>
+          <el-checkbox v-model="replaceSameName" size="small">同名文档自动替换</el-checkbox>
           <input ref="file" type="file" multiple :accept="status.types.join(',')" class="file-input" @change="upload" />
         </div>
         <small class="muted">支持 {{ status.types.join(" ") }}，单个文件不超过 30MB。</small>
@@ -99,8 +100,8 @@
         <el-form-item label="名称"><el-input v-model="form.name" maxlength="64" show-word-limit /></el-form-item>
         <el-form-item label="说明"><el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="这个库里有什么，AI 据此判断何时检索" /></el-form-item>
         <el-form-item label="embedding 模型">
-          <el-select v-model="form.embedding_model" clearable filterable allow-create :placeholder="status.models.embedding ? `默认：${status.models.embedding}` : '请选择'" class="full"><el-option v-for="name in embeddingModels" :key="name" :label="name" :value="name" /></el-select>
-          <small class="muted">更换模型或修改分块参数后会自动重建。</small>
+          <el-select v-model="form.embedding_model" clearable filterable allow-create :placeholder="status.models.embedding ? `留空使用默认：${status.models.embedding}` : '留空使用纯关键词（BM25）模式'" class="full"><el-option v-for="name in embeddingModels" :key="name" :label="name" :value="name" /></el-select>
+          <small class="muted">留空时使用默认模型，无默认模型则按纯关键词建库；更换模型或分块参数后自动重建。</small>
         </el-form-item>
         <el-form-item label="分块大小"><el-input-number v-model="form.chunk_size" :min="100" :max="4000" :step="100" /></el-form-item>
         <el-form-item label="分块重叠"><el-input-number v-model="form.chunk_overlap" :min="0" :max="1000" :step="10" /></el-form-item>
@@ -145,12 +146,12 @@ export default {
     return {
       status: { components: [], models: {}, types: [] },
       bases: [], current: null, docs: [], docsLoading: false, rebuilding: null, docTotal: 0, docPage: 1, docRequest: 0,
-      form: emptyForm(), uploading: false, extractImages: false,
+      form: emptyForm(), uploading: false, extractImages: false, replaceSameName: false,
       query: "", hits: [], notices: [], searching: false, searched: false,
       chunkVisible: false, chunkDoc: null, chunks: [], chunkTotal: 0, chunkPage: 1, chunkSize: 20, chunkLoading: false,
       dependencyVisible: false, dependencyPackages: [], dependencyKey: "", busyGlobal: false,
       modelRows: [
-        { key: "embedding", label: "向量嵌入", empty: "未设置（必需，或为知识库单独指定）", required: true },
+        { key: "embedding", label: "向量嵌入", empty: "未设置（可选，不设时使用纯关键词检索）", required: false },
         { key: "vision", label: "图片描述", empty: "未设置，使用默认对话模型（需支持图片）" },
         { key: "rerank", label: "文本重排", empty: "未设置，不重排" },
       ],
@@ -281,6 +282,7 @@ export default {
           const data = new FormData()
           data.append("file", file)
           data.append("extract_images", this.extractImages ? "true" : "false")
+          data.append("replace", this.replaceSameName ? "true" : "false")
           try { await this.request("post", `/knowledge/bases/${this.current.id}/docs`, data, { timeout: 0 }) } catch (error) { this.fail(error, `${file.name} 上传失败。`) }
         }
       } finally { this.uploading = false }
