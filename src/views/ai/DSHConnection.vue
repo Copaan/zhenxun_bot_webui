@@ -31,7 +31,7 @@
       </template>
       <el-form-item v-else label="桌面安装位置（可选）">
         <el-input v-model.trim="draft.desktop_install" placeholder="自动发现，或填写 Bot 主机上的安装目录 / DeepSeek Harness.exe" clearable />
-        <small>先打开 DSH 桌面。非默认安装也会自动识别；有多个安装时可指定一个。刷新只检查，在桌面空闲时点「配置并连接」可备份并补齐接入项，不会重启桌面或开启 Agent 权限。</small>
+        <small>先打开 DSH 桌面。非默认安装也会自动识别；有多个安装时可指定一个。刷新只检查，在桌面空闲时点「配置并连接」可备份并补齐接入项，不会开启 Agent 权限；开启自动重启时，桌面空闲时可能重启以加载接入组件。</small>
       </el-form-item>
       <el-collapse v-model="advanced" class="connection-advanced"><el-collapse-item name="settings"><span slot="title" class="advanced-title"><i class="el-icon-s-tools" />高级设置</span>
         <div v-if="draft.transport === 'desktop'" class="connection-fields"><el-form-item label="桌面地址"><el-input v-model.trim="draft.desktop_url" placeholder="留空自动发现" clearable /><small>仅支持 Bot 所在机器上的本机回环地址。</small></el-form-item><el-form-item label="桌面数据目录"><el-input v-model.trim="draft.home" placeholder="留空跟随运行中的桌面" clearable /><small>是桌面实际使用的 DSH home，不是安装目录或 profiles/desktop。</small></el-form-item></div>
@@ -39,7 +39,7 @@
           <el-form-item label="SDK 程序位置"><el-switch v-model="customSdk" active-text="使用自定义 SDK" @change="customChanged" /><el-input v-if="customSdk" v-model.trim="draft.sdk_bin" placeholder="程序完整路径，或 PATH 中的 dsh" /><code v-else class="path-value">{{ draft.sdk_bin || (sdkInfo && sdkInfo.path || '安装完成后自动填写') }}</code></el-form-item>
           <div class="connection-fields"><el-form-item label="SDK 数据目录"><el-input v-model.trim="draft.sdk_home" placeholder="留空使用真寻专用目录" clearable /><small>不要与桌面端共用。</small></el-form-item><el-form-item label="新会话思考等级"><el-input v-model.trim="draft.sdk_thinking" placeholder="留空使用 SDK 默认值" clearable /></el-form-item></div>
         </template>
-        <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">命令直接以 Bot 进程的系统权限运行，且不再请求批准。{{ draft.transport === 'desktop' ? '桌面端的沙箱仍由桌面设置决定，这里只自动批准。' : '' }}</small></el-form-item><div class="connection-fields"><el-form-item label="允许共享 Agent 使用 DSH 原生工具"><el-switch v-model="draft.allow_tools" /><small v-if="draft.allow_tools" class="field-warning">只有已开启入口的超管和管理控制台可用。群回复可能引用其他超管、私聊或控制台的内容。</small></el-form-item><el-form-item label="普通聊天故障自动降级"><el-switch v-model="draft.fallback_to_local" /><small>DSH 离线或未就绪时，普通聊天自动降级到本地内置模型（不影响共享 Agent）。</small></el-form-item><el-form-item label="降级回复附带提示"><el-switch v-model="draft.fallback_notice" :disabled="!draft.fallback_to_local" /><small>开启后在降级回复末尾附简短说明。</small></el-form-item></div>
+        <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">命令直接以 Bot 进程的系统权限运行，且不再请求批准。{{ draft.transport === 'desktop' ? '桌面端的沙箱仍由桌面设置决定，这里只自动批准。' : '' }}</small></el-form-item><div class="connection-fields"><el-form-item label="普通聊天故障自动降级"><el-switch v-model="draft.fallback_to_local" /><small>DSH 离线或未就绪时，普通聊天自动降级到本地内置模型（不影响共享 Agent）。</small></el-form-item><el-form-item label="降级回复附带提示"><el-switch v-model="draft.fallback_notice" :disabled="!draft.fallback_to_local" /><small>开启后在降级回复末尾附简短说明。</small></el-form-item><el-form-item v-if="draft.transport === 'desktop'" label="需要时自动重启桌面"><el-switch v-model="draft.auto_restart" /><small>桌面需要重新加载真寻接入组件时（如更新后），在桌面没有任务运行时自动重启，10 分钟内最多一次。</small></el-form-item></div>
         <p class="muted">连接不会自动启用 AI 或切换聊天执行器；已有会话的模型和模式保持不变。安装只使用独立目录，不修改 Bot 或桌面依赖。</p>
       </el-collapse-item></el-collapse>
       <div v-if="error || sdkError || notice" class="connection-result" aria-live="polite"><el-alert v-if="error || sdkError" :title="error || sdkError" type="error" :closable="false" show-icon /><el-alert v-else :title="notice" :type="noticeWarning ? 'warning' : 'success'" :closable="false" show-icon /></div>
@@ -56,7 +56,7 @@ import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 import { clearDirtyState, setDirtyState } from "@/utils/dirty-state"
 
-const BOOL_KEYS = ['allow_tools', 'fallback_to_local', 'fallback_notice']
+const BOOL_KEYS = ['fallback_to_local', 'fallback_notice', 'auto_restart']
 const KEYS = ['transport', 'desktop_install', 'desktop_url', 'home', 'sdk_bin', 'sdk_home', 'sdk_provider', 'sdk_model', 'sdk_thinking', 'permission', ...BOOL_KEYS]
 const QUIET = { suppressErrorToast: true }
 const copy = value => JSON.parse(JSON.stringify(value))
@@ -141,7 +141,7 @@ export default {
         if (!field || !field.default_value || !response.data.config_revision) throw new Error('当前后端没有可编辑的 DSH 配置，请检查 AI 聊天插件是否已加载。')
         const original = field.value == null ? {} : field.value
         if (typeof original !== 'object' || Array.isArray(original)) throw new Error('DSH 配置不是对象，请先在聊天设置中修正。')
-        const effective = { desktop_install: '', fallback_to_local: true, fallback_notice: true, ...field.default_value, ...original }
+        const effective = { desktop_install: '', fallback_to_local: true, fallback_notice: true, auto_restart: true, ...field.default_value, ...original }
         if (effective.transport === 'sdk') {
           for (const [old, key] of [['bin', 'sdk_bin'], ['api_provider', 'sdk_provider'], ['model', 'sdk_model'], ['reasoning_effort', 'sdk_thinking']]) {
             if (Object.prototype.hasOwnProperty.call(original, old) && !Object.prototype.hasOwnProperty.call(original, key)) effective[key] = original[old]
@@ -241,6 +241,7 @@ export default {
         if (!this.draft.sdk_bin?.trim()) throw new Error('请先安装 SDK，或在高级设置填写自定义程序位置（也可填写 PATH 中的 dsh）。')
         if (!this.selectedProvider || !this.models.length) throw new Error('请选择已配置密钥和启用模型的服务商。')
         if (this.draft.sdk_model && !this.models.includes(this.draft.sdk_model)) throw new Error('所选模型已不可用，请重新选择。')
+        if (this.draft.sdk_thinking && !/^[A-Za-z0-9_-]{1,32}$/.test(this.draft.sdk_thinking)) throw new Error('新会话思考等级只能是字母、数字、下划线或连字符。')
       }
       if (this.draft.transport === 'desktop' && this.draft.desktop_url) {
         let url
@@ -248,11 +249,7 @@ export default {
         if (!/^http:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]):[1-9]\d{0,4}\/?$/.test(this.draft.desktop_url) || url.username || url.password || url.search || url.hash) throw new Error('桌面地址必须是带端口的本机回环 HTTP 地址，不要填写凭据、路径、查询参数或外部服务器。')
       }
     },
-    connectionValue() {
-      const previous = JSON.parse(this.baseline), value = copy(this.original)
-      for (const key of KEYS) if (this.draft[key] !== previous[key]) value[key] = this.draft[key]
-      return value
-    },
+    connectionValue() { return copy(this.draft) },
     async save() {
       if (this.disabled || this.saving || this.loading || this.sdkBusy || !this.loaded || this.uncertain || this.serverSnapshot || !this.readable() || this.ownerToken !== getAuthToken()) return
       if (!this.canVerify) { this.error = '当前后端不支持连接预检，请先更新真寻本体。'; return }
@@ -270,8 +267,8 @@ export default {
           this.noticeWarning = true
           this.notice = check.reason || '配置与桌面补丁已保存，请重启 DSH 桌面后再点击连接。'
         } else {
-          this.noticeWarning = false
-          this.notice = check.agent ? '普通聊天与共享 Agent 的双向连接均已验证。' : '普通聊天的双向连接已验证；未开启 DSH Agent 能力。'
+          this.noticeWarning = check.agent === false
+          this.notice = (check.desktop_restarted ? '已自动重启 DSH 桌面以加载接入组件。' : '') + (check.agent ? '普通聊天与共享 Agent 的双向连接均已验证。' : check.agent === false ? '普通聊天的双向连接已验证；' + ((check.warnings || []).join('；') || '共享 Agent 未通过核验。') : '普通聊天的双向连接已验证；当前没有入口开启共享 Agent（/agent on），未检查 Agent 连接。')
         }
         if (changed) notifyRestartStatusChanged()
         this.$emit('saved')

@@ -54,7 +54,7 @@ export async function saveSimpleConfig(vm, revision, changes, verifyDsh = false)
       else (fields[module] = fields[module] || {})[key] = clone(value)
     })
   })
-  const response = await vm.putRequest(`${vm.$root.prefix}/system/configuration/files/simple`, { expected_revision: revision, fields, unset_fields: unsetFields, ...(verifyDsh ? { verify_dsh: true } : {}) }, verifyDsh ? { timeout: 120000 } : undefined)
+  const response = await vm.putRequest(`${vm.$root.prefix}/system/configuration/files/simple`, { expected_revision: revision, fields, unset_fields: unsetFields, ...(verifyDsh ? { verify_dsh: true } : {}) }, verifyDsh ? { timeout: 260000 } : undefined)
   if (!response.suc) throw new Error(response.info)
   return response
 }
