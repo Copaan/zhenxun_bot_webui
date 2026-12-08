@@ -13,12 +13,16 @@
           <span class="muted">向量召回</span>
           <el-switch :value="status.embedding_enabled" :disabled="switching" @change="toggleEmbedding" />
         </span>
+        <span class="embedding-switch">
+          <span class="muted">用户印象</span>
+          <el-switch :value="status.impression_enabled" :disabled="switching || status.mode === 'off'" @change="toggleImpression" />
+        </span>
         <span class="muted embedding-model">向量模型：<span class="mono">{{ status.embedding_enabled ? status.embedding_model || "未设置，只用关键词" : "已关闭，只用关键词" }}</span></span>
         <el-button size="small" icon="el-icon-refresh-right" :loading="rebuilding || status.rebuilding" :disabled="!status.embedding_enabled || !status.embedding_model" @click="rebuild">重算向量</el-button>
       </div>
     </div>
 
-    <p class="muted">DSH 按需调用记忆工具，不自动召回或整理。新群记忆默认参与衰减，管理员可明确固定。</p>
+    <p class="muted">DSH 普通聊天和本地执行器一样会整理记忆、自动召回并附上用户印象；DSH Agent 模式不整理记忆，也不附印象。新群记忆默认参与衰减，管理员可明确固定。</p>
     <p v-if="status.rebuild_result && status.rebuild_result.failed" class="wrap">向量重算：成功 {{ status.rebuild_result.succeeded }} 条，未完成 {{ status.rebuild_result.failed }} 条。{{ status.rebuild_result.error }}</p>
     <section v-if="status.summaries && status.summaries.length" class="zx-panel">
       <h3>整理进度</h3>
@@ -28,63 +32,70 @@
         <el-button v-if="item.status !== 'running'" type="text" :loading="retrying === item.session_id" :disabled="!!retrying" @click="retrySummary(item)">重试整理</el-button>
       </div>
     </section>
-    <div class="mem-layout">
-      <aside class="zx-panel scope-list">
-        <el-button type="primary" size="small" icon="el-icon-plus" class="full" @click="editMemory(null)">添加记忆</el-button>
-        <button v-for="s in status.scopes" :key="scopeKey(s)" type="button" class="scope-item" :class="{ active: current && scopeKey(current) === scopeKey(s) }" @click="selectScope(s)">
-          <span>{{ scopeName(s) }}</span>
-          <small class="muted">{{ s.count }} 条</small>
-        </button>
-        <p v-if="!status.scopes.length" class="muted">还没有记忆。</p>
-        <small v-if="status.archived" class="muted">另有 {{ status.archived }} 条已归档</small>
-      </aside>
+    <el-tabs v-model="tab">
+      <el-tab-pane label="记忆" name="memories">
+        <div class="mem-layout">
+          <aside class="zx-panel scope-list">
+            <el-button type="primary" size="small" icon="el-icon-plus" class="full" @click="editMemory(null)">添加记忆</el-button>
+            <button v-for="s in status.scopes" :key="scopeKey(s)" type="button" class="scope-item" :class="{ active: current && scopeKey(current) === scopeKey(s) }" @click="selectScope(s)">
+              <span>{{ scopeName(s) }}</span>
+              <small class="muted">{{ s.count }} 条</small>
+            </button>
+            <p v-if="!status.scopes.length" class="muted">还没有记忆。</p>
+            <small v-if="status.archived" class="muted">另有 {{ status.archived }} 条已归档</small>
+          </aside>
 
-      <section v-if="current" class="zx-panel mem-detail">
-        <div class="zx-section-heading">
-          <div><h2>{{ scopeName(current) }}</h2><p>共 {{ total }} 条{{ archived ? "已归档的" : "" }}记忆</p></div>
-          <div class="heading-actions">
-            <el-input v-model="query" size="small" clearable placeholder="搜索内容" class="search" @change="load(1)" />
-            <el-select v-model="source" size="small" clearable placeholder="全部来源" class="filter" @change="load(1)"><el-option v-for="(label, value) in sourceNames" :key="value" :label="label" :value="value" /></el-select>
-            <el-checkbox v-model="archived" @change="load(1)">已归档</el-checkbox>
-          </div>
-        </div>
-        <div v-loading="loading" class="memories">
-          <p v-if="!items.length" class="muted">没有符合条件的记忆。</p>
-          <div v-for="m in items" :key="m.id" class="memory">
-            <div class="memory-head">
-              <strong>#{{ m.id }}</strong>
-              <small class="muted">{{ formatTime(m.created_at) }} · {{ sourceNames[m.source] || m.source }} · 重要度 {{ m.importance.toFixed(2) }} · 召回 {{ m.access_count }} 次 · {{ m.pinned === true ? "固定保留" : m.pinned === false ? "参与衰减" : "历史保留规则" }}<template v-if="!m.has_vector"> · 无向量</template></small>
-              <span class="actions">
-                <el-button type="text" size="mini" @click="editMemory(m)">编辑</el-button>
-                <el-button type="text" size="mini" @click="toggleArchive(m)">{{ m.archived ? "恢复" : "归档" }}</el-button>
-                <el-button type="text" size="mini" class="danger" @click="remove(m)">删除</el-button>
-              </span>
+          <section v-if="current" class="zx-panel mem-detail">
+            <div class="zx-section-heading">
+              <div><h2>{{ scopeName(current) }}</h2><p>共 {{ total }} 条{{ archived ? "已归档的" : "" }}记忆</p></div>
+              <div class="heading-actions">
+                <el-input v-model="query" size="small" clearable placeholder="搜索内容" class="search" @change="load(1)" />
+                <el-select v-model="source" size="small" clearable placeholder="全部来源" class="filter" @change="load(1)"><el-option v-for="(label, value) in sourceNames" :key="value" :label="label" :value="value" /></el-select>
+                <el-checkbox v-model="archived" @change="load(1)">已归档</el-checkbox>
+              </div>
             </div>
-            <p class="wrap">{{ m.content }}</p>
-            <ul v-if="m.facts.length" class="facts"><li v-for="fact in m.facts" :key="fact">{{ fact }}</li></ul>
-            <div v-if="m.topics.length || m.participants.length" class="tags">
-              <el-tag v-for="tag in m.topics" :key="`t-${tag}`" size="mini">{{ tag }}</el-tag>
-              <el-tag v-for="p in m.participants" :key="`p-${p}`" size="mini" type="info">{{ p }}</el-tag>
+            <div v-loading="loading" class="memories">
+              <p v-if="!items.length" class="muted">没有符合条件的记忆。</p>
+              <div v-for="m in items" :key="m.id" class="memory">
+                <div class="memory-head">
+                  <strong>#{{ m.id }}</strong>
+                  <small class="muted">{{ formatTime(m.created_at) }} · {{ sourceNames[m.source] || m.source }} · 重要度 {{ m.importance.toFixed(2) }} · 召回 {{ m.access_count }} 次 · {{ m.pinned === true ? "固定保留" : m.pinned === false ? "参与衰减" : "历史保留规则" }}<template v-if="!m.has_vector"> · 无向量</template></small>
+                  <span class="actions">
+                    <el-button type="text" size="mini" @click="editMemory(m)">编辑</el-button>
+                    <el-button type="text" size="mini" @click="toggleArchive(m)">{{ m.archived ? "恢复" : "归档" }}</el-button>
+                    <el-button type="text" size="mini" class="danger" @click="remove(m)">删除</el-button>
+                  </span>
+                </div>
+                <p class="wrap">{{ m.content }}</p>
+                <ul v-if="m.facts.length" class="facts"><li v-for="fact in m.facts" :key="fact">{{ fact }}</li></ul>
+                <div v-if="m.topics.length || m.participants.length" class="tags">
+                  <el-tag v-for="tag in m.topics" :key="`t-${tag}`" size="mini">{{ tag }}</el-tag>
+                  <el-tag v-for="p in m.participants" :key="`p-${p}`" size="mini" type="info">{{ p }}</el-tag>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-        <el-pagination v-if="total > pageSize" layout="prev, pager, next" :page-size="pageSize" :total="total" :current-page.sync="page" small @current-change="load" />
+            <el-pagination v-if="total > pageSize" layout="prev, pager, next" :page-size="pageSize" :total="total" :current-page.sync="page" small @current-change="load" />
 
-        <div class="zx-section-heading recall-heading">
-          <div><h2>召回测试</h2><p>按 AI 对话时的方式召回这个{{ current.group_id ? "群" : "用户" }}的记忆，不会加深记忆。</p></div>
-          <div class="heading-actions">
-            <el-input v-model="recallQuery" size="small" placeholder="输入一句聊天内容" class="query" @keyup.enter.native="recall" />
-            <el-button size="small" type="primary" :loading="recalling" :disabled="!recallQuery.trim()" @click="recall">召回</el-button>
-          </div>
+            <div class="zx-section-heading recall-heading">
+              <div><h2>召回测试</h2><p>按 AI 对话时的方式召回这个{{ current.group_id ? "群" : "用户" }}的记忆，不会加深记忆。</p></div>
+              <div class="heading-actions">
+                <el-input v-model="recallQuery" size="small" placeholder="输入一句聊天内容" class="query" @keyup.enter.native="recall" />
+                <el-button size="small" type="primary" :loading="recalling" :disabled="!recallQuery.trim()" @click="recall">召回</el-button>
+              </div>
+            </div>
+            <p v-if="recalled && !recalled.length" class="muted">没有召回到记忆。</p>
+            <div v-for="h in recalled || []" :key="`r-${h.id}`" class="hit">
+              <div class="memory-head"><strong>#{{ h.id }}</strong><small class="muted">分数 {{ h.score }} · 重要度 {{ h.importance.toFixed(2) }}</small></div>
+              <p class="wrap">{{ h.content }}</p>
+            </div>
+          </section>
+          <section v-else class="zx-panel"><p class="muted">从左侧选择一个群或用户查看记忆。</p></section>
         </div>
-        <p v-if="recalled && !recalled.length" class="muted">没有召回到记忆。</p>
-        <div v-for="h in recalled || []" :key="`r-${h.id}`" class="hit">
-          <div class="memory-head"><strong>#{{ h.id }}</strong><small class="muted">分数 {{ h.score }} · 重要度 {{ h.importance.toFixed(2) }}</small></div>
-          <p class="wrap">{{ h.content }}</p>
-        </div>
-      </section>
-      <section v-else class="zx-panel"><p class="muted">从左侧选择一个群或用户查看记忆。</p></section>
-    </div>
+      </el-tab-pane>
+      <el-tab-pane label="印象" name="impressions" lazy>
+        <AIImpressions />
+      </el-tab-pane>
+    </el-tabs>
 
     <el-dialog :title="form.id ? `编辑记忆 #${form.id}` : '添加记忆'" :visible.sync="form.visible" width="560px" append-to-body>
       <el-form label-width="90px" size="small" @submit.native.prevent>
@@ -110,15 +121,17 @@
 
 <script>
 import { apiErrorDetail } from "@/utils/api-error"
+import AIImpressions from "./AIImpressions.vue"
 
 const QUIET = { suppressErrorToast: true }
 
 export default {
   name: "AIMemory",
+  components: { AIImpressions },
   data() {
     return {
-      status: { mode: "off", rebuilding: false, embedding_enabled: true, embedding_model: "", scopes: [], archived: 0 },
-      switching: false, retrying: "", rebuilding: false, loadSequence: 0, statusSequence: 0,
+      status: { mode: "off", rebuilding: false, embedding_enabled: true, impression_enabled: false, embedding_model: "", scopes: [], archived: 0 },
+      tab: "memories", switching: false, retrying: "", rebuilding: false, loadSequence: 0, statusSequence: 0,
       summaryNames: { running: "正在整理", retry_wait: "等待重试", pending: "需要处理" },
       current: null, items: [], total: 0, page: 1, pageSize: 50, loading: false,
       query: "", source: "", archived: false,
@@ -258,6 +271,13 @@ export default {
       this.switching = true
       try {
         this.$message.success((await this.request("put", "/memory/embedding", { enabled })).info)
+        await this.loadStatus()
+      } catch (error) { this.fail(error, "切换失败。") } finally { this.switching = false }
+    },
+    async toggleImpression(enabled) {
+      this.switching = true
+      try {
+        this.$message.success((await this.request("put", "/memory/impression", { enabled })).info)
         await this.loadStatus()
       } catch (error) { this.fail(error, "切换失败。") } finally { this.switching = false }
     },

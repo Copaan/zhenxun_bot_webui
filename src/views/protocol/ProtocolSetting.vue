@@ -104,6 +104,8 @@
         </div>
       </div>
 
+      <QQSuperuserBind v-if="configuredBotRows.length" class="connected-list" :bots="savedQQBots" @copy="copyText" @bound="onSuperuserBound" />
+
       <div v-if="qqSetupMode === 'scan'" key="scan" class="scan-panel">
         <div class="scan-icon"><i class="el-icon-full-screen"></i></div>
         <div class="scan-copy">
@@ -172,6 +174,7 @@
 
 <script>
 import QQDiagnostic from "@/components/protocol/QQDiagnostic.vue"
+import QQSuperuserBind from "@/components/protocol/QQSuperuserBind.vue"
 import { apiErrorDetail, apiErrorDiagnostic } from "@/utils/api-error"
 import { handleApplyResult, notifyRestartStatusChanged } from "@/utils/apply-result"
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
@@ -187,7 +190,7 @@ const emptyRegistration = () => ({ visible: false, starting: false, registration
 
 export default {
   name: "ProtocolSetting",
-  components: { QQDiagnostic, QQPresentation: () => import("@/components/protocol/QQPresentation.vue") },
+  components: { QQDiagnostic, QQSuperuserBind, QQPresentation: () => import("@/components/protocol/QQPresentation.vue") },
   data() {
     return {
       selectedPlatform: "qq_official", loading: false, saving: false, statusLoading: false,
@@ -381,6 +384,9 @@ export default {
     removeConfiguredBot(row) {
       const index = this.qqForm.bots.indexOf(row.configured)
       if (index >= 0) return this.removeBot(row.configured, index)
+    },
+    onSuperuserBound(data) {
+      if (data && data.revision) this.configuration.revision = data.revision
     },
     canProbeBot(bot) { return Boolean(bot.id && bot.secret) },
     async probeBot(bot) { bot.probing = true; bot.probeResult = ""; bot.probeError = null; try { const response = await this.postRequest(`${this.$root.prefix}/protocol/qq/probe`, { id: bot.id, secret: bot.secret || null }, { suppressErrorToast: true }); if (!response || !response.suc) throw new Error(response && response.info); bot.probeResult = response.data.username || response.data.bot_id || "凭据有效" } catch (error) { bot.probeError = apiErrorDiagnostic(error, "凭据验证失败。") } finally { bot.probing = false } },

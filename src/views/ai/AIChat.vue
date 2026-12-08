@@ -72,7 +72,7 @@
 
       <el-tab-pane label="按群设置" name="groups" lazy>
         <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>群基础设置</h2><p>这里是各账号继承的群基础设置。账号场景的显式覆盖优先；需单独修改模型、执行器或开关时，请选择“账号场景设置”。</p></div><el-input v-model="groupSearch" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
+          <div class="zx-section-heading"><div><h2>群基础设置</h2><p>这里是各账号继承的群基础设置。账号场景的显式覆盖优先；需单独修改模型、人设、语音或开关时，请选择“账号场景设置”。</p></div><el-input v-model="groupSearch" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
           <el-table ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
             <el-table-column label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" /></template></el-table-column>
             <el-table-column label="群" min-width="150"><template #default="{ row }"><div>{{ row.group_name || "未命名" }}</div><small class="muted">{{ row.group_id }}</small></template></el-table-column>
@@ -115,7 +115,7 @@
 
       <el-tab-pane label="控制台" name="console" lazy>
         <section class="zx-panel">
-          <AgentConsole v-if="tab === 'console'" :personas="personas" :initial-persona="consolePersona" @done="onConsoleDone" @open-dsh="tab = 'dsh'" />
+          <AgentConsole v-if="tab === 'console'" :personas="personas" :initial-persona="consolePersona" @done="onConsoleDone" />
         </section>
       </el-tab-pane>
 
@@ -176,7 +176,7 @@
               <template v-if="row.error"><strong>运行说明</strong><pre>{{ row.error }}</pre></template>
               <template v-if="row.details && row.details.delivery">
                 <p v-if="row.details.delivery.reply_kind">回复：{{ row.details.delivery.reply_issue === 'silent_marker' ? '模型选择沉默' : replyKinds[row.details.delivery.reply_kind] || row.details.delivery.reply_kind }}</p>
-                <p v-if="row.details.external_stop_guarantee === 'unverified'" class="error-text">外部执行器是否已停止尚未确认；真寻已停止等待，但外部操作可能仍在进行。</p>
+                <p v-if="['unknown', 'desktop_continues'].includes(row.details.external_stop_guarantee)" class="error-text">外部执行器是否已停止尚未确认；真寻已结束本地等待，但远端任务可能仍在运行。</p>
                 <p>投递：{{ deliveryLabel(row.details.delivery) }}<span v-if="row.details.delivery.uncertain">（结果未知，不自动补发）</span></p>
                 <pre v-if="row.details.delivery.text">确认送达内容：{{ row.details.delivery.text }}</pre>
                 <p v-if="row.details.delivery.error" class="error-text">{{ row.details.delivery.error }}</p>
@@ -191,7 +191,7 @@
                 <p v-if="row.details.dsh.compaction">原生压缩：{{ compactionLabel(row.details.dsh.compaction) }}</p>
                 <p v-if="row.details.dsh.pruned_results">原生工具结果裁剪：已替换 {{ row.details.dsh.pruned_results }} 条</p>
                 <p v-if="row.details.dsh.pressure" class="muted">会话开始前的记录：<span v-if="row.details.dsh.pressure.pressureTokens != null">上次输入 {{ row.details.dsh.pressure.pressureTokens }} tokens；</span><span v-if="row.details.dsh.pressure.projectedTokens != null">预计输入 {{ row.details.dsh.pressure.projectedTokens }} tokens；</span><span v-if="row.details.dsh.pressure.contextWindow">窗口 {{ row.details.dsh.pressure.contextWindow }} tokens</span></p>
-                <p v-if="row.details.dsh.recovery_committed === 'context_overflow'">上一轮上下文超限，本次新输入已切换到新的托管会话。</p>
+                <p v-if="row.details.dsh.recovered === 'context_overflow'">上一轮上下文已满，本次已自动换用新的远端会话。</p>
               </template>
               <p v-if="row.details.dsh && row.details.dsh.model_error" class="error-text">模型请求失败：{{ row.details.dsh.model_error.code || '原因未报告' }}<span v-if="row.details.dsh.model_error.window"> · 上下文窗口 {{ row.details.dsh.model_error.window }}</span><span v-if="row.details.dsh.model_error.input"> · 单次输入 {{ row.details.dsh.model_error.input }}</span><span v-if="row.details.dsh.model_error.output"> · 预留输出 {{ row.details.dsh.model_error.output }}</span></p>
               <strong>本轮准备与注入</strong>
@@ -213,7 +213,7 @@
               <p v-if="!runCalls[row.run_id]" class="muted">加载中…</p>
               <p v-else-if="!runCalls[row.run_id].length && !Object.keys(row.details.dsh_tools || {}).length" class="muted">本次没有调用工具。</p>
               <div v-for="call in runCalls[row.run_id] || []" :key="call.id" class="run-call">
-                <div><strong>{{ call.tool }}</strong> <el-tag size="mini" :type="decisionTypes[call.decision]">{{ decisionNames[call.decision] || call.decision }}</el-tag><small v-if="call.approver" class="muted"> {{ call.approver }}</small><template v-if="call.decision === 'auto' || call.decision === 'approved'"> <el-tag size="mini" :type="call.is_error ? 'danger' : 'success'">{{ call.is_error ? "失败" : "成功" }}</el-tag><small class="muted"> {{ call.duration }}ms</small></template></div>
+                <div><strong>{{ call.tool }}</strong> <el-tag size="mini" :type="decisionTypes[call.decision]">{{ decisionNames[call.decision] || call.decision }}</el-tag><small v-if="call.approver" class="muted"> {{ call.approver }}</small><template v-if="call.decision === 'auto' || call.decision === 'approved' || call.decision === 'dsh'"> <el-tag size="mini" :type="call.is_error ? 'danger' : 'success'">{{ call.is_error ? "失败" : "成功" }}</el-tag><small class="muted"> {{ call.duration }}ms</small></template></div>
                 <pre>{{ call.arguments }}</pre><pre v-if="call.result">{{ call.result }}</pre>
               </div>
             </div></template></el-table-column>
@@ -233,27 +233,28 @@
           <div class="usage-top"><span v-for="item in usage.top.slice(0, 10)" :key="item.user_id"><strong>{{ item.user_id }}</strong>{{ item.tokens }}</span></div>
         </section>
         <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>会话</h2><p>普通群聊按群、私聊按用户隔离；旧超管对话可原地切换为实例共享 Agent。</p></div><el-input v-model="sessionQuery.keyword" size="small" clearable placeholder="群号或用户 id" class="search" @change="sessionQuery.page = 1; loadSessions()" /></div>
+          <div class="zx-section-heading"><div><h2>会话</h2><p>普通群聊按群、私聊按用户、Agent 全实例共享；每个场景可有多个对话，同一时间只用当前对话。</p></div><el-input v-model="sessionQuery.keyword" size="small" clearable placeholder="群号或用户 id" class="search" @change="sessionQuery.page = 1; loadSessions()" /></div>
           <el-table v-loading="sessionLoading" :data="sessions.items" size="small" empty-text="暂无会话">
             <el-table-column label="机器人账号" min-width="120"><template #default="{ row }">{{ row.shared ? "全实例" : row.bot_id }}</template></el-table-column>
-            <el-table-column label="场景" min-width="120"><template #default="{ row }">{{ row.legacy_agent ? "可接管的旧 Agent" : row.shared ? "共享 Agent" : row.group_id ? `群 ${row.group_id}` : "私聊" }}</template></el-table-column>
+            <el-table-column label="场景" min-width="120"><template #default="{ row }">{{ row.shared ? "共享 Agent" : row.group_id ? `群 ${row.group_id}` : "私聊" }}</template></el-table-column>
             <el-table-column label="用户" min-width="120"><template #default="{ row }">{{ row.shared ? "超管 / WebUI" : row.user_id || (row.group_id ? "全群" : "") }}</template></el-table-column>
             <el-table-column label="对话" min-width="150"><template #default="{ row }">{{ row.name || '历史对话' }} <el-tag v-if="row.active" size="mini" type="success">当前</el-tag><el-tag v-if="row.archived" size="mini" type="info">已归档</el-tag></template></el-table-column>
+            <el-table-column label="DSH 远端会话" min-width="120"><template #default="{ row }"><code v-if="row.dsh && row.dsh.created" class="remote-id" :title="row.dsh.remote_id">{{ shortId(row.dsh.remote_id) }}</code><span v-else-if="row.dsh" class="muted">首次运行时建立</span><span v-else class="muted">-</span></template></el-table-column>
             <el-table-column prop="messages" label="消息数" width="80" />
             <el-table-column label="最后消息" min-width="160"><template #default="{ row }">{{ formatTime(row.last_at) }}</template></el-table-column>
-            <el-table-column label="" min-width="460"><template #default="{ row }"><el-button v-if="row.local && (row.group_id || row.user_id)" size="mini" @click="openScene(row.scene_id)">场景设置</el-button><el-button size="mini" @click="viewSession(row)">查看</el-button><el-button size="mini" @click="exportSession(row)">导出</el-button><el-button size="mini" :loading="summarizing === row.session_id" @click="summarizeSession(row)">整理记忆</el-button><el-button size="mini" type="danger" plain :disabled="row.legacy_agent" @click="resetSession(row)">重置</el-button>
-              <el-dropdown v-if="row.local" trigger="click" @command="sessionAction(row, $event)"><el-button size="mini" :disabled="Boolean(sessionBusy)">管理对话<i class="el-icon-arrow-down el-icon--right"></i></el-button><el-dropdown-menu slot="dropdown"><el-dropdown-item command="new">在此场景新建</el-dropdown-item><el-dropdown-item command="switch" :disabled="row.active || row.archived">切换到此对话</el-dropdown-item><el-dropdown-item command="rename" :disabled="row.legacy_agent">重命名</el-dropdown-item><el-dropdown-item :disabled="row.legacy_agent && !row.archived" :command="row.archived ? 'unarchive' : 'archive'">{{ row.archived ? '恢复归档' : '归档' }}</el-dropdown-item><el-dropdown-item command="delete" :disabled="row.legacy_agent" divided>删除短期对话</el-dropdown-item></el-dropdown-menu></el-dropdown>
+            <el-table-column label="" min-width="460"><template #default="{ row }"><el-button v-if="row.local && (row.group_id || row.user_id)" size="mini" @click="openScene(row.scene_id)">场景设置</el-button><el-button size="mini" @click="viewSession(row)">查看</el-button><el-button size="mini" @click="exportSession(row)">导出</el-button><el-button size="mini" :loading="summarizing === row.session_id" @click="summarizeSession(row)">整理记忆</el-button><el-button size="mini" type="danger" plain :disabled="!row.local" @click="sessionAction(row, 'reset')">重置</el-button>
+              <el-dropdown v-if="row.local" trigger="click" @command="sessionAction(row, $event)"><el-button size="mini" :disabled="Boolean(sessionBusy)">管理对话<i class="el-icon-arrow-down el-icon--right"></i></el-button><el-dropdown-menu slot="dropdown"><el-dropdown-item command="new">在此场景新建</el-dropdown-item><el-dropdown-item command="switch" :disabled="row.active">切换到此对话</el-dropdown-item><el-dropdown-item command="rename">重命名</el-dropdown-item><el-dropdown-item :command="row.archived ? 'unarchive' : 'archive'">{{ row.archived ? '恢复归档' : '归档' }}</el-dropdown-item><el-dropdown-item command="delete" divided>删除对话</el-dropdown-item></el-dropdown-menu></el-dropdown>
             </template></el-table-column>
           </el-table>
           <el-pagination layout="total, prev, pager, next" :total="sessions.total" :page-size="sessionQuery.page_size" :current-page.sync="sessionQuery.page" @current-change="loadSessions" />
-          <p>使用每行“管理对话”新建、切换或归档。/ai help 可查看聊天控制命令；删除短期对话不会删除长期记忆。</p>
+          <p>使用每行“管理对话”新建、切换、重命名或归档，与 QQ 的 /ai 命令效果相同（/ai help 查看）。重置和删除只清除短期记录，长期记忆保留。</p>
         </section>
       </el-tab-pane>
 
       <el-tab-pane label="统计" name="stats" lazy>
         <section class="zx-panel"><AIStats /></section>
       </el-tab-pane>
-      <el-tab-pane label="DSH 设置" name="dsh" lazy><DSHStatus v-if="tab === 'dsh'" ref="dshPanel" @configure="configModule = 'ai_chat'" @status="dshConnected = Boolean($event.connected)" @executor="chatExecutor = $event" /></el-tab-pane>
+      <el-tab-pane label="DSH 设置" name="dsh" lazy><DSHStatus v-if="tab === 'dsh'" ref="dshPanel" @manage="tab = 'sessions'" @configure="configModule = 'ai_chat'" @status="dshConnected = Boolean($event.connected)" @executor="chatExecutor = $event" /></el-tab-pane>
     </el-tabs>
 
     <el-dialog :title="detail ? `会话 ${detail.session_id}` : ''" :visible.sync="detailVisible" width="min(760px, 94vw)" append-to-body>
@@ -313,13 +314,13 @@ export default {
       sandbox: { ready: false, reason: "", docker: { ok: false, version: "", error: "" }, image: { name: "", installed: false }, pull: { status: "idle" }, sessions: [], settings: {} },
       sandboxDraft: {}, sandboxSaved: "", sandboxTest: null,
       agentDraft: { restricted: [] }, agentSaved: "", agentTimer: null,
-      decisionNames: { auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时" }, decisionTypes: { auto: "info", approved: "success", rejected: "danger", timeout: "warning" },
+      decisionNames: { auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时", dsh: "DSH 执行" }, decisionTypes: { auto: "info", approved: "success", rejected: "danger", timeout: "warning", dsh: "info" },
       deliveryNames: { sent: "全部送达", partial: "部分送达", failed: "未送达", unknown: "结果未知", skipped: "已跳过发送", pending: "尚未结算" },
       replyKinds: { answer: "生成了回答", tool_reply: "工具已代答", silent: "主动未发言", failure: "没有有效回答", skipped: "已跳过" },
       statusNames: { completed: "执行完成", queued: "排队中", running: "执行中", delivering: "投递中", settling: "收尾中", stopping: "停止中", interrupted: "已中断", cancelled: "已取消", timeout: "已超时", exhausted: "预算耗尽", skipped: "已跳过", ok: "完成", silent: "未发言", partial: "部分送达", failed: "未送达", unknown: "结果待核验", error: "出错", stopped: "已停止" }, statusTypes: { completed: "success", queued: "info", running: "info", delivering: "info", settling: "info", stopping: "info", interrupted: "warning", cancelled: "info", timeout: "warning", exhausted: "warning", skipped: "info", ok: "success", silent: "info", partial: "warning", failed: "danger", unknown: "warning", error: "danger", stopped: "info" },
       proactiveSources: { interject: "插话", task: "任务", listen: "接话判断", steal: "偷表情", memory: "记忆整理" },
       voiceNames: { off: "关闭", voice: "语音提问时", always: "总是" },
-      runnerNames: { local: "本地 Agent", dsh: "DeepSeek Harness" },
+      runnerNames: { local: "内置 Agent", dsh: "DeepSeek Harness" },
     }
   },
   computed: {
@@ -745,10 +746,11 @@ export default {
       let name
       try {
         if (["new", "rename"].includes(action)) {
-          const result = await this.$prompt("请输入对话名称", action === "new" ? "新建对话" : "重命名", { inputValue: action === "rename" ? row.name : "新对话", inputValidator: value => Boolean(value && value.trim() && value.trim().length <= 80) || "名称为 1～80 个字符" })
+          const result = await this.$prompt(action === "new" ? "新对话名称（旧对话和长期记忆保留）" : "对话名称", action === "new" ? "新建对话" : "重命名", { inputValue: action === "rename" ? row.name : "新对话", inputValidator: value => Boolean(value && value.trim() && value.trim().length <= 80) || "名称为 1～80 个字符" })
           name = result.value.trim()
         } else if (["archive", "delete", "reset"].includes(action)) {
-          const message = action === "delete" ? "删除短期对话？长期记忆和用量记录保留。" : action === "reset" ? "清空此对话的短期历史？长期记忆保留。" : row.shared ? "归档共享对话？历史保留，有运行时不能归档。" : "归档此对话并停止当前运行？历史保留。"
+          const remote = row.dsh ? "DSH 远端会话解除关联，远端历史保留。" : ""
+          const message = { delete: "删除此对话？短期记录删除，长期记忆和用量记录保留；运行中时不能删除。" + remote, reset: "重置此对话？短期记录清空，长期记忆保留；运行中时不能重置。" + remote, archive: "归档此对话？历史保留，可随时恢复；运行中时不能归档。" }[action]
           if (!(await this.confirm(message, "管理对话"))) return
         }
         if (!current() || this.sessionBusy) return
@@ -760,17 +762,6 @@ export default {
       } catch (error) { if (error !== "cancel" && error !== "close" && current()) this.fail(error, "操作未完成，请刷新会话后重试。") }
       finally { this.sessionBusy = "" }
     },
-    async resetSession(row) {
-      if (row.local) return this.sessionAction(row, "reset")
-      const effect = row.shared ? "解除当前 DSH 关联并清空真寻短期历史？远端历史保留，请显式选择或新建下一段共享会话。" : "清空该会话的短期记忆？下次聊天将从头开始。"
-      if (!(await this.confirm(effect, "重置会话"))) return
-      try {
-        const query = new URLSearchParams({ session_id: row.session_id })
-        if (row.dsh && row.dsh.revision != null) query.set("expected_revision", row.dsh.revision)
-        const response = await this.request("delete", "/chat/sessions?" + query)
-        this.$message.success(response.info); await this.loadSessions()
-      } catch (error) { this.fail(error, "重置失败。") }
-    },
     /**
      * 切换到控制台并选中人设
      * @param {number|null} personaId 人设 id，空为默认人设
@@ -779,6 +770,7 @@ export default {
     onConsoleDone() { this.tested = true },
     roleName(item) { return item.is_summary ? "摘要" : { user: "用户", assistant: "真寻", tool: "工具", system: "系统" }[item.role] || item.role },
     formatTime(value) { return value ? new Date(value).toLocaleString() : "" },
+    shortId(value) { const text = String(value || ""); return text.length > 14 ? text.slice(0, 6) + "…" + text.slice(-6) : text },
   },
 }
 </script>
@@ -789,6 +781,7 @@ export default {
 .ai-chat-page > .el-alert, .chat-tabs .el-alert { margin-bottom: 14px; }
 .zx-panel + .zx-panel { margin-top: 14px; }
 .muted { color: var(--text-color-secondary); font-size: 12px; }
+.remote-id { font-size: 12px; }
 .full { width: 100%; }
 .search { width: 220px; }
 .start-steps { list-style: none; margin: 16px 0 0; padding: 0; }

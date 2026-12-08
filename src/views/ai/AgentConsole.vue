@@ -8,16 +8,11 @@
       <span class="spacer"></span>
       <el-button v-if="executor !== 'dsh'" :disabled="historyLoading || Boolean(historyError) || !resolvedSession" size="small" icon="el-icon-folder-opened" @click="openFiles">沙箱文件</el-button>
       <el-button size="small" icon="el-icon-brush" :disabled="running || changing || historyLoading" @click="clearView">清空本页</el-button>
-      <el-button size="small" type="danger" plain icon="el-icon-delete" :disabled="running || changing || historyLoading || !resolvedSession || Boolean(historyError)" @click="resetHistory">{{ agent ? '重置共享 Agent' : '重置会话' }}</el-button>
+      <el-button v-if="agent" size="small" icon="el-icon-plus" :disabled="running || changing || historyLoading || !resolvedScene || resolvedRevision == null || Boolean(historyError)" @click="newConversation">新建对话</el-button>
+      <el-button size="small" type="danger" plain icon="el-icon-delete" :disabled="running || changing || historyLoading || !resolvedSession || Boolean(historyError)" @click="resetHistory">{{ agent ? '重置当前对话' : '重置会话' }}</el-button>
     </div>
-    <p class="muted">{{ agent ? '全体超管与管理控制台共用此对话。群回复可能引用这里的内容；本轮回复留在控制台。' : '普通控制台对话' }}{{ executor === 'dsh' ? ' · 原生工作区与模型由 DSH 保留。' : ' · 内置执行器' }}</p>
+    <p class="muted">{{ agent ? '全体超管与管理控制台共用此对话。群回复可能引用这里的内容；本轮回复留在控制台。' : '普通控制台对话' }}{{ executor === 'dsh' ? (agent ? ' · 工作目录、模型与权限由 DSH 管理。' : ' · 对话模型与上下文由 DSH 管理。') : ' · 内置 Agent' }}</p>
     <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"><el-button type="text" @click="loadHistory">重新读取</el-button></el-alert>
-    <el-alert v-else-if="unmappedAgent" title="当前 DSH 共享 Agent 已解除会话关联，发送消息前请新建会话或选择已有会话。" type="info" :closable="false" show-icon>
-      <div class="unmapped-actions">
-        <el-button size="mini" type="primary" :loading="changing" :disabled="running || historyLoading" @click="createDshAgentSession">新建共享会话</el-button>
-        <el-button size="mini" :disabled="running || changing" @click="$emit('open-dsh')">前往 DSH 设置选择已有会话</el-button>
-      </div>
-    </el-alert>
 
     <div ref="log" class="console-log">
       <p v-if="!history.length && !runs.length" class="muted empty">发送一条消息开始对话。</p>
@@ -89,7 +84,11 @@ import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 
 const QUIET = { suppressErrorToast: true }
-const ERRORS = { 404: "人设不存在，请刷新页面。", 409: "该人设的上一次对话还在进行，请先停止。" }
+const ERRORS = { 404: "人设不存在，请刷新页面。", 409: "上一轮对话还在进行，请先停止或等待完成。" }
+const ERROR_CODES = {
+  persona_disabled: "所选人设已停用，请重新选择。",
+  console_busy: "上一轮对话还在进行，请先停止或等待完成。",
+}
 
 export default {
   name: "AgentConsole",
@@ -102,7 +101,7 @@ export default {
       personaId: this.initialPersona, agent: false, changing: false, input: "", history: [], runs: [], running: false, stopping: false, controller: null,
       files: { visible: false, path: ".", items: [], error: "", loading: false, preview: null },
       requestSeq: 0, disposed: false, stoppingChildren: [],
-      resolvedSession: null, resolvedRevision: null, unmappedAgent: false, executor: 'local', historySeq: 0, historyLoading: false, historyError: '',
+      resolvedSession: null, resolvedRevision: null, resolvedScene: null, executor: 'local', historySeq: 0, historyLoading: false, historyError: '',
     }
   },
   computed: {
@@ -145,15 +144,14 @@ export default {
       const seq = ++this.historySeq, epoch = businessNetworkEpoch(), credential = getAuthToken()
       const current = () => !this.disposed && !document.hidden && seq === this.historySeq && epoch === businessNetworkEpoch() && credential === getAuthToken() && hasValidAuthToken()
       this.historyLoading = true
-      this.runs = []; this.history = []; this.resolvedSession = null; this.resolvedRevision = null; this.unmappedAgent = false
+      this.runs = []; this.history = []; this.resolvedSession = null; this.resolvedRevision = null; this.resolvedScene = null
       try {
         const target = await this.getRequest(this.url('/console/session'), { persona_id: this.personaId }, QUIET)
         if (!current()) return
         if (!target.suc) throw new Error(target.info)
         this.agent = target.data.agent
-        this.resolvedSession = target.data.session_id; this.resolvedRevision = target.data.revision; this.executor = target.data.executor
-        this.unmappedAgent = Boolean(target.data.unmapped_agent)
-        if (!this.resolvedSession) { this.history = []; this.historyError = target.data.selection_issue || ''; return }
+        this.resolvedSession = target.data.session_id; this.resolvedRevision = target.data.revision; this.resolvedScene = target.data.scene_id; this.executor = target.data.executor
+        if (!this.resolvedSession) { this.history = []; this.historyError = ''; return }
         const response = await this.getRequest(this.url("/chat/sessions/messages"), { session_id: this.resolvedSession }, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
@@ -161,18 +159,6 @@ export default {
         this.historyError = ''; this.scroll()
       } catch (error) { if (current()) this.historyError = apiErrorDetail(error, '会话暂不可确认，保留上次记录。') }
       finally { if (current()) this.historyLoading = false }
-    },
-    async createDshAgentSession() {
-      if (this.running || this.changing || this.historyLoading || this.disposed || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
-      this.changing = true
-      try {
-        const response = await this.postRequest(this.url('/dsh/session'), { remote_id: null, expected_revision: this.resolvedRevision ?? 0 }, QUIET)
-        if (!response.suc) throw new Error(response.info)
-        this.$message.success(response.info || '已新建 DSH 共享 Agent 会话。')
-        await this.loadHistory()
-      } catch (error) {
-        if (!this.disposed) this.$message.error(apiErrorDetail(error, '新建共享会话失败，请检查 DSH 连接状态。'))
-      } finally { this.changing = false }
     },
     clearView() {
       ++this.historySeq; this.historyLoading = false; this.history = []; this.runs = []
@@ -185,18 +171,38 @@ export default {
       if (this.agent && revision == null) { await this.loadHistory(); return }
       this.changing = true
       try {
-        const target = this.agent ? '全实例共享 Agent' : '当前控制台会话'
-        const effect = this.executor === 'dsh' ? '解除当前 DSH 关联，原生历史保留。' : '清空短期历史，此操作无法撤销。'
-        await this.$confirm(`重置${target}？共享会话有任务时不能重置。${effect}`, '确认重置会话', { type: 'warning', confirmButtonText: '确认重置' })
+        const target = this.agent ? '全实例共享 Agent 的当前对话' : '当前控制台会话'
+        const remote = this.executor === 'dsh' ? 'DSH 远端会话解除关联，远端历史保留。' : ''
+        await this.$confirm(`重置${target}？短期记录清空，长期记忆保留；运行中时不能重置。${remote}`, '确认重置', { type: 'warning', confirmButtonText: '确认重置' })
         if (!current()) return
-        const query = new URLSearchParams({ session_id: session })
-        if (revision != null) query.set('expected_revision', revision)
-        const response = await this.deleteRequest(this.url('/chat/sessions?' + query), null, QUIET)
+        const response = this.agent
+          ? await this.postRequest(this.url('/chat/sessions'), { scene_id: this.resolvedScene, session_id: session, expected_revision: revision, action: 'reset' }, QUIET)
+          : await this.deleteRequest(this.url('/chat/sessions?' + new URLSearchParams({ session_id: session })), null, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
         this.$message.success(response.info || '会话已重置。'); await this.loadHistory()
       } catch (error) {
         if (error !== 'cancel' && error !== 'close' && current()) { this.$message.error(apiErrorDetail(error, "重置未确认，请重新读取。")); await this.loadHistory() }
+      } finally { this.changing = false }
+    },
+    /**
+     * 为共享 Agent 新建对话并设为当前对话
+     */
+    async newConversation() {
+      if (!this.agent || !this.resolvedScene || this.resolvedRevision == null || this.running || this.historyLoading || this.changing || this.historyError) return
+      const scene = this.resolvedScene, revision = this.resolvedRevision, seq = this.historySeq
+      const token = getAuthToken(), epoch = businessNetworkEpoch()
+      const current = () => !this.disposed && seq === this.historySeq && scene === this.resolvedScene && !this.running && hasValidAuthToken() && token === getAuthToken() && epoch === businessNetworkEpoch() && !isBusinessNetworkFrozen()
+      this.changing = true
+      try {
+        const { value } = await this.$prompt('新对话名称（旧对话和长期记忆保留）', '新建对话', { inputValue: '新对话', inputValidator: text => Boolean(text && text.trim() && text.trim().length <= 80) || '名称为 1～80 个字符' })
+        if (!current()) return
+        const response = await this.postRequest(this.url('/chat/sessions'), { scene_id: scene, session_id: null, expected_revision: revision, action: 'new', name: value.trim() }, QUIET)
+        if (!current()) return
+        if (!response.suc) throw new Error(response.info)
+        this.$message.success(response.info); await this.loadHistory()
+      } catch (error) {
+        if (error !== 'cancel' && error !== 'close' && current()) { this.$message.error(apiErrorDetail(error, '新建未确认，请重新读取。')); await this.loadHistory() }
       } finally { this.changing = false }
     },
     /**
@@ -218,7 +224,13 @@ export default {
           body: JSON.stringify({ message, persona_id: this.agent ? null : this.personaId, agent: this.agent, revision: this.resolvedRevision, session_id: this.resolvedSession, executor: this.executor }),
           signal: this.controller.signal,
         })
-        if (!response.ok) throw new Error(ERRORS[response.status] || `请求失败（${response.status}）`)
+        if (!response.ok) {
+          let detail = null
+          try { detail = (await response.json())?.detail } catch (_) { detail = null }
+          const code = typeof detail === "object" ? detail?.code : null
+          const message = (typeof detail === "object" ? detail?.message : typeof detail === "string" ? detail : "") || ERROR_CODES[code] || ERRORS[response.status] || `请求失败（${response.status}）`
+          throw new Error(message)
+        }
         if (!current()) return
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
@@ -232,7 +244,7 @@ export default {
           buffer = chunks.pop()
           chunks.forEach((chunk) => chunk.split("\n").filter((line) => line.startsWith("data: ")).forEach((line) => this.apply(run, JSON.parse(line.slice(6)))))
         }
-        if (current() && !run.done) run.done = { error: "连接已断开，本轮已停止；外部操作结果请查看运行记录。", outcome: "interrupted" }
+        if (current() && !run.done) run.done = { error: "连接已断开，本地等待已结束；外部操作结果请查看运行记录。", outcome: "interrupted" }
       } catch (error) {
         if (current() && error.name !== "AbortError") run.done = { error: error.message || "对话失败。" }
       } finally {
@@ -251,7 +263,6 @@ export default {
         if (item.session_id) this.resolvedSession = item.session_id
         if (item.revision !== undefined) this.resolvedRevision = item.revision
         if (item.executor) this.executor = item.executor
-        this.unmappedAgent = false
       } else if (item.type === "question") {
         run.question = { id: item.question_id, text: item.question, kind: item.kind || 'text' }; run.answer = ''
       } else if (item.type === "retry") {
@@ -296,7 +307,7 @@ export default {
       const current = () => !this.disposed && token === getAuthToken() && hasValidAuthToken() && epoch === businessNetworkEpoch() && run === this.runs[this.runs.length - 1]
       this.stopping = true
       try {
-        const result = await this.postRequest(this.url("/console/stop"), { persona_id: this.personaId, run_id: run.run_id }, QUIET)
+        const result = await this.postRequest(this.url("/console/stop"), { persona_id: this.agent ? null : this.personaId, run_id: run.run_id }, QUIET)
         if (!current()) return
         if (!result.suc) throw new Error(result.info)
         this.$message.info(result.info || "已请求停止本轮。")
@@ -307,13 +318,13 @@ export default {
       ++this.requestSeq
       this.controller?.abort(); this.controller = null; this.running = false
       const run = this.runs[this.runs.length - 1]
-      if (run && !run.done) run.done = { error: "连接已结束，本轮已停止，不会自动续跑。", outcome: "interrupted" }
+      if (run && !run.done) run.done = { error: "连接已结束，本地等待已停止，不会自动续跑。", outcome: "interrupted" }
     },
     async stopChild(runId) {
       if (!runId || this.disposed || this.stoppingChildren.includes(runId)) return
       this.stoppingChildren.push(runId)
       try {
-        await this.postRequest(this.url("/console/stop"), { persona_id: this.personaId, run_id: runId }, QUIET)
+        await this.postRequest(this.url("/console/stop"), { persona_id: this.agent ? null : this.personaId, run_id: runId }, QUIET)
       } catch (error) { this.$message.error(apiErrorDetail(error, "子任务停止未确认。")) }
       finally { this.stoppingChildren = this.stoppingChildren.filter((id) => id !== runId) }
     },
@@ -377,7 +388,6 @@ export default {
 <style scoped>
 .console-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .console-toolbar .el-button + .el-button { margin-left: 0; }
-.unmapped-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .persona-select { width: 200px; }
 .spacer { flex: 1; }
 .muted { color: var(--text-color-secondary); font-size: 12px; }
