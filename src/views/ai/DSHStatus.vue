@@ -28,7 +28,7 @@
       <div class="card-heading"><h3><i class="el-icon-chat-dot-square" />会话绑定</h3><span v-if="sdk && status.connected && !status.native_ready" class="muted">共享 Agent 会在首次使用时启动；要提前接入会话，可在“宿主操作”中启动。</span><el-button size="small" icon="el-icon-s-operation" @click="$emit('manage')">管理对话</el-button><el-button size="small" icon="el-icon-link" :loading="choice.loading" :disabled="statusStale || configSaving || !status.connected || (sdk && !status.native_ready)" @click="openChoice()">接入已有远端会话</el-button></div>
       <p class="muted">各本地对话在此 DSH 执行端的远端会话。新建、切换、重置和归档在「会话」页或 QQ 的 /ai 命令中操作。</p>
       <el-table :data="status.sessions || []" size="small" empty-text="还没有远端会话，对话首次使用 DSH 时自动建立。">
-        <el-table-column label="所属对话" min-width="180"><template #default="{ row }"><span class="owner-cell"><i :class="ownerIcon(row)" />{{ owner(row) }}</span><small v-if="row.name" class="muted"> · {{ row.name }}</small><el-tag v-if="row.archived" size="mini" type="info">已归档</el-tag></template></el-table-column>
+        <el-table-column label="所属对话" min-width="180"><template #default="{ row }"><span class="owner-cell"><i :class="ownerIcon(row)" />{{ owner(row) }}</span><small v-if="row.name" class="muted"> · {{ row.name }}</small><el-tag v-if="row.current" class="owner-tag" size="mini" type="success" effect="plain">当前</el-tag><el-tag v-if="row.archived" class="owner-tag" size="mini" type="info">已归档</el-tag></template></el-table-column>
         <el-table-column label="类型" min-width="90"><template #default="{ row }"><el-tag size="mini" :type="row.shared ? '' : 'info'" effect="plain">{{ row.shared ? '共享 Agent' : '普通聊天' }}</el-tag></template></el-table-column>
         <el-table-column label="远端会话" min-width="150"><template #default="{ row }"><code v-if="row.created" class="remote-id" :title="row.remote_id">{{ shortId(row.remote_id) }}</code><span v-else class="muted">首次运行时建立</span><el-tag v-if="row.inherited" size="mini" type="info">已接入</el-tag></template></el-table-column>
         <el-table-column v-if="sdk" label="权限" min-width="90"><template #default="{ row }">{{ row.shared ? ((row.permission === 'full' || row.remote_permission === 'danger-full-access') ? '完全权限' : (row.permission === 'sandbox' || row.remote_permission === 'workspace-write') ? '沙箱' : row.inherited ? '按原会话' : '待确认') : '-' }}</template></el-table-column>
@@ -206,7 +206,7 @@ export default {
 .card-heading h3 { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 0; font-size: 15px; font-weight: 600; }
 .card-heading h3 i { color: var(--primary-color); }
 .owner-cell { display: inline-flex; align-items: center; gap: 6px; }
-.owner-cell i { color: var(--text-color-secondary); }
+.owner-cell i { color: var(--text-color-secondary); } .owner-tag { margin-left: 6px; }
 .run-state { color: var(--text-color-secondary); font-size: 12px; }
 .run-state.is-running { color: var(--primary-color); font-weight: 500; }
 .remote-id { margin-right: 6px; font-size: 12px; }
