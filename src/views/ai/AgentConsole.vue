@@ -12,6 +12,7 @@
       <el-button size="small" type="danger" plain icon="el-icon-delete" :disabled="running || changing || historyLoading || !resolvedSession || Boolean(historyError)" @click="resetHistory">{{ agent ? '重置当前对话' : '重置会话' }}</el-button>
     </div>
     <p class="muted">{{ agent ? '全体超管与管理控制台共用此对话。群回复可能引用这里的内容；本轮回复留在控制台。' : '普通控制台对话' }}{{ executor === 'dsh' ? (agent ? ' · 工作目录、模型与权限由 DSH 管理。' : ' · 对话模型与上下文由 DSH 管理。') : ' · 内置 Agent' }}</p>
+    <el-alert v-if="!aiEnabled" title="内置 AI 已全局关闭，请先开启顶部总开关后再试聊。" type="warning" :closable="false" show-icon />
     <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"><el-button type="text" @click="loadHistory">重新读取</el-button></el-alert>
 
     <div ref="log" class="console-log">
@@ -50,7 +51,7 @@
       <el-input v-model="input" type="textarea" :rows="3" maxlength="8000" placeholder="输入消息，Ctrl+Enter 发送" @keydown.native.ctrl.enter="send" />
       <div>
         <el-button v-if="running" size="small" type="danger" plain :loading="stopping" @click="stop()">停止</el-button>
-        <el-button v-else type="primary" size="small" :disabled="!input.trim() || historyLoading || Boolean(historyError)" @click="send">发送</el-button>
+        <el-button v-else type="primary" size="small" :disabled="!aiEnabled || !input.trim() || historyLoading || Boolean(historyError)" @click="send">发送</el-button>
       </div>
     </div>
 
@@ -86,6 +87,7 @@ import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange 
 const QUIET = { suppressErrorToast: true }
 const ERRORS = { 404: "人设不存在，请刷新页面。", 409: "上一轮对话还在进行，请先停止或等待完成。" }
 const ERROR_CODES = {
+  ai_disabled: "内置 AI 已全局关闭，请先开启全局开关后再试聊。",
   persona_disabled: "所选人设已停用，请重新选择。",
   console_busy: "上一轮对话还在进行，请先停止或等待完成。",
 }
@@ -95,6 +97,7 @@ export default {
   props: {
     personas: { type: Array, default: () => [] },
     initialPersona: { type: Number, default: null },
+    aiEnabled: { type: Boolean, default: true },
   },
   data() {
     return {
@@ -209,7 +212,7 @@ export default {
      * 发送消息并读取服务端推送的流式事件
      */
     async send() {
-      if (this.changing || this.historyLoading || this.historyError) return
+      if (!this.aiEnabled || this.changing || this.historyLoading || this.historyError) return
       const message = this.input.trim()
       if (!message || this.running || this.disposed || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
       const seq = ++this.requestSeq, epoch = businessNetworkEpoch(), credential = getAuthToken()

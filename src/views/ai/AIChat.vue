@@ -1,7 +1,20 @@
 <template>
   <main class="zx-page ai-chat-page" v-loading="loading">
     <header class="zx-page-header">
-      <div><h1>AI 聊天</h1><p>配置内置 AI 聊天的人设、按群规则与 Agent 权限，在控制台试聊，查看运行记录、会话与调用统计。</p></div>
+      <div>
+        <div class="title-row">
+          <h1>AI 聊天</h1>
+          <div class="global-switch" :class="{ enabled: chatEnabled }">
+            <el-switch
+              :value="chatEnabled"
+              :disabled="busy === 'switch' || !switchRevision"
+              @change="toggleChatSwitch"
+            />
+            <span class="switch-state">{{ chatEnabled ? "已启用" : "已关闭" }}</span>
+          </div>
+        </div>
+        <p>配置内置 AI 聊天的人设、按群规则与 Agent 权限，在控制台试聊，查看运行记录、会话与调用统计。</p>
+      </div>
       <div class="zx-page-actions">
         <el-tag v-if="personaDirty" type="warning" size="small">人设未保存</el-tag>
         <el-button size="small" icon="el-icon-sort" @click="tab = 'dsh'">回复执行器{{ chatExecutor ? '：' + runnerNames[chatExecutor] : '' }}</el-button>
@@ -10,6 +23,16 @@
       </div>
     </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <el-alert
+      v-if="!loading && !error && switchRevision && !chatEnabled"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="内置 AI 当前已全局关闭"
+      description="群聊与私聊回复、AI 控制命令、主动对话、长期记忆整理、知识库自动同步与控制台试聊均已完全停用；你仍可在此调整配置，准备就绪后开启「AI 聊天」旁的总开关即可恢复。"
+    >
+      <el-button size="mini" type="primary" :loading="busy === 'switch'" @click="toggleChatSwitch(true)">立即启用</el-button>
+    </el-alert>
     <p v-if="sectionLoading[tab]" class="section-loading" role="status"><i class="el-icon-loading"></i> 正在加载当前页数据，可先切换其他页面。</p>
     <el-alert v-if="sectionErrors[tab]" :title="sectionErrors[tab]" type="error" :closable="false" show-icon><el-button size="mini" @click="loadSection(tab, true)">重试当前页</el-button></el-alert>
 
@@ -21,7 +44,14 @@
             <li v-for="(step, index) in steps" :key="step.key" :class="{ done: step.done }">
               <span class="step-mark"><i v-if="step.done" class="el-icon-check"></i><template v-else>{{ index + 1 }}</template></span>
               <div class="step-body"><strong>{{ step.title }}</strong><p>{{ step.description }}</p></div>
-              <el-button size="small" :type="step.done ? 'default' : 'primary'" :loading="busy === step.key" @click="step.run">{{ step.label }}</el-button>
+              <el-button
+                size="small"
+                :type="step.buttonType || (step.done ? 'default' : 'primary')"
+                :plain="Boolean(step.plain)"
+                :disabled="Boolean(step.disabled)"
+                :loading="busy === step.key"
+                @click="step.run"
+              >{{ step.label }}</el-button>
             </li>
           </ol>
         </section>
@@ -115,7 +145,7 @@
 
       <el-tab-pane label="控制台" name="console" lazy>
         <section class="zx-panel">
-          <AgentConsole v-if="tab === 'console'" :personas="personas" :initial-persona="consolePersona" @done="onConsoleDone" />
+          <AgentConsole v-if="tab === 'console'" :personas="personas" :initial-persona="consolePersona" :ai-enabled="chatEnabled" @done="onConsoleDone" />
         </section>
       </el-tab-pane>
 
@@ -341,7 +371,7 @@ export default {
       const steps = [
         { key: "provider", title: "配置模型服务商", done: ready.length > 0, description: ready.length ? `已配置 ${ready.length} 个服务商` : "添加服务商并填写 API Key", label: "去配置", run: () => this.$router.push({ path: "/ai", query: { section: "providers" } }) },
         { key: "model", title: "设置默认对话模型", done: Boolean(this.defaultChat), description: this.defaultChat || "未设置；人设也可以单独指定模型", label: "去设置", run: () => this.$router.push({ path: "/ai", query: { section: "routing" } }) },
-        { key: "switch", title: "启用 AI 聊天", done: this.chatEnabled, description: this.chatEnabled ? "已启用，可在“聊天设置”中调整唤醒词、分段与配额" : "未启用", label: this.chatEnabled ? "聊天设置" : "启用", run: this.chatEnabled ? () => { this.configModule = BUILTIN } : this.enableBuiltin },
+        { key: "switch", title: "启用 AI 聊天", done: this.chatEnabled, description: this.chatEnabled ? "已全局启用，可在右上角“聊天设置”中调整唤醒词、分段与配额" : "当前已全局关闭，开启后恢复聊天回复、控制命令、主动任务与控制台试聊", label: this.chatEnabled ? "关闭" : "开启", buttonType: this.chatEnabled ? "danger" : "primary", plain: this.chatEnabled, disabled: !this.switchRevision, run: () => this.toggleChatSwitch(!this.chatEnabled) },
         { key: "persona", title: "设置人设", done: this.personas.length > 0, description: persona ? `${this.personas.length} 个人设，默认「${persona.name}」` : "未设置时使用内置默认人设", label: "管理人设", run: () => { this.tab = "persona" } },
         { key: "test", title: "试聊", done: this.tested, description: "在 WebUI 里先聊几句，确认模型与人设正常", label: "开始试聊", run: () => this.openConsole(persona ? persona.id : null) },
       ]
@@ -485,13 +515,25 @@ export default {
     async confirm(message, title) {
       try { await this.$confirm(message, title, { type: "warning" }); return true } catch (_) { return false }
     },
-    async enableBuiltin() {
+    async toggleChatSwitch(enabled) {
+      const target = Boolean(enabled)
+      if (this.busy === "switch" || !this.switchRevision || target === this.chatEnabled) return
+      if (!target && !(await this.confirm("关闭内置 AI 将立即停用全部群聊与私聊回复、控制命令、主动对话、长期记忆整理、知识库同步与控制台试聊，并中止当前进行中的对话。确定关闭？", "关闭内置 AI"))) return
       this.busy = "switch"
       try {
-        const response = await this.request("put", "/chat/switch", { expected_revision: this.switchRevision, enabled: true })
-        this.applySwitch(response.data); this.$message.success(response.info)
-      } catch (error) { this.fail(error, "启用失败。") }
-      finally { this.busy = "" }
+        const response = await this.request("put", "/chat/switch", { expected_revision: this.switchRevision, enabled: target })
+        this.applySwitch(response.data)
+        this.$message.success(response.info)
+        if (this.$refs.dshPanel) this.$refs.dshPanel.refreshAll()
+      } catch (error) {
+        if (error.response?.status === 409) {
+          try {
+            const latest = await this.request("get", "/chat/switch")
+            if (!this.disposed) this.applySwitch(latest.data)
+          } catch (_) { /* ignore */ }
+        }
+        this.fail(error, target ? "启用失败。" : "关闭失败。")
+      } finally { this.busy = "" }
     },
     async loadPersonas() {
       const isCurrent = this.beginDataRead("personas")
@@ -776,6 +818,12 @@ export default {
 </script>
 
 <style scoped>
+.title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.title-row h1 { margin: 0; }
+.global-switch { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 10px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--bg-color-hover); font-size: 13px; }
+.global-switch.enabled { border-color: var(--primary-color); }
+.switch-state { font-size: 12px; color: var(--text-color-secondary); min-width: 36px; }
+.global-switch.enabled .switch-state { color: var(--primary-color); font-weight: 600; }
 .tool-identifiers { width: min(100%, 36rem); }
 .tool-identifiers ::v-deep .el-select__input { background: transparent; max-width: calc(100% - 2rem); }
 .ai-chat-page > .el-alert, .chat-tabs .el-alert { margin-bottom: 14px; }
