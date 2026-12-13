@@ -69,6 +69,8 @@
               <p v-if="options.source === 'aliyun'">阿里云源仅支持 Git，下载包请切换至 GitHub。</p>
               <el-checkbox v-model="options.force">强制覆盖本地源码改动</el-checkbox>
               <p>更新前会先自动备份，再覆盖未提交代码。</p>
+              <el-checkbox v-model="options.skip_dependency_sync">关闭依赖同步</el-checkbox>
+              <p>更新本体时不执行依赖同步，若新增依赖需自行同步。</p>
             </div>
             <el-button slot="reference" size="small" icon="el-icon-setting">高级设置</el-button>
           </el-popover>
@@ -94,6 +96,7 @@
             <el-progress :percentage="jobFor(component.key).progress || 0" :status="jobProgressStatus(jobFor(component.key))" />
             <span>{{ jobStateLabel(jobFor(component.key)) }}</span>
             <span>{{ jobSourceLabel(jobFor(component.key)) }}</span>
+            <span v-if="jobFor(component.key).skip_dependency_sync">已关闭依赖同步</span>
             <span v-if="jobFor(component.key).startup_resource">启动自动升级 · 备份后覆盖包内同名文件，保留额外文件</span>
             <span v-if="jobFor(component.key).next_retry_at">下次重试：{{ new Date(jobFor(component.key).next_retry_at).toLocaleString() }}</span>
             <span v-if="jobFor(component.key).backup_path" style="overflow-wrap:anywhere">恢复备份：{{ jobFor(component.key).backup_path }}</span>
@@ -302,7 +305,7 @@ export default {
   data() {
     return {
       backupOnly: this.$route.query.section === "backup", logoUrl, checking: false, updateInfo: null, updateError: "",
-      options: { ...loadUpdateOptions(), force: false },
+      options: { ...loadUpdateOptions(), force: false, skip_dependency_sync: false },
       jobs: {}, updateReadSequence: 0, updateController: null, pollController: null, pollTimer: null, pollSequence: 0, restarting: false, applyingJobId: "", cancellingJobId: "", destroyed: false, statusStale: false, statusLoadedAt: 0, unsubscribeNetwork: null,
     }
   },
@@ -472,10 +475,12 @@ export default {
     },
     async startUpdate(component) {
       const force = component.key === "bot" && this.options.force
-      const warning = force ? "强制更新会覆盖官方管理范围内的本地源码改动。系统会先创建备份，是否继续？" : `将从官方仓库更新${component.name}，是否继续？`
-      try { await this.$confirm(warning, "确认更新", { type: force ? "warning" : "info", confirmButtonText: "继续更新" }) } catch (error) { return }
+      const skipDependencySync = component.key === "bot" && this.options.skip_dependency_sync
+      let warning = force ? "强制更新会覆盖官方管理范围内的本地源码改动。系统会先创建备份，是否继续？" : `将从官方仓库更新${component.name}，是否继续？`
+      if (skipDependencySync) warning = `${warning} 本次更新将关闭依赖同步。`
+      try { await this.$confirm(warning, "确认更新", { type: force || skipDependencySync ? "warning" : "info", confirmButtonText: "继续更新" }) } catch (error) { return }
       try {
-        const response = await this.postRequest(`${this.$root.prefix}/system/update/jobs`, { component: component.key, channel: this.options.channel, method: this.options.method, source: this.options.source, force })
+        const response = await this.postRequest(`${this.$root.prefix}/system/update/jobs`, { component: component.key, channel: this.options.channel, method: this.options.method, source: this.options.source, force, skip_dependency_sync: skipDependencySync })
         if (!response || !response.suc) throw new Error(response && response.info)
         this.$set(this.jobs, component.key, response.data)
         sessionStorage.setItem("zhenxun_update_job_id", response.data.job_id)
