@@ -7,7 +7,7 @@
       <el-button :loading="loggingIn" @click="relogin">重新登录</el-button>
     </section>
     <header class="page-header">
-      <div><h1>AI 配置</h1><p>管理模型服务商、任务路由和运行策略</p></div>
+      <div><h1 data-journal-label="04 / MODELS">{{ pageTitle }}</h1></div>
       <div class="header-status">
         <el-button :disabled="Boolean(saving) || !validationIssues.length" @click="previewRepair">修复失效引用</el-button>
         <el-tag v-if="dirtyCount" size="small" type="warning">{{ dirtyCount }} 项未保存</el-tag>
@@ -29,12 +29,9 @@
     </section>
 
     <template v-else>
-    <el-select v-model="activeSection" class="mobile-section-select" aria-label="配置分区">
-      <el-option v-for="item in sectionOptions" :key="item.name" :label="item.label" :value="item.name" />
-    </el-select>
-    <el-tabs v-model="activeSection" class="ai-tabs">
-      <el-tab-pane label="服务商与模型" name="providers">
-        <div class="provider-workbench" :class="{ 'no-sidebar': !providers.length }">
+    <div class="ai-tabs">
+      <template v-if="activeSection === 'providers'">
+        <div class="provider-workbench" :class="{ 'no-sidebar': !providers.length, 'editing-provider': mobileDetail }">
           <aside v-if="providers.length" class="provider-sidebar">
             <div class="sidebar-heading"><strong>服务商</strong><el-button type="text" icon="el-icon-plus" @click="createProvider">添加</el-button></div>
             <el-input v-model="providerSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索服务商" />
@@ -49,6 +46,7 @@
             </div>
           </aside>
 
+          <button v-if="providers.length" class="pocket-return provider-return" type="button" @click="mobileDetail = false">← 服务商列表</button>
           <main v-if="providerDraft" class="provider-main">
             <div class="provider-header">
               <div class="provider-title">
@@ -71,14 +69,14 @@
                 <el-form-item label="请求超时（秒）" :error="operationError('providers.timeout')"><el-input-number v-model="providerDraft.timeout" :min="1" :max="1800" controls-position="right" class="full-control" @change="markProviderDirty" /></el-form-item>
               </el-form>
               <div class="secret-section">
-                <div class="subheading"><div><h3>API Keys<a v-if="keyUrl" :href="keyUrl" target="_blank" rel="noopener noreferrer" class="external-link">前往 {{ presets[providerDraft.preset].label }} 获取 API Key<i class="el-icon-top-right"></i></a></h3><p>支持多密钥轮询；已保存的密钥默认隐藏，删除某一行即删除该密钥。密钥失败默认只记录不停用，勾选“自动熔断”后认证失败会停用该密钥，限流或额度不足时暂停一段时间。</p></div><el-button size="small" icon="el-icon-plus" @click="addKey">添加密钥</el-button></div>
+                <div class="subheading"><div><h3>API Keys<a v-if="keyUrl" :href="keyUrl" target="_blank" rel="noopener noreferrer" class="external-link">前往 {{ presets[providerDraft.preset].label }} 获取 API Key<i class="el-icon-top-right"></i></a></h3><p>支持多密钥轮询；密钥失败默认不停用，需自动停用请勾选“自动熔断”。</p></div><el-button size="small" icon="el-icon-plus" @click="addKey">添加密钥</el-button></div>
                 <div v-for="(slot, index) in providerDraft.api_key_slots" :key="slot.clientId" class="secret-row">
                   <el-input v-model="slot.value" autocomplete="new-password" placeholder="输入 API Key" show-password @input="markProviderDirty" />
                   <el-tooltip content="认证失败后停用该密钥，测试通过或取消勾选后恢复；限流或额度不足时暂停一段时间" placement="top"><el-checkbox v-model="slot.auto_break" @change="markProviderDirty">自动熔断</el-checkbox></el-tooltip>
                   <el-button type="text" icon="el-icon-delete" class="danger-text" @click="removeKey(index)">删除</el-button>
                 </div>
                 <div v-if="operationError('api_key')" class="field-error" role="alert">{{ operationError("api_key") }}</div>
-                <p v-else-if="!providerHasKey" class="secret-hint"><i class="el-icon-info"></i> 未填写 API Key 也可以保存服务商和模型，但调用需要鉴权的服务时会失败。</p>
+                <p v-else-if="!providerHasKey" class="secret-hint"><i class="el-icon-info"></i> 未填 API Key 也可保存（适用于免鉴权本地服务）。</p>
               </div>
               <el-collapse class="advanced-collapse">
                 <el-collapse-item title="服务商高级参数" name="advanced">
@@ -99,25 +97,25 @@
                   <span><el-button size="small" type="primary" plain icon="el-icon-connection" :loading="discovering" :disabled="providerDraftStatus.code !== 'ready'" @click="openDiscovery">发现模型</el-button></span>
                 </el-tooltip>
                 <el-button size="small" icon="el-icon-plus" @click="openEditor()">手动添加</el-button>
-                <el-button v-if="uncheckedModels.length" size="small" icon="el-icon-finished" :loading="batchChecking" :disabled="batchChecking" @click="checkUncheckedModels">核验未核验（{{ uncheckedModels.length }}）</el-button>
+                <el-button v-if="uncheckedModels.length" size="small" icon="el-icon-finished" :loading="batchChecking" :disabled="batchChecking" @click="checkUncheckedModels">批量核验（{{ uncheckedModels.length }}）</el-button>
               </div>
               <p v-if="upstreamModels" class="upstream-summary">上游共 {{ upstreamModels.length }} 个模型（{{ formatTime(providerDraft.discovery.updated_at) }} 查询，每天自动刷新）<template v-if="missingModelCount">，{{ missingModelCount }} 个已配置模型上游已下线</template></p>
               <ModelTable :models="filteredModels" :defaults="sectionDrafts.default_models || {}" :provider-name="selectedProviderName" :saved-names="savedModelNames" :upstream="upstreamModels" :busy="Boolean(saving)" :checks="currentModelChecks" :outcomes="currentModelOutcomes" @edit="openEditor" @remove="deleteModel" @check="quickCheck" @test="testModel" @toggle="toggleModel" @set-default="setDefault">
-                <template #empty>{{ providerDraft.models.length ? "没有匹配的模型" : providerHasKey ? "点击“发现模型”从服务商获取模型列表，或手动添加" : "填写 API Key 后可发现模型，也可以手动添加" }}</template>
+                <template #empty>{{ providerDraft.models.length ? "没有匹配的模型" : providerHasKey ? "暂无模型" : "暂无模型；填写 API Key 后可自动发现" }}</template>
               </ModelTable>
             </section>
             <SectionAction :dirty="providerDirty || modelsDirty" :saving="saving === 'provider'" :invalid="providerInvalid" :effect="providerSaveEffect" reset-label="撤销修改" @reset="resetProvider" @save="saveProviderWithCheck" />
           </main>
           <main v-else class="provider-main"><ProviderStarter :presets="presets" :first="!providers.length" @pick="startProvider" @cancel="cancelStarter" /></main>
         </div>
-      </el-tab-pane>
+      </template>
 
-      <el-tab-pane label="默认与路由" name="routing">
-        <section class="settings-section routing-defaults"><div class="section-title"><div><h2>默认任务模型</h2><p>只显示适合对应任务的已启用模型，以及所含模型全部适合该任务的路由组。</p></div></div>
+      <template v-if="activeSection === 'routing'">
+        <section class="settings-section routing-defaults"><div class="section-title"><div><h2>默认任务模型</h2><p>仅列出已启用且适合该任务的模型和路由组。</p></div></div>
           <el-form label-position="top" class="default-grid"><el-form-item v-for="task in defaultTasks" :key="task.key" :error="operationError(`default_models.${task.key}`)"><template #label><el-tooltip v-if="task.tip" :content="task.tip" placement="top"><span class="task-label">{{ task.label }} <i class="el-icon-question"></i></span></el-tooltip><span v-else>{{ task.label }}</span></template><el-select :value="sectionDrafts.default_models[task.key]" clearable filterable placeholder="未配置" class="full-control" @change="setDefaultModel(task.key, $event)"><el-option-group label="模型"><el-option v-for="model in modelsForTask(task.key)" :key="model.fullName" :label="model.fullName" :value="model.fullName" /></el-option-group><el-option-group label="路由组"><el-option v-for="group in groupsForTask(task.key)" :key="group" :label="group" :value="group" /></el-option-group></el-select></el-form-item></el-form>
         </section>
         <section class="settings-section route-section">
-          <div class="section-title"><div><h2>模型路由组</h2><p>按主模型和后备顺序尝试；路由组可以作为默认模型或其他路由组的目标。</p></div><el-button size="small" icon="el-icon-plus" @click="addGroup">添加路由组</el-button></div>
+          <div class="section-title"><div><h2>模型路由组</h2><p>主模型失败后依次尝试后备模型。路由组也可作为其他组的目标。</p></div><el-button size="small" icon="el-icon-plus" @click="addGroup">添加路由组</el-button></div>
           <div class="route-workbench">
             <aside class="route-sidebar">
               <el-input v-model="routeSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索路由组" />
@@ -147,21 +145,21 @@
                 </div>
                 <div v-if="!selectedRouteGroup.targets.length" class="route-empty">尚未配置目标。至少添加一个主模型或路由组。</div>
               </div>
-              <el-button icon="el-icon-plus" class="add-route-target" @click="addTarget">添加后备目标</el-button>
+              <el-button icon="el-icon-plus" class="add-route-target" @click="addTarget">{{ selectedRouteGroup.targets.length ? '添加后备目标' : '添加主目标' }}</el-button>
               <el-alert v-if="routingIssues.length" type="error" :closable="false" show-icon class="route-issues"><div v-for="issue in routingIssues" :key="`${issue.code}-${issue.path}`">{{ issue.message }}</div></el-alert>
             </main>
-            <main v-else class="provider-empty"><i class="el-icon-guide"></i><p>多个模型互为后备时，可添加路由组</p></main>
+            <main v-else class="provider-empty"><i class="el-icon-guide"></i><p>选择或新建路由组</p></main>
           </div>
         </section>
         <SectionAction :dirty="routingDirty" :saving="saving === 'model_groups'" :invalid="hasGroupErrors" effect="默认模型与路由组一起保存，保存后立即热加载" @reset="resetRouting" @save="saveGroups" />
-      </el-tab-pane>
+      </template>
 
-      <el-tab-pane label="运行设置" name="settings">
+      <template v-if="activeSection === 'settings'">
         <el-radio-group v-model="settingsTab" size="small" class="settings-switch">
           <el-radio-button v-for="tab in schemaTabs" :key="tab.name" :label="tab.name">{{ tab.label }}<i v-if="isSectionDirty(tab.name)" class="dirty-dot" title="有未保存修改"></i></el-radio-button>
         </el-radio-group>
         <div v-for="tab in schemaTabs" v-show="settingsTab === tab.name" :key="tab.name" :ref="`settings-${tab.name}`">
-          <p v-if="tab.link" class="settings-link"><i class="el-icon-link"></i>{{ tab.link.text }}<el-button type="text" @click="$router.push(tab.link.route)">{{ tab.link.label }}</el-button></p>
+          <p v-if="tab.link && menuAvailable(tab.link.route.path)" class="settings-link"><i class="el-icon-link"></i>{{ tab.link.text }}<el-button type="text" @click="$router.push(tab.link.route)">{{ tab.link.label }}</el-button></p>
           <SettingsLayout v-model="settingsCategory[tab.name]" :query="settingsSearch[tab.name]" :groups="settingGroups[tab.name]" @search="settingsSearch[tab.name] = $event">
             <section v-for="group in settingGroups[tab.name]" v-show="settingsSearch[tab.name].trim() ? group.count > 0 : settingsCategory[tab.name] === group.key" :key="group.key">
               <header class="settings-group-heading"><div><h3>{{ group.title }}</h3><p>{{ group.description }}</p></div><el-tag :type="group.restart ? 'warning' : 'success'" size="mini">{{ group.restart ? "部分设置需重启" : "保存后热加载" }}</el-tag></header>
@@ -171,14 +169,14 @@
                   <template #meta><el-tag v-if="field.ui.restart" size="mini" type="warning" class="setting-restart">重启后生效</el-tag><span v-if="settingChanged(tab.name, field)" class="advanced-modified">未保存修改</span></template>
                 </SchemaField>
               </div>
-              <p v-if="group.key === 'client_settings'" class="advanced-proxy-note">代理由统一网络策略管理。<el-button type="text" @click="$router.push('/network-proxy')">打开网络代理设置</el-button></p>
+              <p v-if="group.key === 'client_settings'" class="advanced-proxy-note">代理由统一网络策略管理。<el-button v-if="menuAvailable('/network-proxy')" type="text" @click="$router.push('/network-proxy')">打开网络代理设置</el-button></p>
               <p v-if="group.key === 'client_settings'" class="advanced-proxy-note">模型能力库：{{ catalogText }}<el-button type="text" icon="el-icon-refresh" :loading="catalogUpdating" @click="refreshCatalog">立即更新</el-button></p>
             </section>
             <template #footer><div class="save-description"><strong>{{ settingChangeCount(tab.name) ? settingChangeCount(tab.name) + " 项未保存修改" : "没有未保存的修改" }}</strong><span v-if="settingChangeCount(tab.name)">保存本页全部分类，{{ tab.effect }}</span></div><el-button :disabled="!isSectionDirty(tab.name) || Boolean(saving)" @click="resetSettings(tab.name)">撤销修改</el-button><el-button type="primary" :disabled="!isSectionDirty(tab.name)" :loading="saving === tab.name" @click="saveSettings(tab.name)">{{ tab.saveLabel }}</el-button></template>
           </SettingsLayout>
         </div>
-      </el-tab-pane>
-    </el-tabs>
+      </template>
+    </div>
     </template>
 
     <el-dialog title="修复失效引用" :visible.sync="repairVisible" width="min(720px, 94vw)" append-to-body>
@@ -190,7 +188,7 @@
 
     <el-dialog title="发现模型" :visible.sync="discoveryVisible" width="min(840px, 94vw)" top="5vh" custom-class="model-discovery-dialog" append-to-body>
       <div class="discovery-toolbar"><el-input v-model="discoverySearch" clearable prefix-icon="el-icon-search" placeholder="搜索模型" /><el-button :loading="discovering" @click="discoverModels">刷新上游列表</el-button></div>
-      <p class="upstream-summary">勾选需要添加的模型，添加后保存配置生效。<template v-if="upstreamModels">共 {{ upstreamModels.length }} 个，已选择 {{ discoverySelected.length }} 个。</template></p>
+      <p class="upstream-summary">添加后需保存配置生效。<template v-if="upstreamModels">共 {{ upstreamModels.length }} 个，已选 {{ discoverySelected.length }} 个。</template></p>
       <el-alert v-if="discoveryError" type="error" :title="discoveryError" :closable="false" />
       <div><el-button type="text" @click="selectDiscovered">选择当前筛选</el-button><el-button type="text" @click="discoverySelected = []">清空选择</el-button></div>
       <el-checkbox-group v-model="discoverySelected" v-loading="discovering" class="discovery-models">
@@ -205,6 +203,7 @@
 </template>
 
 <script>
+import { taskTitle } from "@/utils/workspaces"
 import SettingsLayout from "@/components/config/SettingsLayout.vue"
 import SchemaField from "@/components/config/SchemaField.vue"
 import { advancedSettingGroups, aiSectionGroups, valueAt, updateAt } from "@/components/config/settings-ui"
@@ -237,10 +236,12 @@ const SectionAction = {
 
 export default {
   name: "AIConfiguration",
+  inject: { menuAvailable: { default: () => () => true } },
   components: { ModelEditor, ModelTable, ProviderStarter, SchemaField, SettingsLayout, SectionAction },
   data() {
     return {
       settingsCategory: { context: "llm_summary", agent: "loop", web_search: "search", deepseek_tools: "media", advanced: "client_settings" }, settingsSearch: { context: "", agent: "", web_search: "", deepseek_tools: "", advanced: "" }, settingsLocalIssues: {}, repairVisible: false, repairPreview: {}, sessionExpired: false, loginUsername: "", loginPassword: "", loggingIn: false, aiEpoch: 0,
+      pageTitle: taskTitle(this.$route), mobileDetail: Boolean(this.$route.query.provider),
       loading: false, loadError: "", saving: "", activeSection: "providers", revision: "", schema: {}, presets: {}, protocols: [], providers: [], validationIssues: [], operationIssues: [], selectedProviderName: "", providerDraft: null,
       providerSearch: "", providerDirty: false, modelsDirty: false, modelSearch: "", sectionDrafts: { default_models: {}, model_groups: {}, context: {}, agent: {}, web_search: {}, deepseek_tools: {}, advanced: {} }, originalSections: {}, dirtySections: {}, invalidSections: {}, groupRows: [], routeSearch: "", selectedRouteGroupId: "", routingIssues: [],
       discovering: false, discoveryVisible: false, discoverySearch: "", discoverySelected: [], discoveryError: "", discoveryScope: "", modelChecks: {}, modelOutcomes: {}, draftGeneration: 0, catalog: {}, catalogUpdating: false, batchChecking: false,
@@ -249,7 +250,7 @@ export default {
       defaultTasks: [{ key: "chat", label: "对话" }, { key: "vision", label: "视觉", tip: "对话模型不支持图片时，用视觉模型把图片转述成文字" }, { key: "embedding", label: "向量嵌入" }, { key: "tts", label: "语音合成" }, { key: "stt", label: "语音转文字" }, { key: "image", label: "图像生成" }, { key: "rerank", label: "文本重排" }],
       schemaTabs: [
         { name: "context", label: "上下文", saveLabel: "保存上下文设置", effect: "保存后立即热加载", link: { text: "群聊背景消息数、分段发送与长回复在 AI 聊天的「聊天设置」中。", label: "打开聊天设置", route: { path: "/ai/chat", query: { settings: "ai_chat" } } } },
-        { name: "agent", label: "Agent", saveLabel: "保存 Agent 设置", effect: "保存后立即热加载", link: { text: "Agent 开关、MCP 服务与沙箱在 AI 聊天的「Agent」页。", label: "打开 Agent 页", route: { path: "/ai/chat", query: { tab: "agent" } } } },
+        { name: "agent", label: "Agent", saveLabel: "保存 Agent 设置", effect: "保存后立即热加载", link: { text: "Agent 权限与沙箱在 AI 聊天的「Agent 权限与沙箱」页，MCP 服务在「MCP 服务」页。", label: "打开 Agent 权限与沙箱", route: { path: "/ai/chat", query: { tab: "agent" } } } },
         { name: "web_search", label: "联网搜索", saveLabel: "保存联网搜索设置", effect: "保存后立即热加载" },
         { name: "deepseek_tools", label: "DeepSeek 工具", saveLabel: "保存 DeepSeek 工具设置", effect: "保存后立即热加载；按工具用量计费，不改变 DSH 原生工具" },
         { name: "advanced", label: "高级设置", saveLabel: "保存高级设置", effect: "保存后立即热加载" },
@@ -492,9 +493,9 @@ export default {
       }
       this.syncDirty()
     },
-    async selectProvider(name) { if (this.saving) return; if ((this.providerDirty || this.modelsDirty) && !(await this.confirmDiscard())) return; this.selectedProviderName = name; this.providerDirty = false; this.modelsDirty = false; this.resetProviderDraft(); this.syncDirty() },
+    async selectProvider(name) { if (name === this.selectedProviderName) { this.mobileDetail = true; return } if (this.saving) return; if ((this.providerDirty || this.modelsDirty) && !(await this.confirmDiscard())) return; this.mobileDetail = true; this.selectedProviderName = name; this.providerDirty = false; this.modelsDirty = false; this.resetProviderDraft(); this.syncDirty() },
     async confirmDiscard() { try { await this.$confirm("当前 AI 配置有尚未保存的修改。", "放弃修改？", { confirmButtonText: "放弃修改", cancelButtonText: "继续编辑", type: "warning" }); return true } catch (_) { return false } },
-    async createProvider() { if (this.saving) return; if ((this.providerDirty || this.modelsDirty) && !(await this.confirmDiscard())) return; this.selectedProviderName = ""; this.providerDraft = null; this.providerDirty = false; this.modelsDirty = false; this.syncDirty() },
+    async createProvider() { if (this.saving) return; if ((this.providerDirty || this.modelsDirty) && !(await this.confirmDiscard())) return; this.mobileDetail = true; this.selectedProviderName = ""; this.providerDraft = null; this.providerDirty = false; this.modelsDirty = false; this.syncDirty() },
     /**
      * 按所选厂商预设新建服务商草稿，自动填写名称、协议与地址
      * @param {string|null} key 厂商预设，为空时为自定义服务商
@@ -1046,8 +1047,7 @@ export default {
 .ai-page { border-radius:16px; max-width:1600px; margin:0 auto; min-height: 100%; padding: 20px 22px 32px; overflow-y: auto; color: var(--text-color); background: var(--bg-color-secondary,#fff); }.page-header, .section-title, .subheading, .section-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.page-header { margin-bottom: 12px; }.configuration-warning { margin-bottom: 12px; }.configuration-warning code { margin-right: 6px; }.load-error { display: grid; min-height: 260px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 28px; border: 1px solid var(--danger-color); border-radius: 8px; background: var(--bg-color-secondary); }.load-error > i { color: var(--danger-color); font-size: 34px; }.load-error h2 { margin: 0; font-size: 18px; }.load-error p { margin: 8px 0 0; color: var(--text-color-secondary); }.page-header h1, .section-title h2, .subheading h3 { margin: 0; letter-spacing: 0; }.page-header h1 { font-size: 24px; }.page-header p, .section-title p, .subheading p { margin: 5px 0 0; color: var(--text-color-secondary); font-size: 13px; }.header-status { display: flex; align-items: center; gap: 8px; }.ai-tabs { min-height: 0; }.provider-workbench { display: grid; min-height: 650px; grid-template-columns: 250px minmax(0, 1fr); border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.provider-sidebar { min-width: 0; padding: 16px; border-right: 1px solid var(--border-color); }.sidebar-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }.provider-list { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }.provider-list button { display: flex; width: 100%; min-height: 58px; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; color: var(--text-color); background: transparent; text-align: left; cursor: pointer; }.provider-list button:hover { background: var(--bg-color-hover); }.provider-list button.active { border-color: var(--primary-color); background: var(--bg-color-hover); }.provider-list span { display: flex; min-width: 0; flex-direction: column; }.provider-list strong, .provider-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.provider-list small { margin-top: 4px; color: var(--text-color-secondary); }.provider-main { min-width: 0; padding: 20px 22px 26px; }.provider-form, .advanced-grid, .default-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }.full-control { width: 100%; }.secret-section, .models-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border-color-light); }.secret-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; margin-top: 10px; }.advanced-collapse { margin-top: 14px; border-bottom: 0; }.provider-empty { display: grid; place-content: center; color: var(--text-color-secondary); text-align: center; }.provider-empty i { font-size: 42px; }.settings-section { min-height: 480px; padding: 20px 22px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.section-action { position: sticky; bottom: 0; z-index: 3; margin-top: 10px; padding: 12px 0; border-top: 1px solid var(--border-color); background: var(--bg-color); }.section-action span { margin-right: auto; color: var(--text-color-secondary); font-size: 12px; }.empty-copy { padding: 30px 12px; color: var(--text-color-secondary); text-align: center; }.danger-text { color: var(--danger-color) !important; }.upstream-summary { margin: 8px 0 0; color: var(--text-color-secondary); font-size: 12px; }
 @media (max-width: 820px) { .ai-page { padding: 12px; }.page-header, .section-title, .subheading { align-items: flex-start; flex-direction: column; }.header-status { width: 100%; flex-wrap: wrap; }.load-error { min-height: 220px; grid-template-columns: auto minmax(0, 1fr); padding: 20px; }.load-error .el-button { grid-column: 1 / -1; }.provider-workbench { grid-template-columns: 1fr; }.provider-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }.provider-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }.provider-main { padding: 16px; }.provider-form, .advanced-grid, .default-grid { grid-template-columns: 1fr; } }
 .mobile-provider-select { display: none; width: 100%; margin-top: 10px; }
-.mobile-section-select { display: none; width: 100%; margin-bottom: 12px; }
-@media (max-width: 767px) { .mobile-section-select { display: block; }.ai-tabs ::v-deep > .el-tabs__header { display: none; } }
+
 .route-section { padding: 0; overflow: hidden; }
 .route-section > .section-title { padding: 20px 22px 16px; }
 .route-workbench { display: grid; min-height: 500px; grid-template-columns: 240px minmax(0, 1fr); border-top: 1px solid var(--border-color); }
@@ -1100,6 +1100,15 @@ export default {
 .settings-link .el-button { padding: 0; }
 .dirty-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--warning-color, #e6a23c); vertical-align: middle; }
 @media (max-width: 820px) {.connection-panel { padding: 12px; }.models-toolbar .model-search { width: 100%; order: 1; } }
+
+@media (max-width:767px){
+  .provider-workbench { display:block; min-height:0; }
+  .provider-workbench .provider-list {display:flex;}
+  .provider-workbench .provider-return { margin: 12px 16px 0; }
+  .provider-workbench .mobile-provider-select, .provider-workbench.editing-provider .provider-sidebar,
+  .provider-workbench:not(.editing-provider):not(.no-sidebar) .provider-main,
+  .provider-workbench:not(.editing-provider) .provider-return {display:none;}
+}
 </style>
 
 <style scoped>

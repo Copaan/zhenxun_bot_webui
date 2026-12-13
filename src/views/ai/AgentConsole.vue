@@ -11,12 +11,16 @@
       <el-button v-if="agent" size="small" icon="el-icon-plus" :disabled="running || changing || historyLoading || !resolvedScene || resolvedRevision == null || Boolean(historyError)" @click="newConversation">新建对话</el-button>
       <el-button size="small" type="danger" plain icon="el-icon-delete" :disabled="running || changing || historyLoading || !resolvedSession || Boolean(historyError)" @click="resetHistory">{{ agent ? '重置当前对话' : '重置会话' }}</el-button>
     </div>
-    <p class="muted">{{ agent ? '全体超管与管理控制台共用此对话。群回复可能引用这里的内容；本轮回复留在控制台。' : '普通控制台对话' }}{{ executor === 'dsh' ? (agent ? ' · 工作目录、模型与权限由 DSH 管理。' : ' · 对话模型与上下文由 DSH 管理。') : ' · 内置 Agent' }}</p>
-    <el-alert v-if="!aiEnabled" title="内置 AI 已全局关闭，请先开启顶部总开关后再试聊。" type="warning" :closable="false" show-icon />
+    <dl class="journal-route" aria-label="本轮控制台路由">
+      <div><dt>执行器</dt><dd>{{ routeReady ? ({ local: '内置 Agent', dsh: 'DSH' }[executor] || '待确认') : '待确认' }}</dd></div>
+      <div><dt>目标会话</dt><dd>{{ routeReady ? (agent ? '全实例共享 Agent' : '普通控制台对话') : '待确认' }}</dd></div>
+      <div><dt>回复位置</dt><dd>本控制台</dd></div>
+    </dl>
+    <p v-if="routeReady && agent" class="muted">群回复可能引用共享上下文。{{ executor === 'dsh' ? '工作目录、模型与权限由 DSH 管理。' : '' }}</p>
     <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"><el-button type="text" @click="loadHistory">重新读取</el-button></el-alert>
 
     <div ref="log" class="console-log">
-      <p v-if="!history.length && !runs.length" class="muted empty">发送一条消息开始对话。</p>
+      <p v-if="!history.length && !runs.length" class="muted empty">暂无对话记录</p>
       <div v-for="(item, index) in history" :key="`h${index}`" class="bubble" :class="item.role"><p>{{ item.text }}</p></div>
       <div v-for="run in runs" :key="run.key" class="run">
         <div class="bubble user"><p>{{ run.input }}</p></div>
@@ -79,6 +83,7 @@
 </template>
 
 <script>
+import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import { apiErrorDetail } from "@/utils/api-error"
 import { getBaseUrl } from "@/utils/api"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
@@ -108,9 +113,12 @@ export default {
     }
   },
   computed: {
+    routeReady() { return Boolean(this.resolvedScene) && !this.historyLoading && !this.historyError },
     sessionId() { if (this.resolvedSession) return this.resolvedSession; return `webui_console:${this.personaId == null ? "default" : this.personaId}` },
   },
   watch: {
+    running(value) { setDirtyState("console-stream", value) },
+    input(value) { setDirtyState("console-draft", Boolean(value.trim())) },
     initialPersona(value) { if (!this.running && !this.agent && value !== this.personaId) { this.personaId = value; this.loadHistory() } },
   },
   mounted() {
@@ -121,6 +129,7 @@ export default {
     this.removeNetworkListener = onBusinessNetworkChange((frozen) => { this.historySeq++; this.historyLoading = false; if (frozen) this.interrupt(); else if (!this.running) this.loadHistory() })
   },
   beforeDestroy() {
+    clearDirtyState("console-stream"); clearDirtyState("console-draft")
     this.disposed = true; this.interrupt()
     window.removeEventListener("zhenxun-auth-expired", this.interrupt)
     window.removeEventListener("offline", this.interrupt)

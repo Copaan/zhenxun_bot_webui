@@ -2,12 +2,11 @@
   <main class="policy-page" v-loading="loading">
     <header class="page-header">
       <div>
-        <h1>插件策略</h1>
-        <p>按机器人账号控制插件与被动技能</p>
-        <el-button size="small" :disabled="saving" @click="openTransfer">迁移预览 / 导入导出</el-button>
+        <h1 data-journal-label="03 / POLICY">启用策略</h1>
+        <el-button size="small" :disabled="saving" @click="openTransfer">导入 / 导出</el-button>
       </div>
       <div class="header-actions" v-if="policyScope === 'account'">
-        <el-button v-if="!editingPolicy" icon="el-icon-document-copy" @click="openCopyDialog" :disabled="!account">复制账号已保存设置</el-button>
+        <el-button v-if="!editingPolicy" icon="el-icon-document-copy" @click="openCopyDialog" :disabled="!account">复制账号设置</el-button>
         <el-button icon="el-icon-collection" @click="policyDialogVisible = true">策略管理</el-button>
         <el-button type="primary" icon="el-icon-plus" @click="openCreatePolicy">新建策略</el-button>
       </div>
@@ -52,7 +51,7 @@
         </div>
         <div v-if="policyScope === 'group'" class="group-pane">
           <strong>已记录群 · {{ groups.length }}</strong>
-          <p class="known-groups-hint">来自该 Bot 的群同步与事件记录，不代表实时在群数量。</p>
+          <p class="known-groups-hint">仅含已同步或收到过消息的群，非实时列表。</p>
           <p v-if="!groups.length" class="known-groups-hint">{{ loading ? "正在读取此 Bot 的群列表…" : "此 Bot 暂无已记录群，连接同步或收到群消息后会更新。" }}</p>
           <div class="account-list group-list">
           <button v-for="group in groups" :key="groupKey(group)" type="button" :disabled="saving" :class="{ active: groupKey(group) === selectedGroupKey }" @click="selectGroup(groupKey(group))">
@@ -76,7 +75,7 @@
           </el-select>
           <span v-if="policyScope === 'private'" class="scope-label">所有私聊</span>
         </div>
-        <el-alert v-if="policyScope === 'group' && !groupAccount" title="暂无选中的群，请选择已知群；群连接同步或收到群消息后会更新关联。" type="info" :closable="false" />
+        <el-alert v-if="policyScope === 'group' && !groupAccount" title="请先在上方选择群（仅显示已同步或收到过消息的群）。" type="info" :closable="false" />
         <div class="editor-heading">
           <div>
             <button v-if="editingPolicy" type="button" class="back-button" @click="leavePolicyEditor" title="返回账号设置">
@@ -96,7 +95,7 @@
             </el-tooltip>
           </div>
         </div>
-        <el-alert v-if="botDisabled" class="bot-off-alert" type="warning" show-icon :closable="false" title="此账号的全局开关已关闭，功能暂停响应，超级用户的指令不受影响。在首页打开全局开关后恢复。" />
+        <el-alert v-if="botDisabled" class="bot-off-alert" type="warning" show-icon :closable="false" title="全局开关已关闭，普通功能暂停响应（超管不受影响），请在机器人控制台重新开启。" />
 
 
         <el-form
@@ -179,7 +178,7 @@
         <el-form-item label="策略名称"><el-input v-model="createForm.name" maxlength="80" /></el-form-item>
         <el-form-item label="说明"><el-input v-model="createForm.description" maxlength="255" /></el-form-item>
         <el-form-item><el-checkbox v-model="createForm.bindCurrent">创建后绑定当前账号</el-checkbox></el-form-item>
-        <p v-if="account" class="dialog-note">新策略以「{{ accountLabel(account) }}」已保存的禁用设置作为初始内容。</p>
+        <p v-if="account" class="dialog-note">初始内容复制自「{{ accountLabel(account) }}」的当前设置。</p>
       </el-form>
       <span slot="footer"><el-button @click="createDialogVisible = false">取消</el-button><el-button type="primary" :loading="dialogSaving" @click="createPolicy">创建策略</el-button></span>
     </el-dialog>
@@ -203,7 +202,7 @@
     </el-dialog>
 
     <el-dialog title="添加策略账号" :visible.sync="bindDialogVisible" width="560px" custom-class="policy-dialog">
-      <p class="dialog-copy">选择要新增或改绑的账号。当前已绑定账号不会被解除。</p>
+      <p class="dialog-copy">已绑定的其他账号不会被解除。</p>
       <el-select v-model="bindTargets" multiple filterable class="full-control" placeholder="选择机器人账号" @change="loadBindImpacts">
         <el-option v-for="item in bindCandidates" :key="item.bot_id" :label="accountLabel(item)" :value="item.bot_id" />
       </el-select>
@@ -232,7 +231,7 @@
       <span slot="footer"><el-button @click="copyDialogVisible = false">取消</el-button><el-button type="primary" :loading="dialogSaving" :disabled="!copyTargets.length" @click="copyAccount">确认复制</el-button></span>
     </el-dialog>
     <el-dialog title="策略迁移与导入导出" :visible.sync="transferVisible" width="85%" custom-class="policy-dialog" :close-on-click-modal="false">
-      <p>数据库为唯一策略来源。导入用于同一部署，按修订校验；修改共享策略会影响所有关联账号。配置文件不会在每次启动覆盖策略。</p>
+      <p>仅支持导入本实例导出的策略（校验修订版本）；修改共享策略会影响所有绑定账号。</p>
       <el-button size="small" :disabled="transferBusy" @click="loadTransfer">重新读取数据库策略</el-button>
       <el-input v-model="transferText" type="textarea" :rows="12" :disabled="transferBusy" aria-label="策略 JSON" />
       <el-table :data="migrationPreview" max-height="280">

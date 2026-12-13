@@ -2,12 +2,11 @@
   <div class="ai-skills">
     <div class="zx-section-heading">
       <div>
-        <h2>技能</h2>
-        <p>技能是一份 SKILL.md 说明（可附带脚本），AI 遇到相关任务时读取并照着做；人设可以只使用其中一部分。上传 SKILL.md 或 zip 包（不超过 5MB），同名技能会被替换；附带的脚本只有超级用户在沙箱中能运行。</p>
+        <p>上传 SKILL.md 或 ZIP（最大 5 MB）。同名技能将被替换；附带脚本仅超管可在沙箱中运行。</p>
       </div>
       <div class="heading-actions">
         <el-button size="small" icon="el-icon-refresh" :loading="loading" @click="load">刷新</el-button>
-        <el-button size="small" type="primary" icon="el-icon-upload2" :loading="uploading" @click="$refs.file.click()">上传</el-button>
+        <el-button size="small" type="primary" icon="el-icon-upload2" :loading="uploading" @click="$refs.file.click()">上传技能</el-button>
         <input ref="file" type="file" accept=".md,.zip" class="file-input" @change="upload" />
       </div>
     </div>

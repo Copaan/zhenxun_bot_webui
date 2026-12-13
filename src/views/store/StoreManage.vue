@@ -20,19 +20,18 @@ import NoneBotStore from "@/components/store/NoneBotStore.vue"
 export default {
   name: "StoreManage",
   components: { NoneBotStore, StoreTemplate },
-  data() {
-    return { source: this.$route.query.source === "nonebot" ? "nonebot" : "zhenxun" }
-  },
-  watch: {
-    source(value) {
-      const query = { ...this.$route.query, source: value }
-      if (value !== "nonebot") delete query.search
-      const navigation = this.$router.replace({ path: "/store", query })
-      if (navigation && typeof navigation.catch === "function") {
-        navigation.catch(() => {})
-      }
+  computed: {
+    source: {
+      get() { return this.$route.query.source === "nonebot" ? "nonebot" : "zhenxun" },
+      set(source) {
+        const query = { ...this.$route.query, source }
+        delete query.action
+        if (source !== "nonebot") delete query.search
+        this.$router.push({path:"/store", query}, () => {}, () => {})
+      },
     },
   },
+
 }
 </script>
 

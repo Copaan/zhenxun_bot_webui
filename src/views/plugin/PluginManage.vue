@@ -2,8 +2,7 @@
   <div class="zx-page plugin-page" :class="{ 'has-selection': selectedPluginModules.length > 0 }">
     <header class="zx-page-header">
       <div>
-        <h1>插件列表</h1>
-        <p>管理已加载插件的开关、配置、使用帮助与菜单分类。</p>
+        <h1 data-journal-label="03 / PLUGINS">已安装插件</h1>
       </div>
       <div class="zx-page-actions">
         <el-button size="small" icon="el-icon-download" @click="showInstallDependencyDialog = true">依赖管理</el-button>
@@ -20,14 +19,15 @@
       <div class="menu-row">
         <span class="menu-label">菜单分类</span>
         <div class="menu-chips">
-          <span class="zx-chip" :class="{ 'is-active': !searchMenuType }" @click="selectMenuType('')">全部</span>
-          <span
+          <button type="button" class="zx-chip" :class="{ 'is-active': !searchMenuType }" @click="selectMenuType('')" :aria-pressed="String(!searchMenuType)">全部</button>
+          <button type="button"
             v-for="tag in sortedMenuTypeList"
             :key="tag"
             class="zx-chip"
             :class="{ 'is-active': searchMenuType === tag }"
+            :aria-pressed="String(searchMenuType === tag)"
             @click="selectMenuType(tag)"
-          >{{ tag }}</span>
+          >{{ tag }}</button>
         </div>
         <div class="menu-actions">
           <el-button size="mini" icon="el-icon-plus" @click="showAddDialogFlag = true">新增分类</el-button>

@@ -1,9 +1,9 @@
 <template>
   <div class="settings-workspace">
-    <div class="settings-search"><el-input :value="query" clearable prefix-icon="el-icon-search" placeholder="搜索名称、配置键或说明" aria-label="搜索配置" @input="$emit('search', $event)" /><span>{{ query.trim() ? `${groups.reduce((sum, item) => sum + item.count, 0)} 个匹配项` : '按分类查找与调整配置' }}</span></div>
+    <div class="settings-search"><el-input :value="query" clearable prefix-icon="el-icon-search" placeholder="搜索名称、配置键或说明" aria-label="搜索配置" @input="$emit('search', $event)" /><span v-if="query.trim()">{{ groups.reduce((sum, item) => sum + item.count, 0) }} 个匹配项</span></div>
     <div class="settings-body">
       <nav class="settings-nav" aria-label="配置分类"><button v-for="group in groups" :key="group.key" type="button" :class="{ selected: value === group.key && !query.trim() }" :aria-current="value === group.key && !query.trim() ? 'page' : null" @click="$emit('search', ''); $emit('input', group.key)"><i :class="group.icon || 'el-icon-setting'"></i><span>{{ group.title }}</span><small>{{ group.count }}</small></button><slot name="nav" /></nav>
-      <main class="settings-content"><slot /><div v-if="query.trim() && !groups.some(item => item.count)" class="settings-empty"><i class="el-icon-search"></i><h3>没有匹配的配置</h3><p>试试名称、英文配置键或简短关键词。</p></div></main>
+      <main class="settings-content"><slot /><div v-if="query.trim() && !groups.some(item => item.count)" class="settings-empty"><i class="el-icon-search"></i><h3>没有匹配的配置</h3></div></main>
     </div>
     <footer class="settings-save"><slot name="footer" /></footer>
   </div>

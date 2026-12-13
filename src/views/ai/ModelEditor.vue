@@ -95,8 +95,8 @@ export default {
     },
     chatFailure() { const row = (this.check?.results || []).find((item) => item.item === "chat" && item.status === "failed"); return row ? briefDetail(row.detail) : "" },
     catalogHint() {
-      if (!this.resolved) return "保存或核验后显示能力来源。中转站使用自定义别名时，填写能力参照可匹配能力库。"
-      return Object.values(this.resolved.sources || {}).includes("catalog") ? "该模型已在能力库中匹配。" : "该模型未在能力库中匹配；中转站自定义别名可填写能力参照。"
+      if (!this.resolved) return "保存或核验后显示能力来源。"
+      return Object.values(this.resolved.sources || {}).includes("catalog") ? "该模型已在能力库中匹配。" : "未匹配到能力库，可填写上方「能力参照」。"
     },
     /**
      * 能力表的各行：当前生效值、来源、实测结果与覆盖控件

@@ -1,7 +1,7 @@
 <template>
   <el-dialog :title="`从备份恢复 · ${item ? item.name : ''}`" :visible="visible" custom-class="backup-dialog" top="5vh" width="min(600px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
     <template v-if="item && item.encrypted && !summary">
-      <p class="backup-hint">这是加密备份，请输入导出时设置的密码。</p>
+      <p class="backup-hint">请输入该备份的加密密码。</p>
       <el-input v-model="password" type="password" show-password autocomplete="off" placeholder="备份密码" @keyup.enter.native="load" />
     </template>
     <p v-if="loading" role="status"><i class="el-icon-loading"></i> 正在读取备份…</p>
@@ -39,7 +39,7 @@
       <template v-if="restoreMode.startsWith('merge_')">
         <h3>旧包来源绑定（可选）</h3>
         <el-input v-model.trim="sourceBinding" maxlength="128" placeholder="同一旧实例的多个备份使用相同来源标识" />
-        <p class="backup-hint">新包使用内置来源。旧包不绑定时仅保证同包重复导入不重复；不同旧包的历史数据可能视为新记录，多包合并请绑定稳定来源。</p>
+        <p class="backup-hint">仅合并多个旧版备份时需填写：相同标识用于跨包去重，不填仅保证单包不重复导入。</p>
       </template>
       <h3>恢复的文件（可选）</h3>
       <el-checkbox-group v-model="categories" class="backup-categories">
@@ -49,15 +49,15 @@
         <p v-if="access.moved">恢复后 WebUI 改为通过 <b>{{ access.urls[0] }}</b> 访问，当前地址将无法打开。</p>
         <p v-if="access.username">恢复后需使用备份中的管理员账号 <b>{{ access.username }}</b> 及其密码重新登录。</p>
       </el-alert>
-      <p class="backup-hint">数据库始终按所选模式导入。勾选的文件按路径覆盖，不受增量冲突策略保护；未勾选时只恢复数据库。</p>
+      <p class="backup-hint">勾选的文件会按路径直接覆盖，不受增量策略保护；不勾选则仅恢复数据库。</p>
       <details v-if="summary.archive_summary && summary.archive_summary.largest_files && summary.archive_summary.largest_files.length">
         <summary>包内最大文件</summary>
         <p v-for="file in summary.archive_summary.largest_files.slice(0, 10)" :key="file.path" class="backup-hint">{{ file.path }} · {{ formatBytes(file.compressed_bytes) }} / {{ formatBytes(file.raw_bytes) }}</p>
       </details>
       <h3>依赖</h3>
       <el-checkbox v-model="skipFailed">依赖无法安装时跳过对应插件继续恢复</el-checkbox>
-      <p class="backup-hint">不勾选时，任何依赖无法安装都会中止恢复，不做任何改动。</p>
-      <p class="backup-warning">确认后先在线校验并准备依赖，原实例继续运行。准备通过后自动短暂停机、保存最终快照并切换；只有实际写入失败才执行回退。</p>
+      <p class="backup-hint">未勾选时，任一依赖安装失败将中止恢复并保持原状。</p>
+      <p class="backup-warning">将先在线校验并准备依赖（不影响运行），通过后自动短暂停机切换并导入。</p>
     </template>
     <span slot="footer">
       <el-button @click="$emit('close')">取消</el-button>

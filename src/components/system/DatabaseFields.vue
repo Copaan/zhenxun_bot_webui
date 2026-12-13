@@ -6,7 +6,7 @@
     </el-form-item>
     <el-form-item v-else-if="value.mode === 'url'" label="数据库连接 URL" class="wide">
       <el-input :value="value.url" type="password" show-password autocomplete="off" placeholder="driver://user:password@host/database" @input="update('url', $event)" />
-      <p class="field-hint">仅在已有完整连接地址时使用，检查结果中不会显示。</p>
+      <p class="field-hint">连接串不会在检查结果中显示。</p>
     </el-form-item>
     <template v-else>
       <el-form-item label="主机"><el-input :value="value.host" @input="update('host', $event)" @blur="trim('host')" /></el-form-item>

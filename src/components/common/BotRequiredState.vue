@@ -1,17 +1,17 @@
 <template>
   <section class="bot-required-state" :class="`is-${state}`">
     <div class="state-icon" aria-hidden="true">
-      <i :class="iconClass"></i>
+      <img v-if="state === 'empty'" :src="offlineIcon" class="journal-empty-icon" alt=""><i v-else :class="iconClass"></i>
     </div>
     <h1>{{ title }}</h1>
-    <p>{{ description }}</p>
+    <p v-if="description">{{ description }}</p>
     <div class="state-actions">
       <el-button
         v-if="state !== 'loading' && state !== 'unsupported'"
         type="primary"
         icon="el-icon-connection"
         @click="$emit('configure')"
-      >前往协议端设置</el-button>
+      >去接入机器人</el-button>
       <el-button
         v-if="state === 'unsupported'"
         type="primary"
@@ -28,8 +28,15 @@
 </template>
 
 <script>
+import { journalAsset } from "@/utils/workspaces"
+
 export default {
   name: "BotRequiredState",
+  data() {
+    return {
+      offlineIcon: journalAsset("offline.svg"),
+    }
+  },
   props: {
     state: {
       type: String,
@@ -52,14 +59,11 @@ export default {
     title() {
       if (this.state === "loading") return "正在检查机器人连接"
       if (this.state === "error") return "暂时无法读取机器人状态"
-      if (this.state === "unsupported") return "当前账号不支持此管理功能"
+      if (this.state === "unsupported") return "此功能仅支持 OneBot V11"
       return "还没有机器人连接"
     },
     description() {
-      if (this.state === "loading") return "连接信息就绪后会自动打开当前页面。"
-      if (this.state === "error") return "可以重新检查，或前往协议端设置确认连接状态。"
-      if (this.state === "unsupported") return "当前 Bot 不是 OneBot V11 协议，此页面依赖 OneBot V11 的好友、群组或管理接口。"
-      return "连接机器人后即可使用当前管理功能，其他 WebUI 页面仍可正常访问。"
+      return ""
     },
   },
 }
@@ -103,7 +107,7 @@ h1 {
 
 p {
   max-width: 520px;
-  margin: 10px 0 22px;
+  margin: 10px 0 0;
   color: var(--text-color-secondary);
   line-height: 1.7;
 }
@@ -111,6 +115,7 @@ p {
 .state-actions {
   display: flex;
   gap: 10px;
+  margin-top: 22px;
 }
 
 @media (max-width: 520px) {

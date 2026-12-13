@@ -11,7 +11,7 @@ import RestartRecoveryOverlay from "@/components/system/RestartRecoveryOverlay"
 import RouteProgress from "@/components/ui/RouteProgress"
 
 const THEMES = [
-  { value: "pink", label: "真寻可爱", icon: "el-icon-present", color: "#F59E0B" },
+  { value: "pink", label: "真寻手账", icon: "el-icon-present", color: "#A53D60" },
   { value: "dark", label: "暗黑模式", icon: "el-icon-moon", color: "#6B7280" },
   { value: "light", label: "亮色模式", icon: "el-icon-sunny", color: "#F59E0B" },
   { value: "one-dark", label: "One Dark", icon: "el-icon-monitor", color: "#7C3AED" },
@@ -30,16 +30,18 @@ export default {
       return this.windowHeight - 1
     },
   },
+  beforeMount() {
+    this.setTheme(localStorage.getItem("app-theme"))
+  },
   mounted() {
     window.addEventListener("resize", this.handleResize)
-    this.setTheme(localStorage.getItem("app-theme"))
   },
   methods: {
     handleResize() {
       this.windowHeight = window.innerHeight
     },
     setTheme(themeName) {
-      const theme = THEMES.some((item) => item.value === themeName) ? themeName : "light"
+      const theme = THEMES.some((item) => item.value === themeName) ? themeName : "pink"
       localStorage.setItem("app-theme", theme)
       document.documentElement.setAttribute("data-theme", theme)
     },
@@ -57,10 +59,7 @@ export default {
 </script>
 
 <style lang="scss">
-// Import theme variables FIRST
-@import "@/styles/theme.scss";
-
-// Then apply global resets and base styles using variables
+// Apply global resets and base styles using variables (theme.scss is imported in main.js)
 
 * {
   margin: 0;
@@ -73,25 +72,19 @@ body {
   height: 100%;
   margin: 0;
   padding: 0;
+  color: var(--text-color);
+  background-color: var(--bg-color);
   -webkit-tap-highlight-color: rgba(0, 0, 0, 0); // Prevent tap highlight
 }
 
 #app {
-  font-family: Avenir, Helvetica, Arial, sans-serif;
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color: var(--text-color); // Use variable for base text color
   height: 100%;
   background-color: var(--bg-color); // Use variable for base background
   transition: background-color 0.3s ease, color 0.3s ease; // Add color transition
-}
-
-a:focus,
-input:focus,
-p:focus,
-div:focus {
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
-  outline: none; // Remove default focus outline if needed, ensure accessibility alternatives
 }
 
 /* Global scrollbar styling using variables */

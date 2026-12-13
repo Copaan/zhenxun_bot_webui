@@ -1,0 +1,203 @@
+/* 手账的纸面与墨色随根主题切换，挂到 body 的浮层也使用同一套变量。 */
+:root {
+  --journal-index: var(--primary-color);
+  --journal-paper: color-mix(in srgb, var(--bg-color-secondary) 94%, var(--bg-color-hover));
+  --journal-rule: color-mix(in srgb, var(--text-color-secondary) 12%, transparent);
+  --journal-tint: color-mix(in srgb, var(--primary-color) 7%, var(--journal-paper));
+  --journal-radius: 4px 12px 12px 4px;
+  --journal-shadow: 0 2px 0 var(--border-color-light), 0 8px 24px color-mix(in srgb, var(--text-color) 9%, transparent);
+  --journal-on-stamp: #fff;
+  --journal-stamp: color-mix(in srgb, var(--primary-color) 87%, #281f24);
+  --journal-cover-bg: #f6ecdb;
+  --journal-cover-ink: #62454b;
+}
+[data-theme="dark"], [data-theme="one-dark"] {
+  --journal-on-stamp: #17202a;
+  --journal-stamp: var(--primary-color);
+  --journal-cover-bg: color-mix(in srgb, var(--bg-color-secondary) 82%, var(--bg-color));
+  --journal-cover-ink: var(--text-color-secondary);
+}
+[data-theme="dark"] :is(.journal-empty-icon, .history-empty img),
+[data-theme="one-dark"] :is(.journal-empty-icon, .history-empty img) {
+  filter: brightness(1.35) saturate(0.95);
+}
+[data-workspace="bot"] { --journal-index: var(--info-color); }
+[data-workspace="plugins"] { --journal-index: var(--success-color); }
+[data-workspace="ai"] { --journal-index: var(--primary-color); }
+[data-workspace="maintenance"] { --journal-index: var(--warning-color); }
+
+/* 页眉的一道墨线和分区索引在紧凑页也保留，不增加一层标题。 */
+.app-main .route-surface {
+  background-image: linear-gradient(180deg, var(--journal-tint), transparent 190px);
+}
+.app-main h1[data-journal-label]::before, .app-main .runtime-hero .journal-kicker { color: var(--journal-index); }
+.app-main h1[data-journal-label]::before {
+  padding-inline-start: 9px;
+  border-inline-start: 4px double var(--journal-index);
+  letter-spacing: .15em;
+}
+#app :is(.space-title.current, .pocket-spaces button[aria-current="true"]) {
+  color: var(--journal-index);
+  background-color: color-mix(in srgb, var(--journal-index) 9%, var(--bg-color-secondary));
+  box-shadow: inset 0 -2px var(--journal-index);
+  border-radius: 4px;
+}
+#app :is(.zx-panel, .settings-section, .settings-band, .backup-section, .workspace-panel, .history, .summary-card, .dsh-card) {
+  border-radius: var(--journal-radius);
+  border-inline-start: 2px solid color-mix(in srgb, var(--journal-index) 42%, var(--border-color));
+  background-color: var(--journal-paper);
+}
+:where(#app) :is(.runtime-hero, .connect-panel, .setup-workspace, .journal-cover) {
+  border-radius: var(--journal-radius);
+  box-shadow: var(--journal-shadow);
+}
+#app :is(.setup-header,.restart-recovery), html :is(.el-dialog__header,.el-message-box__header) {
+  background-image: linear-gradient(to right, var(--journal-index) 0 28px, var(--journal-rule) 28px 100%);
+  background-size: calc(100% - 32px) 2px;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+#app :is(.zx-section-heading,.runtime-hero,.restart-recovery,.connect-panel) :is(h1,h2),
+html :is(.el-dialog__title,.el-message-box__title,.el-drawer__header) {
+  font-family: var(--journal-display);
+  color: var(--text-color);
+}
+.app-main :is(.call-detail,.tool-card) pre {
+  border-inline-start: 2px solid var(--border-color);
+  background-color: var(--journal-tint);
+}
+html .el-button:not(.is-circle):not(.is-round):not(.el-button--text) { border-radius: 4px 8px 8px 4px; }
+html[data-theme] .el-button--default {
+  color: var(--text-color);
+  background-color: var(--journal-paper);
+  border-color: var(--border-color);
+}
+html[data-theme] .el-button--default:not(.is-disabled):is(:hover, :focus) {
+  color: var(--primary-color);
+  background-color: var(--journal-tint);
+  border-color: color-mix(in srgb, var(--primary-color) 45%, var(--border-color));
+}
+html[data-theme] .el-button--default:not(.is-disabled):active {
+  color: var(--primary-color);
+  background-color: color-mix(in srgb, var(--primary-color) 14%, var(--journal-paper));
+  border-color: var(--primary-color);
+}
+html[data-theme] .el-button--default.is-disabled,
+html[data-theme] .el-button--default.is-disabled:is(:hover, :focus) {
+  color: var(--text-color-disabled);
+  background-color: var(--journal-paper);
+  border-color: var(--border-color-light);
+  opacity: 0.6;
+}
+html[data-theme] .el-button--primary:not(.is-plain):not(.is-disabled),
+html[data-theme] .el-radio-button__orig-radio:checked:not(:disabled) + .el-radio-button__inner {
+  color: var(--journal-on-stamp);
+  background-color: var(--journal-stamp);
+  border-color: var(--journal-stamp);
+  box-shadow: -1px 0 0 0 var(--journal-stamp);
+}
+html[data-theme] .el-button--primary:not(.is-plain):not(.is-disabled):is(:hover, :focus) {
+  color: var(--journal-on-stamp);
+  background-color: color-mix(in srgb, var(--journal-stamp) 88%, var(--bg-color));
+  border-color: color-mix(in srgb, var(--journal-stamp) 88%, var(--bg-color));
+}
+html[data-theme] .el-button--primary:not(.is-plain):not(.is-disabled):active {
+  color: var(--journal-on-stamp);
+  background-color: color-mix(in srgb, var(--journal-stamp) 84%, var(--text-color));
+  border-color: color-mix(in srgb, var(--journal-stamp) 84%, var(--text-color));
+}
+html[data-theme] .el-button--primary.is-plain:not(.is-disabled) {
+  color: var(--primary-color);
+  background-color: var(--journal-tint);
+  border-color: color-mix(in srgb, var(--primary-color) 42%, var(--border-color));
+}
+html[data-theme] .el-button--primary.is-plain:not(.is-disabled):is(:hover, :focus) {
+  color: var(--journal-on-stamp);
+  background-color: var(--journal-stamp);
+  border-color: var(--journal-stamp);
+}
+html[data-theme] .el-button--primary.is-disabled,
+html[data-theme] .el-button--primary.is-disabled:is(:hover, :focus) {
+  color: var(--journal-on-stamp);
+  background-color: var(--journal-stamp);
+  border-color: var(--journal-stamp);
+  opacity: 0.48;
+}
+html[data-theme] .el-button--primary.is-plain.is-disabled,
+html[data-theme] .el-button--primary.is-plain.is-disabled:is(:hover, :focus) {
+  color: var(--primary-color);
+  background-color: var(--journal-tint);
+  border-color: color-mix(in srgb, var(--primary-color) 32%, var(--border-color));
+  opacity: 0.5;
+}
+html[data-theme] .el-radio-button__inner {
+  color: var(--text-color);
+  background-color: var(--journal-paper);
+  border-color: var(--border-color);
+}
+html[data-theme] .el-radio-button__inner:hover {
+  color: var(--primary-color);
+}
+html[data-theme] .el-radio-button:first-child .el-radio-button__inner {
+  border-left-color: var(--border-color);
+}
+html[data-theme] .el-radio-button.is-disabled .el-radio-button__inner {
+  color: var(--text-color-disabled);
+  background-color: var(--journal-paper);
+  border-color: var(--border-color-light);
+}
+html .el-button--text:not(.is-disabled), html .el-tabs__item.is-active { color: var(--primary-color); }
+html .el-tabs__active-bar { background: var(--primary-color); }
+html :is(.el-input__inner,.el-textarea__inner) { border-radius: 4px 7px 7px 4px; }
+
+/* 保留 Element 的定位、焦点、遮罩与交互状态，只处理纸页外观。 */
+html :is(.el-dialog,.el-message-box,.el-drawer,.el-select-dropdown,.el-dropdown-menu,.el-picker-panel,.el-popover,.el-autocomplete-suggestion,.el-cascader__dropdown) {
+  box-sizing: border-box;
+  color: var(--text-color);
+  background-color: var(--journal-paper);
+  border: 1px solid var(--border-color);
+  border-radius: var(--journal-radius);
+  box-shadow: var(--journal-shadow);
+}
+html :is(.el-dialog__body,.el-message-box__content,.el-picker-panel__icon-btn,.el-date-picker__header-label,.el-date-range-picker__header,.el-pager li,.el-picker-panel__footer,.el-range-input,.el-range-separator,.el-select-dropdown__item,.el-dropdown-menu__item,.el-autocomplete-suggestion li,.el-cascader-node,.el-date-table th) { color: var(--text-color); }
+html :is(.el-picker-panel__footer,.el-range-input,.el-cascader-menu) { background-color: var(--journal-paper); }
+html .el-date-table td.available:not(.current):hover, html .el-date-table td.today span { color: var(--primary-color); }
+html .el-popper[x-placement^="bottom"] > .popper__arrow { border-bottom-color: var(--border-color); }
+html .el-popper[x-placement^="top"] > .popper__arrow { border-top-color: var(--border-color); }
+html .el-popper[x-placement^="left"] > .popper__arrow { border-left-color: var(--border-color); }
+html .el-popper[x-placement^="right"] > .popper__arrow { border-right-color: var(--border-color); }
+html .el-popper[x-placement^="bottom"] > .popper__arrow::after { border-bottom-color: var(--journal-paper); }
+html .el-popper[x-placement^="top"] > .popper__arrow::after { border-top-color: var(--journal-paper); }
+html .el-popper[x-placement^="left"] > .popper__arrow::after { border-left-color: var(--journal-paper); }
+html .el-popper[x-placement^="right"] > .popper__arrow::after { border-right-color: var(--journal-paper); }
+html .el-date-table td.in-range div { background-color: var(--journal-tint); }
+html .el-date-table td:is(.start-date,.end-date,.current:not(.disabled)) span { background-color: var(--journal-stamp); color: var(--journal-on-stamp); }
+html :is(.el-select-dropdown__item,.el-dropdown-menu__item,.el-autocomplete-suggestion li,.el-cascader-node):not(.is-disabled):is(.hover,.highlighted,:focus,:hover) { background-color: var(--journal-tint); color: var(--text-color); }
+html .el-select-dropdown__item.selected:not(.is-disabled) { color: var(--primary-color); box-shadow: inset 3px 0 var(--primary-color); font-weight: 700; }
+html :is(.el-select-dropdown__item,.el-dropdown-menu__item,.el-cascader-node).is-disabled { color: var(--text-color-disabled); }
+html .el-loading-mask { background-color: var(--el-mask-color); }
+html .el-loading-spinner .path { stroke: var(--primary-color); }
+html .el-loading-spinner .el-loading-text { color: var(--primary-color); }
+.el-alert { --notice-ink: var(--info-color); }
+.el-alert--warning { --notice-ink: var(--warning-color); }
+.el-alert--error { --notice-ink: var(--danger-color); }
+.el-alert--success { --notice-ink: var(--success-color); }
+html .el-alert.is-light { background-color: color-mix(in srgb, var(--notice-ink) 10%, var(--journal-paper)); color: var(--text-color); border-inline-start: 3px solid var(--notice-ink); border-radius: var(--journal-radius); }
+html .el-alert.is-light .el-alert__icon { color: var(--notice-ink); }
+html .el-alert.is-light .el-alert__description { color: var(--text-color-secondary); }
+
+@media (max-width: 767px) {
+  #app :is(.app-main,.setup-header) h1, html :is(.el-dialog__title,.el-message-box__title,.el-message-box__message) { overflow-wrap: anywhere; line-height: 1.4; }
+  .app-main .route-surface { background-size: 100% 125px; background-repeat: no-repeat; }
+  #app .app-header { gap: 5px; padding-inline: 8px; }
+  #app .app-header .header-group { gap: 3px; }
+  #app .app-header .header-title { white-space: normal; line-height: 1.15; overflow-wrap: anywhere; }
+  #app .header-icon-button, html .el-dialog__headerbtn, html .el-message-box__headerbtn { min-width: 44px; min-height: 44px; }
+  html :is(.el-dialog__headerbtn,.el-message-box__headerbtn) { top: 0; right: 0; }
+  html :is(.el-dialog__header,.el-message-box__header) { padding-inline-end: 46px; }
+  html :is(.el-dialog__footer,.el-message-box__btns,.history,.setup-header) .el-button { min-height: 44px; }
+  html :is(.el-dialog:not(.is-fullscreen),.el-message-box,.el-picker-panel,.el-select-dropdown,.el-dropdown-menu,.el-popover,.el-autocomplete-suggestion) { max-width: calc(100vw - 16px); }
+  html :is(.el-select-dropdown__item,.el-dropdown-menu__item,.el-autocomplete-suggestion li) { display: flex; align-items: center; min-height: 44px; line-height: 1.35; padding-block: 8px; }
+  html .el-select-dropdown__item { overflow: hidden; text-overflow: ellipsis; }
+  html .el-message-box__btns { white-space: normal; }
+}

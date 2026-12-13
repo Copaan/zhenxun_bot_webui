@@ -1,16 +1,9 @@
 <template>
   <div class="ai-characters">
-    <div class="zx-section-heading">
-      <div>
-        <h2>角色识别</h2>
-        <p>AI 需要时识别图片中的动漫 / 游戏角色，并可从 Bangumi 查询角色资料。各识别来源同时查询、按权重综合结果，失败的来源自动跳过。</p>
-      </div>
-    </div>
-
     <div class="tier-grid">
       <button v-for="t in tiers" :key="t.key" type="button" class="zx-panel tier" :class="{ active: form.tier === t.key }" @click="form.tier = t.key">
         <strong>{{ t.title }}</strong>
-        <small class="muted">{{ t.description }}</small>
+        <small v-if="t.description" class="muted">{{ t.description }}</small>
         <el-tag v-if="t.local" size="mini" :type="status.local.tiers[t.key] ? 'success' : 'info'">{{ status.local.tiers[t.key] ? "模型已就绪" : "模型未下载" }}</el-tag>
       </button>
     </div>
@@ -34,7 +27,7 @@
         <small class="muted mono">{{ progressText }}</small>
         <div v-if="task.error" class="danger wrap">失败：{{ task.error }}</div>
       </div>
-      <small class="muted">模型从 {{ form.hf_endpoint }} 下载：低配约 360MB（swinv2 下载后量化为 int8），高配约 1.45GB；角色库下载约 457MB 特征后压缩为 37MB，原始特征不保留。</small>
+      <small class="muted">从 {{ form.hf_endpoint }} 下载：低配约 360MB、高配约 1.45GB；角色库下载约 457MB，压缩后占 37MB。</small>
     </section>
 
     <section class="zx-panel block">
@@ -59,9 +52,9 @@
     </section>
 
     <section class="zx-panel block">
-      <div class="block-head"><strong>识别测试</strong><small class="muted">按已保存的设置识别一张图片，不使用缓存。</small></div>
+      <div class="block-head"><strong>识别测试</strong><small class="muted">使用已保存设置，不走缓存。</small></div>
       <div class="actions">
-        <el-button size="small" icon="el-icon-picture-outline" :loading="testing" :disabled="status.tier === 'off'" @click="$refs.file.click()">选择图片</el-button>
+        <el-button size="small" icon="el-icon-picture-outline" :loading="testing" :disabled="status.tier === 'off'" @click="$refs.file.click()">上传图片测试</el-button>
         <input ref="file" type="file" accept="image/*" class="file-input" @change="test" />
         <small v-if="status.tier === 'off'" class="muted">当前未开启识别。</small>
       </div>
@@ -111,8 +104,8 @@ export default {
       form: { tier: "off", min_score: 0.5, sources: {}, saucenao_key: "", clear_key: false, hf_endpoint: "https://hf-mirror.com" },
       saving: false, testing: false, result: null, preview: "", dependencyVisible: false,
       tiers: [
-        { key: "off", title: "关闭", description: "不识别图片中的角色。" },
-        { key: "cloud", title: "云端", description: "只用免 Key 的 DIO 识别（填写 Key 后加上 SauceNAO），不安装模型，适合超低配机器。" },
+        { key: "off", title: "关闭" },
+        { key: "cloud", title: "云端", description: "仅云端识别（DIO，填 Key 后启用 SauceNAO），无需本地模型。" },
         { key: "lite", title: "低配本地 + 云端", description: "swinv2 int8 打标 + CCIP 角色库，约 0.25 秒 / 张，内存约 0.6GB。", local: true },
         { key: "full", title: "高配本地 + 云端", description: "eva02 打标 + CCIP 角色库 + 外观校验，约 1 秒 / 张（CPU），内存约 1.5GB。", local: true },
       ],

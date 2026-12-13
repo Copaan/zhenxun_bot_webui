@@ -7,7 +7,7 @@
         <el-radio-button label="desktop" :disabled="!dshSelectable">DSH 桌面端</el-radio-button>
         <el-radio-button label="sdk" :disabled="!dshSelectable">DSH 独立 SDK</el-radio-button>
       </el-radio-group>
-      <small role="status">{{ runnerMessage || (!runner ? '执行器状态未确认，请刷新。' : !dshSelectable && runner !== 'dsh' ? '当前后端不支持切换前验证，请先更新真寻本体。' : '三选一全局切换，切到 DSH 前会验证对应连接方式；不会改变各入口的 Agent 开关。') }}</small>
+      <small role="status">{{ runnerMessage || (!runner ? '执行器状态未确认，请刷新。' : !dshSelectable && runner !== 'dsh' ? '当前后端不支持切换前验证，请先更新真寻本体。' : '切到 DSH 前会验证连接，不影响各入口 Agent 开关。') }}</small>
     </div>
     <el-form v-if="loaded" label-position="top" size="small" :disabled="formDisabled" @submit.native.prevent="save">
       <div class="transport-options" role="radiogroup" aria-label="连接方式">
@@ -27,11 +27,11 @@
           <el-form-item label="模型服务商"><el-select v-model="draft.sdk_provider" filterable placeholder="选择已保存的服务商" @change="providerChanged"><el-option v-if="providers.length === 1" label="自动选择唯一服务商" value="" /><el-option v-for="provider in providers" :key="provider.name" :label="provider.name" :value="provider.name" /></el-select><small v-if="!providers.length && !sdkLoading" class="field-warning">尚无可用的模型服务商（需配置密钥并启用模型）。</small></el-form-item>
           <el-form-item label="新会话模型"><el-select v-model="draft.sdk_model" filterable :disabled="!selectedProvider" placeholder="选择模型"><el-option label="使用服务商默认模型" value="" /><el-option v-for="model in models" :key="model" :label="model" :value="model" /></el-select></el-form-item>
         </div>
-        <div class="field-foot"><small>SDK 复用此服务商的密钥、接口地址和模型，支持官方 DeepSeek 及自定义兼容接口。</small><el-button type="text" icon="el-icon-setting" @click="openAIConfiguration">管理服务商与模型</el-button></div>
+        <div class="field-foot"><small>支持官方 DeepSeek 及自定义兼容接口。</small><el-button v-if="menuAvailable('/ai')" type="text" icon="el-icon-setting" @click="openAIConfiguration">管理服务商与模型</el-button></div>
       </template>
       <el-form-item v-else label="桌面安装位置（可选）">
         <el-input v-model.trim="draft.desktop_install" placeholder="自动发现，或填写 Bot 主机上的安装目录 / DeepSeek Harness.exe" clearable />
-        <small>请先启动 DSH 桌面端（通常会自动发现，多安装时可在此指定）。点击「配置并连接」会自动备份并写入接入配置，不会开启共享 Agent 入口；若已开启自动重启，桌面空闲时可能自动重启以加载组件。</small>
+        <small>请先启动 DSH 桌面端；连接时自动备份并写入接入配置，不会开启共享 Agent。</small>
       </el-form-item>
       <el-collapse v-model="advanced" class="connection-advanced"><el-collapse-item name="settings"><span slot="title" class="advanced-title"><i class="el-icon-s-tools" />高级设置</span>
         <div v-if="draft.transport === 'desktop'" class="connection-fields"><el-form-item label="桌面地址"><el-input v-model.trim="draft.desktop_url" placeholder="留空自动发现" clearable /><small>仅支持 Bot 所在机器上的本机回环地址。</small></el-form-item><el-form-item label="桌面数据目录"><el-input v-model.trim="draft.home" placeholder="留空跟随运行中的桌面" clearable /><small>是桌面实际使用的 DSH home，不是安装目录或 profiles/desktop。</small></el-form-item></div>
@@ -39,8 +39,8 @@
           <el-form-item label="SDK 程序位置"><el-switch v-model="customSdk" active-text="使用自定义 SDK" @change="customChanged" /><el-input v-if="customSdk" v-model.trim="draft.sdk_bin" placeholder="程序完整路径，或 PATH 中的 dsh" /><code v-else class="path-value">{{ draft.sdk_bin || (sdkInfo && sdkInfo.path || '安装完成后自动填写') }}</code></el-form-item>
           <div class="connection-fields"><el-form-item label="SDK 数据目录"><el-input v-model.trim="draft.sdk_home" placeholder="留空使用真寻专用目录" clearable /><small>不要与桌面端共用。</small></el-form-item><el-form-item label="新会话思考等级"><el-input v-model.trim="draft.sdk_thinking" placeholder="留空使用 SDK 默认值" clearable /></el-form-item></div>
         </template>
-        <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">{{ draft.transport === 'desktop' ? '命令直接以 DSH 桌面进程的系统权限运行，且不再请求批准。' : '命令直接以 Bot 进程的系统权限运行，且不再请求批准。' }}</small><small>真寻创建的 Agent 会话在下一轮开始前同步为此权限；接入的已有远端会话保持原权限。</small></el-form-item><div class="connection-fields"><el-form-item v-if="draft.transport === 'desktop'" label="需要时自动重启桌面"><el-switch v-model="draft.auto_restart" /><small>桌面需要重新加载真寻接入组件时（如更新后），在桌面没有任务运行时自动重启，10 分钟内最多一次。</small></el-form-item></div>
-        <p class="muted">连接不会自动启用 AI 或切换聊天执行器；已有远端会话的模型和模式保持不变。<template v-if="draft.transport === 'sdk'">安装只使用独立目录，不修改 Bot 或桌面依赖。</template></p>
+        <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">{{ draft.transport === 'desktop' ? '命令直接以 DSH 桌面进程的系统权限运行，且不再请求批准。' : '命令直接以 Bot 进程的系统权限运行，且不再请求批准。' }}</small><small>真寻创建的 Agent 会话在下一轮开始前同步为此权限；接入的已有远端会话保持原权限。</small></el-form-item><div class="connection-fields"><el-form-item v-if="draft.transport === 'desktop'" label="需要时自动重启桌面"><el-switch v-model="draft.auto_restart" /><small>仅在桌面空闲时重启，10 分钟内最多一次。</small></el-form-item></div>
+        <p class="muted">连接不会启用 AI 或切换执行器，不改变已有远端会话的模型与模式。<template v-if="draft.transport === 'sdk'">SDK 独立安装，不影响 Bot 或桌面依赖。</template></p>
       </el-collapse-item></el-collapse>
       <div v-if="error || sdkError || notice" class="connection-result" aria-live="polite"><el-alert v-if="error || sdkError" :title="error || sdkError" type="error" :closable="false" show-icon /><el-alert v-else :title="notice" :type="noticeWarning ? 'warning' : 'success'" :closable="false" show-icon /></div>
       <div class="connection-actions"><span v-if="dirty" class="draft-label"><i class="el-icon-edit-outline" />有未保存修改</span><el-button v-if="serverSnapshot" type="text" @click="acceptServer">采用服务器配置</el-button><el-button :disabled="saving || disabled || !available" @click="$emit('configure')">聊天设置</el-button><el-button type="primary" :icon="dirty ? 'el-icon-check' : 'el-icon-connection'" :loading="saving" :disabled="disabled || loading || sdkBusy || !available || uncertain || Boolean(serverSnapshot)" native-type="submit">{{ draft.transport === 'desktop' ? '配置并连接' : dirty ? '保存并连接' : '连接' }}</el-button></div>
@@ -62,6 +62,7 @@ const QUIET = { suppressErrorToast: true }
 const copy = value => JSON.parse(JSON.stringify(value))
 export default {
   name: 'DSHConnection',
+  inject: { menuAvailable: { default: () => () => true } },
   props: { disabled: Boolean },
   data: () => ({ runner: '', canVerify: false, runnerMessage: '', loaded: false, loading: false, saving: false, disposed: false, seq: 0, available: false, ownerToken: '', revision: '', original: {}, baseline: '', draft: {}, error: '', notice: '', noticeWarning: false, uncertain: false, advanced: [], customSdk: false, serverSnapshot: null, sdkInfo: null, sdkLoading: false, sdkBusy: false, sdkError: '', sdkSeq: 0, installUncertain: false }),
   computed: {
@@ -338,7 +339,7 @@ small { display: block; margin-top: 5px; }
 }
 .permission-item { margin-bottom: 14px; }
 .permission-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; width: 100%; }
-.permission-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color); color: var(--text-color-primary); font: inherit; text-align: left; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+.permission-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color); color: var(--text-color); font: inherit; text-align: left; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
 .permission-option:hover:not(:disabled) { border-color: var(--primary-color); }
 .permission-option.is-active { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color) inset; }
 .permission-option:disabled { cursor: not-allowed; opacity: .6; }

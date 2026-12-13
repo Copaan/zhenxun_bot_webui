@@ -1,6 +1,6 @@
 <template>
   <el-dialog
-    title="账户安全"
+    title="修改管理员密码"
     :visible.sync="dialogVisible"
     width="460px"
     :close-on-click-modal="false"
@@ -8,7 +8,7 @@
     @closed="resetForm"
   >
     <p class="security-intro">
-      更新管理员密码后，所有已登录的页面和 WebSocket 会话都会失效。
+      修改后，所有已登录页面和实时连接都会失效。
     </p>
     <el-form label-position="top" @submit.native.prevent>
       <el-form-item label="新密码">

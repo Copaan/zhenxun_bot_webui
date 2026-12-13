@@ -10,7 +10,7 @@
       <!-- 侧边栏 -->
       <aside
         class="app-sidebar z-50 h-screen flex flex-col"
-        :class="{ 'is-mobile': isMobile }"
+        :class="{ 'is-mobile': isMobile }" :inert="isMobile && !asideShow ? '' : null"
         :style="{
           width: getMenuWidth(),
           transform: getTransform(),
@@ -24,13 +24,10 @@
               class="brand-area flex"
               :class="{ 'is-collapsed': isCollapsed }"
             >
-              <img
-                v-if="!isCollapsed"
-                class="brand-logo object-contain"
-                :src="logoUrl"
-                alt="Logo"
-              />
-              <span v-else class="brand-mark" aria-label="真寻">真</span>
+              <div class="journal-brand" :class="{ compact: isCollapsed }" aria-label="真寻值班手账">
+                <span class="journal-seal" aria-hidden="true">真</span>
+                <span v-if="!isCollapsed"><b>真寻值班手账</b><small>MAHIRO / DUTY LOG</small></span>
+              </div>
               <button
                 v-if="isMobile"
                 type="button"
@@ -43,70 +40,20 @@
             </div>
 
             <div class="px-2 pb-4">
-              <el-menu
-                class="app-menu border-0"
-                @select="handleSelect"
-                :default-active="activeMenu"
-                :background-color="'transparent'"
-                :text-color="'var(--text-color-secondary)'"
-                :active-text-color="'var(--primary-color)'"
-                :collapse="isCollapsed"
-                :collapse-transition="false"
-              >
-                <el-menu-item
-                  v-for="menu in menus"
-                  :key="menu.module"
-                  :index="normalizeRoute(menu.router)"
-                  class="group my-1 flex justify-center"
-                >
-                  <div class="flex items-center w-full">
-                    <svg-icon
-                      :icon-class="
-                        activeMenu === normalizeRoute(menu.router)
-                          ? menu.icon + '-select'
-                          : menu.icon
-                      "
-                      size="1.4em"
-                      class="menu-icon transition-all duration-300"
-                      :style="{
-                        '--icon-color':
-                          activeMenu === normalizeRoute(menu.router)
-                            ? 'var(--primary-color)'
-                            : 'var(--text-color-secondary)',
-                      }"
-                      :color="
-                        activeMenu === normalizeRoute(menu.router)
-                          ? 'var(--primary-color)'
-                          : 'var(--text-color-secondary)'
-                      "
-                    />
-                    <span
-                      v-if="!isCollapsed"
-                      class="menu-label transition-all duration-300"
-                      :style="{
-                        color:
-                          activeMenu === normalizeRoute(menu.router)
-                            ? 'var(--primary-color)'
-                            : 'var(--text-color)',
-                        fontWeight:
-                          activeMenu === normalizeRoute(menu.router)
-                            ? '600'
-                            : 'normal',
-                      }"
-                      >{{ menu.name }}</span
-                    >
-                    <el-tooltip
-                      v-else
-                      effect="light"
-                      :content="menu.name"
-                      placement="right"
-                      popper-class="shadow-lg"
-                    >
-                      <span></span>
-                    </el-tooltip>
+              <nav class="task-index" aria-label="工作区与任务">
+                <el-autocomplete v-if="isMobile" v-model="menuSearch" value-key="name" prefix-icon="el-icon-search" aria-label="搜索全部功能" placeholder="搜索全部功能" :fetch-suggestions="queryMenuSearch" @select="selectSearchResult" />
+                <section v-for="space in spaces" :key="space.id">
+                  <button class="space-title" :data-workspace="space.id" type="button" :class="{ current: space === currentSpace, 'is-collapsed': isCollapsed }" :aria-label="space.name" :title="space.name" @click="enterSpace(space)">
+                    <i aria-hidden="true" :class="'el-icon-' + space.icon"/><b v-if="!isCollapsed">{{ space.name }}</b><small v-if="!isCollapsed">{{ space.number }}</small>
+                  </button>
+                  <div v-if="!isCollapsed && space === currentSpace" class="task-list">
+                    <template v-for="(task, n) in space.items">
+                      <small v-if="space.grouped && (!n || task.group !== space.items[n-1].group)" :key="task.router + ':group'">{{ task.group }}</small>
+                      <button :key="task.router" type="button" :aria-current="activeMenu === task.router ? 'page' : null" @click="handleSelect(task.router)">{{ task.name }}</button>
+                    </template>
                   </div>
-                </el-menu-item>
-              </el-menu>
+                </section>
+              </nav>
             </div>
           </div>
         </div>
@@ -154,10 +101,10 @@
             <el-autocomplete
               v-if="!isMobile"
               v-model="menuSearch"
-              class="global-search"
+              class="global-search" aria-label="搜索全部功能"
               value-key="name"
               prefix-icon="el-icon-search"
-              placeholder="搜索页面"
+              placeholder="搜索全部功能"
               :fetch-suggestions="queryMenuSearch"
               @select="selectSearchResult"
             />
@@ -212,7 +159,6 @@
                   :key="theme.value"
                   :command="theme.value"
                   class="flex items-center px-4 py-2 transition-all duration-200"
-                  :style="{ backgroundColor: 'var(--bg-color-hover)' }"
                 >
                   <i
                     :class="theme.icon"
@@ -322,7 +268,7 @@
 
         <!-- 主内容 -->
         <main
-          class="app-main"
+          class="app-main" :data-workspace="currentSpace && currentSpace.id" @focusin="trackField" @focusout="editingField = false"
           :style="{ backgroundColor: 'var(--bg-color)' }"
           @click="handleMainClick"
         >
@@ -341,10 +287,13 @@
               ref="routeSurface"
               class="route-surface"
               :style="{ backgroundColor: 'var(--bg-color-secondary)' }"
-              :key="routeRequiresBot ? botInfo.bot_key : undefined"
+              :key="pageKey"
             />
           </transition>
         </main>
+        <nav v-if="isMobile && !asideShow && !editingField && activeMenu !== '/ai/chat?tab=console'" class="pocket-spaces" aria-label="切换工作区">
+          <button v-for="space in spaces" :key="space.id" type="button" :data-workspace="space.id" :aria-label="space.name" :aria-current="space === currentSpace ? 'true' : null" @click="enterSpace(space)"><i aria-hidden="true" :class="'el-icon-' + space.icon"/>{{ space.name }}</button>
+        </nav>
       </div>
     </div>
     <account-security-dialog
@@ -499,11 +448,11 @@ import AccountSecurityDialog from "@/components/account/AccountSecurityDialog"
 import NetworkStatus from "@/components/system/NetworkStatus"
 import BotRequiredState from "@/components/common/BotRequiredState"
 import PluginOperationDialog from "@/components/store/PluginOperationDialog"
-import logoUrl from "@/assets/image/logo.png"
 import EventBus from "@/utils/event-bus"
 import { clearAuthenticationState } from "@/utils/auth-session"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
-import { hasDirtyState } from "@/utils/dirty-state"
+import { availableSpaces, journalAsset, taskKey, surfaceKey } from "@/utils/workspaces"
+import { clearAllDirtyStates, hasDirtyState } from "@/utils/dirty-state"
 import { requestRestartWithRecovery } from "@/utils/restart-flow"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 import { pluginOperationResult } from "@/utils/plugin-operation"
@@ -513,7 +462,7 @@ export default {
   data() {
     return {
       accountSecurityVisible: false,
-      logoUrl,
+      logoUrl: journalAsset("bot-mark.svg"),
       menuSearch: "",
       socketStates: { status: "connecting", log: "idle", chat: "idle" },
       startupStatus: { state: "starting", stages: {}, errors: [] },
@@ -531,7 +480,7 @@ export default {
       isCollapsed: false,
       isMobile: false,
       collapsePreference: null,
-      menus: [],
+      menus: [], editingField: false,
       botList: [],
       botState: "loading",
       botInitialized: false,
@@ -541,6 +490,17 @@ export default {
     }
   },
   watch: {
+    "$route.fullPath"() {
+      this.editingField = false
+    },
+    activeMenu() {
+      this.editingField = false
+      if (this.currentSpace) sessionStorage.setItem('journal-task:' + this.currentSpace.id, this.activeMenu)
+    },
+    currentSpace: { immediate: true, handler() {
+      if (this.currentSpace) sessionStorage.setItem('journal-task:' + this.currentSpace.id, this.activeMenu)
+    } },
+
     '$store.state.pluginOperation.active'(active) {
       if (active) this.schedulePluginOperation()
       else if (this.$store.state.pluginOperation.applyMode === 'unknown') this.schedulePluginOperation()
@@ -554,13 +514,11 @@ export default {
     },
   },
   computed: {
-    activeMenu() {
-      return this.normalizeRoute(this.$route.path)
-    },
-    currentMenuName() {
-      const menu = this.menus.find((item) => this.normalizeRoute(item.router) === this.activeMenu)
-      return menu ? menu.name : "真寻"
-    },
+    spaces() { return availableSpaces(this.menus) },
+    activeMenu() { return taskKey(this.$route) },
+    pageKey() { return JSON.stringify([surfaceKey(this.$route), this.routeRequiresBot && this.botInfo.bot_key]) },
+    currentSpace() { return this.spaces.find(space => space.items.some(item => item.router === this.activeMenu)) },
+    currentMenuName() { return this.currentSpace?.items.find(task => task.router === this.activeMenu)?.name || this.$route.name || "真寻" },
     botInfo() {
       return this.$store.state.botInfo || {}
     },
@@ -673,6 +631,7 @@ export default {
     this.loadStartupStatus()
     this.restorePluginOperation()
     this.$store.dispatch("initStatusSocket")
+    window.visualViewport?.addEventListener("resize", this.fitViewport)
     window.addEventListener("resize", this.handleResize)
     window.addEventListener("zhenxun-websocket-state", this.handleSocketState)
     window.addEventListener("zhenxun-auth-expired", this.closeSockets)
@@ -681,6 +640,7 @@ export default {
     const savedCollapse = localStorage.getItem("menuCollapsed")
     this.collapsePreference =
       savedCollapse == null ? null : savedCollapse === "true"
+    this.fitViewport()
     this.applyScreenState(true)
   },
   beforeDestroy() {
@@ -688,13 +648,16 @@ export default {
     this.pausePluginOperation()
     document.removeEventListener("visibilitychange", this.pluginOperationVisibility)
     this._stopNetworkWatch?.()
+    window.visualViewport?.removeEventListener("resize", this.fitViewport)
     window.removeEventListener("resize", this.handleResize)
     window.removeEventListener("zhenxun-websocket-state", this.handleSocketState)
     window.removeEventListener("zhenxun-auth-expired", this.closeSockets)
     window.removeEventListener("zhenxun-restart-status-changed", this.loadRestartStatus)
     if (this.startupPollTimer) window.clearTimeout(this.startupPollTimer)
+    document.body.style.overflow = ""
   },
   inject: ["setAppTheme", "appThemes"],
+  provide() { return { menuAvailable: path => this.spaces.some(space => space.items.some(task => task.path === path)) } },
   methods: {
     runtimeApplyLabel(mode) {
       return { hot_reloaded: "插件已热重载", config_reloaded: "配置已应用", component_restarted: "组件已重建", webui_refresh: "页面资源已更新", restart_pending: "等待重启", restart_requested: "已请求重启", failed: "更新失败", rolled_back: "更新已回滚" }[mode] || "状态未确认"
@@ -962,16 +925,28 @@ export default {
         this.restartLoading = false
       }
     },
-    selectBot(botKey) {
+    trackField(event) { this.editingField = event.target.matches('textarea,input:not([readonly]),[contenteditable="true"]') },
+    enterSpace(space) {
+      if (this.isCollapsed && space === this.currentSpace) { this.toggleCollapse(); return }
+      if (space === this.currentSpace) { if (this.isMobile && !this.asideShow) this.toggleMenu(); return }
+      if (this.isCollapsed && space.items.length > 1) this.toggleCollapse()
+      const recent = sessionStorage.getItem('journal-task:' + space.id)
+      const available = space.items.filter(task => {
+        const capability = this.$router.resolve(task.router).route.meta.requiredCapability
+        return !capability || Boolean(this.botInfo.capabilities?.[capability])
+      })
+      this.handleSelect((available.find(task => task.router === recent) || available[0] || space.items[0]).router)
+    },
+    async selectBot(botKey) {
+      if (botKey === this.botInfo.bot_key) return
+      if (this.routeRequiresBot && hasDirtyState(this.$route.path)) {
+        try { await this.$confirm('切换机器人会放弃当前账号未保存的修改。', '切换机器人？', {type:'warning'}) } catch { return }
+      }
       this.getBotInfo(botKey)
     },
     queryMenuSearch(query, callback) {
       const keyword = String(query || "").trim().toLowerCase()
-      const results = keyword
-        ? this.menus.filter((menu) =>
-            `${menu.name} ${menu.module}`.toLowerCase().includes(keyword)
-          )
-        : this.menus
+      const results = this.spaces.flatMap(space => space.items.filter(task => `${space.name} ${task.group} ${task.name} ${task.alias || ''} ${task.router}`.toLowerCase().includes(keyword)))
       callback(results.map((menu) => ({ ...menu, value: menu.name })))
     },
     selectSearchResult(menu) {
@@ -992,22 +967,37 @@ export default {
     },
     navigateTo(route) {
       const target = this.normalizeRoute(route)
-      if (target === this.$route.path) {
+      if (target === this.$route.fullPath) {
         this.scrollContentTop()
         return Promise.resolve(false)
       }
       return new Promise((resolve) => {
-        this.$router.replace(
+        this.$router.push(
           target,
           () => resolve(true),
           () => resolve(false)
         )
       })
     },
-    dropdownClick(cmd) {
+    async dropdownClick(cmd) {
       if (cmd === "account-security") {
         this.accountSecurityVisible = true
       } else if (cmd === "logout") {
+        if (hasDirtyState()) {
+          try {
+            await this.$confirm(
+              "当前页面有尚未保存的修改，退出登录后这些修改会丢失。",
+              "确认退出登录？",
+              {
+                confirmButtonText: "放弃修改并退出",
+                cancelButtonText: "继续编辑",
+                type: "warning",
+              }
+            )
+          } catch {
+            return
+          }
+        }
         this.finishLogout(true)
       }
     },
@@ -1025,10 +1015,11 @@ export default {
       const bot = this.botList.find(
         (item) => item.capabilities?.[this.requiredCapability]
       )
-      if (bot) this.getBotInfo(bot.bot_key)
+      if (bot) this.selectBot(bot.bot_key)
       else this.navigateTo("/protocol")
     },
     finishLogout(showMessage = false) {
+      clearAllDirtyStates()
       this.closeSockets()
       clearAuthenticationState()
       window.sessionStorage.removeItem("zhenxunSetupToken")
@@ -1050,8 +1041,12 @@ export default {
       }
       return this.asideShow ? "translateX(0)" : "translateX(-1%)"
     },
+    fitViewport() {
+      const viewport = window.visualViewport
+      this.windowHeight = window.innerWidth < 768 && viewport?.scale === 1 ? Math.round(viewport.height) : window.innerHeight
+    },
     handleResize() {
-      this.windowHeight = window.innerHeight
+      this.fitViewport()
       this.applyScreenState(false)
     },
     applyScreenState(initial) {
@@ -1062,6 +1057,7 @@ export default {
         this.isCollapsed = false
         return
       }
+      document.body.style.overflow = ""
       this.isCollapsed =
         this.collapsePreference == null
           ? window.innerWidth <= 1280
@@ -1079,7 +1075,7 @@ export default {
     },
     async handleSelect(index) {
       const navigated = await this.navigateTo(index)
-      if (navigated && this.isMobile) {
+      if ((navigated || index === this.$route.fullPath) && this.isMobile) {
         this.asideShow = false
         document.body.style.overflow = ""
       }
@@ -1215,34 +1211,11 @@ export default {
   padding: 16px 14px 8px 18px;
 }
 
-.brand-logo {
-  width: 148px;
-  height: 66px;
-  min-width: 0;
-}
-
-.app-sidebar.is-mobile .brand-logo {
-  width: 132px;
-  height: 58px;
-  object-position: left center;
-}
-
 .brand-area.is-collapsed {
   height: 70px;
   padding: 10px;
 }
 
-.brand-mark {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 12px;
-  color: var(--primary-color);
-  background: var(--primary-color-light-9);
-  font-size: 17px;
-  font-weight: 700;
-}
 
 .app-header {
   min-height: 64px;
@@ -1378,7 +1351,7 @@ export default {
 }
 
 @media (max-width: 1199px) {
-  .global-search { display: none; }
+  .global-search { flex: 1 1 130px; width: 130px; max-width: 220px; }
 }
 
 ::v-deep .global-search .el-input__inner {
@@ -1586,51 +1559,6 @@ export default {
   padding-top: 6px;
 }
 
-::v-deep .app-menu .el-menu-item {
-  height: 44px;
-  padding: 0 14px !important;
-  border-radius: 12px;
-  line-height: 44px;
-  transition: background-color 0.2s;
-}
-
-::v-deep .app-menu .el-menu-item:hover,
-::v-deep .app-menu .el-menu-item:focus {
-  background-color: var(--bg-color-hover) !important;
-}
-
-::v-deep .app-menu .el-menu-item.is-active {
-  background-color: var(--primary-color-light-9) !important;
-}
-
-.menu-icon {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-}
-
-.menu-label {
-  margin-left: 12px;
-  font-size: 15px;
-  letter-spacing: 0;
-}
-
-/* 折叠菜单样式 */
-::v-deep .el-menu--collapse {
-  width: 100%;
-}
-::v-deep .el-menu--collapse .el-menu-item {
-  display: flex;
-  justify-content: center;
-  padding: 0 10px !important;
-}
-::v-deep .el-menu--collapse .el-menu-item .svg-icon {
-  margin-right: 0;
-}
-::v-deep .el-menu--collapse .el-menu-item > div {
-  justify-content: center;
-}
-
 .sidebar-scroll::-webkit-scrollbar {
   width: 4px;
 }
@@ -1645,6 +1573,21 @@ export default {
   .bot-avatar { width: 36px; }
   .startup-diagnostic-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
+
+.task-index { padding: 0 4px 20px; }
+.task-index section + section { margin-top: 5px; }
+.space-title, .task-list button, .pocket-spaces button { cursor:pointer; background:transparent; color:var(--text-color); border:0; }
+.space-title { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:8px 12px; border-radius:9px; text-align:left; }
+.space-title.is-collapsed { justify-content:center; padding:8px 0; }
+.space-title.current { background:var(--bg-color); color:var(--primary-color); }
+.space-title i { font-size:19px; }.space-title small { margin-left:auto; font-family:Georgia,serif; }
+.task-list { margin:0 0 8px 20px; padding-left:12px; border-left:1px solid var(--border-color); }
+@media(min-width:768px) { .task-list { max-height:max(200px, calc(100vh - 365px)); overflow:auto; scrollbar-width:thin; } }
+.task-list small { display:block; color:var(--text-color-secondary); margin:10px 0 2px 8px; font-size:11px; letter-spacing:.12em; }
+.task-list button { display:block; width:100%; padding:7px 8px; border-radius:5px; text-align:left; }.task-list button:hover,.task-list button[aria-current] { color:var(--primary-color); background:var(--bg-color); font-weight:600; }
+.pocket-spaces { display:flex; flex:none; border-top:1px solid var(--border-color); background:var(--bg-color-secondary); padding:3px 4px max(env(safe-area-inset-bottom),3px); z-index:2; }
+.pocket-spaces button { flex:1; min-height:46px; display:grid; gap:2px; place-content:center; font-size:11px; }.pocket-spaces i {font-size:18px}.pocket-spaces [aria-current] { color:var(--primary-color); font-weight:700; }
+@media(max-width:767px){.task-list button{min-height:44px}.task-index .el-autocomplete{width:100%;margin:10px 0}}
 </style>
 
 <style>

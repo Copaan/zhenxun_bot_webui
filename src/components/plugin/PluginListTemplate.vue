@@ -52,7 +52,7 @@
             icon="el-icon-goods"
             title="前往 NoneBot 商店管理或卸载"
             @click="goToManagement(data)"
-          >NB商店</el-button>
+          >NoneBot 商店</el-button>
           <el-button
             v-else
             type="text"
@@ -70,7 +70,7 @@
             :title="parkTitle(data)"
             :disabled="!data.allow_switch || data.is_builtin || data.switching"
             @click="togglePark(data)"
-          >{{ data.parked ? "恢复加载" : "停用" }}</el-button>
+          >{{ data.parked ? "恢复加载" : "停止加载" }}</el-button>
         </div>
       </article>
     </div>
@@ -253,14 +253,14 @@ export default {
       const result = await this.$confirmAction({
         title: "卸载确认",
         message: `确定要卸载插件 "${data.plugin_name}" 吗?`,
-        cancelButtonText: "我再想想",
-        confirmButtonText: "狠心卸载",
+        cancelButtonText: "取消",
+        confirmButtonText: "确认卸载",
       })
 
       if (result) {
         const operationId = newOperationId()
         rememberPluginOperation(operationId, "remove", data.plugin_name, "zhenxun")
-        this.$store.commit("START_PLUGIN_OPERATION", { action: "remove", pluginName: data.plugin_name, title: "正在卸载插件", message: "请稍后，插件正在卸载，请不要刷新页面" })
+        this.$store.commit("START_PLUGIN_OPERATION", { action: "remove", pluginName: data.plugin_name, title: "正在卸载插件", message: "正在卸载，请勿刷新页面。" })
         try {
           const resp = await this.postRequest(`${this.$root.prefix}/store/remove_plugin`, {
             store_key: data.store_key,

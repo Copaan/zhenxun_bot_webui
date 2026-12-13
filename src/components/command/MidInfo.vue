@@ -20,12 +20,6 @@
         >
           {{ group.title }}
         </p>
-        <span
-          class="text-xs ml-3"
-          :style="{ color: 'var(--text-color-secondary)' }"
-        >
-          今日每 30 秒刷新，其他时段每 5 分钟刷新
-        </span>
       </div>
 
       <div v-if="compact" class="stat-grid">

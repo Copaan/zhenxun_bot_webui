@@ -1,7 +1,7 @@
 <template>
   <section class="scene-settings">
     <p class="scene-id">{{ sceneId }}</p>
-    <p>设置属于此账号的群或私聊，聊天、主动插话与目标场景的 AI 计划共同使用；切换对话不会切换配置。</p>
+    <p>仅对本账号的当前群或私聊生效，聊天、插话和计划任务共用。切换对话不改变设置。</p>
     <el-alert v-if="error" :title="error" type="warning" :closable="false" show-icon />
     <template v-if="state">
       <el-alert v-for="reason in state.blockers" :key="reason" :title="reason" type="warning" :closable="false" />
@@ -11,14 +11,15 @@
         <el-form-item v-for="field in modelFields" :key="field.key" :label="field.label"><el-select v-model="draft[field.key]" filterable><el-option label="跟随基础设置" :value="null" /><el-option v-for="item in state.models[field.task]" :key="item.id" :label="item.label" :value="item.value || item.id" /></el-select><small>有效：{{ state.effective[field.key] || '未指定，按既有工具配置处理' }} · {{ source(field.key) }}</small><small v-if="route(field).members">适用：{{ route(field).members.join('、') }}<span v-for="item in route(field).excluded || []" :key="item.model"><br />未采用：{{ item.model }} · {{ item.reason }}</span></small></el-form-item>
         <el-form-item label="人设"><el-select v-model="draft.persona_id" filterable><el-option label="跟随绑定或默认人设" :value="null" /><el-option v-for="item in personas.filter(p => p.enabled)" :key="item.id" :value="item.id" :label="item.name" /></el-select><small>有效：{{ personaName(state.effective.persona_id) }} · {{ source('persona_id') }}</small></el-form-item>
       </el-form>
-      <el-alert v-if="state.capabilities.native_selection_preserved" title="使用 DSH 时，对话模型、思考等级和模式由 DSH 远端会话自行管理，此处的聊天模型仅对内置 Agent 生效；DSH 语音转文字使用全局默认 STT，不读取此处的场景 STT 覆盖。" type="info" :closable="false" />
-      <p>TTS 同时用于按需朗读和自动语音回复。选择模型不会开启自动语音回复。路由组仅使用适合当前任务的成员，不改变失败重试策略。</p>
+      <el-alert v-if="state.capabilities.native_selection_preserved" title="使用 DSH 时，此处聊天模型仅对内置 Agent 生效；STT 固定使用全局默认，不读取场景覆盖。" type="info" :closable="false" />
+      <p>指定 TTS 模型不会开启自动语音回复。路由组仅使用支持该任务的模型。</p>
     </template>
     <div class="scene-actions"><el-button size="small" :disabled="saving" :loading="loading" @click="refresh">刷新</el-button><el-button size="small" :disabled="saving || !state" @click="inherit">全部恢复继承</el-button><el-button size="small" type="primary" :loading="saving" :disabled="!state || !dirty || loading" @click="save">保存场景设置</el-button></div>
   </section>
 </template>
 
 <script>
+import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import { apiErrorDetail } from "@/utils/api-error"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
@@ -29,8 +30,8 @@ export default {
   name: "SceneSettings",
   props: { sceneId: { type: String, required: true }, personas: { type: Array, default: () => [] } },
   data: () => ({ state: null, draft: empty(), original: "", error: "", loading: false, saving: false, seq: 0, disposed: false, modelFields: [{ key: 'model', task: 'chat', label: '本地聊天模型／路由组' }, { key: 'tts', task: 'tts', label: '语音合成 TTS' }, { key: 'stt', task: 'stt', label: '语音识别 STT' }] }),
-  computed: { dirty() { return JSON.stringify(this.draft) !== this.original } },
-  watch: { sceneId() { this.invalidate(); this.state = null; this.original = ""; this.draft = empty(); this.load() } },
+  computed: { dirty() { return Boolean(this.state) && JSON.stringify(this.draft) !== this.original } },
+  watch: { dirty(value) { setDirtyState(`scene-${this._uid}`, value) }, sceneId() { this.invalidate(); this.state = null; this.original = ""; this.draft = empty(); this.load() } },
   mounted() {
     this.load()
     document.addEventListener('visibilitychange', this.visibility)
@@ -38,7 +39,7 @@ export default {
     this.unlisten = onBusinessNetworkChange(frozen => { if (frozen) this.invalidate(); else this.load() })
   },
   beforeDestroy() {
-    this.disposed = true; this.invalidate()
+    clearDirtyState(`scene-${this._uid}`); this.disposed = true; this.invalidate()
     document.removeEventListener('visibilitychange', this.visibility)
     window.removeEventListener('zhenxun-auth-expired', this.invalidate)
     this.unlisten?.()

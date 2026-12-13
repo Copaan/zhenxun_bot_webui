@@ -2,8 +2,7 @@
   <section class="zx-panel ai-mcp">
     <div class="zx-section-heading">
       <div>
-        <h2>MCP 服务</h2>
-        <p>接入外部 MCP 服务，为超级用户的 Agent 对话提供更多工具，工具名为“前缀 + 工具名”。配置保存在 data/ai/mcp.json。</p>
+        <p>仅共享 Agent 可用。</p>
       </div>
       <div class="heading-actions">
         <el-button size="small" @click="importVisible = true">导入 JSON</el-button>
@@ -13,7 +12,7 @@
     <el-table v-loading="loading" :data="servers" size="small" row-key="name" empty-text="还没有 MCP 服务">
       <el-table-column type="expand">
         <template #default="{ row }">
-          <p v-if="!row.tools" class="muted">尚未连接，点击“测试”获取工具列表。</p>
+          <p v-if="!row.tools" class="muted">尚未连接，点击“测试连接”获取工具列表。</p>
           <p v-else-if="!row.tools.length" class="muted">该服务没有提供工具。</p>
           <div v-for="tool in row.tools || []" :key="tool.name" class="tool"><span class="mono">{{ tool.name }}</span><small class="muted">{{ tool.description }}</small></div>
         </template>
@@ -27,7 +26,7 @@
       <el-table-column label="启用" width="80"><template #default="{ row }"><el-switch :value="row.enabled" :disabled="busy === `toggle-${row.name}`" @change="toggle(row, $event)" /></template></el-table-column>
       <el-table-column label="" width="230">
         <template #default="{ row }">
-          <el-button size="mini" :loading="busy === `test-${row.name}`" @click="testRow(row)">测试</el-button>
+          <el-button size="mini" :loading="busy === `test-${row.name}`" @click="testRow(row)">测试连接</el-button>
           <el-button size="mini" @click="edit(row)">编辑</el-button>
           <el-button size="mini" type="danger" plain @click="remove(row)">删除</el-button>
         </template>
@@ -75,7 +74,7 @@
     </el-dialog>
 
     <el-dialog title="导入 MCP 服务" :visible.sync="importVisible" width="600px" append-to-body>
-      <p class="muted">粘贴其他客户端的配置，格式为 {"mcpServers": {"服务名": {...}}}；同名服务会被覆盖。</p>
+      <p class="muted">需包含 "mcpServers" 字段；同名服务将被覆盖。</p>
       <el-input v-model="importText" type="textarea" :rows="12" class="mono" placeholder='{"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}' />
       <span slot="footer">
         <el-button size="small" @click="importVisible = false">取消</el-button>
@@ -86,6 +85,7 @@
 </template>
 
 <script>
+import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import { apiErrorDetail } from "@/utils/api-error"
 
 const QUIET = { suppressErrorToast: true }
@@ -119,8 +119,11 @@ function formatPairs(pairs, separator) {
 export default {
   name: "AIMcp",
   data() {
-    return { servers: [], loading: false, busy: "", editVisible: false, importVisible: false, importText: "", original: null, form: { ...EMPTY }, testResult: null }
+    return { formBaseline: "", servers: [], loading: false, busy: "", editVisible: false, importVisible: false, importText: "", original: null, form: { ...EMPTY }, testResult: null }
   },
+  computed: { dirty() { return (this.editVisible && JSON.stringify(this.form) !== this.formBaseline) || (this.importVisible && Boolean(this.importText.trim())) } },
+  watch: { dirty(value) { setDirtyState("mcp-editor", value) } },
+  beforeDestroy() { clearDirtyState("mcp-editor") },
   mounted() { this.load() },
   methods: {
     async request(method, url, data, config = {}) {
@@ -148,6 +151,7 @@ export default {
       this.form = row
         ? { ...EMPTY, ...row, description: row.description || "", command: row.command || "", args: (row.args || []).join("\n"), env: formatPairs(row.env, "="), cwd: row.cwd || "", install_command: row.install_command || "", url: row.url || "", headers: formatPairs(row.headers, ": ") }
         : { ...EMPTY }
+      this.formBaseline = JSON.stringify(this.form)
       this.editVisible = true
     },
     /**

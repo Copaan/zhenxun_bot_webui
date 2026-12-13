@@ -1,18 +1,15 @@
 <template>
   <div class="configuration-center" v-loading="loading">
-    <div class="configuration-toolbar">
-      <div>
-        <p>选择左侧目录调整配置；每项的“生效方式”说明保存后是否需要重启。</p>
-      </div>
+    <div v-if="!advanced" class="configuration-toolbar">
       <el-button icon="el-icon-refresh" :disabled="Boolean(saving)" @click="reloadSummary">重新加载</el-button>
     </div>
 
-    <div class="configuration-workspace">
-      <aside class="configuration-directory">
+    <div :class="{'configuration-workspace': !advanced}">
+      <aside v-if="!advanced" class="configuration-directory">
         <el-input v-model="searchQuery" clearable prefix-icon="el-icon-search" size="small" placeholder="搜索配置名称、键或说明" aria-label="搜索配置" />
         <el-select class="mobile-directory" :value="activeDirectoryKey" placeholder="选择设置项" aria-label="设置目录" @input="selectDirectory">
           <el-option-group v-for="part in directoryParts" :key="part.key" :label="part.title"><el-option v-for="item in part.items" :key="item.key" :value="item.key" :label="item.title" /></el-option-group>
-          <el-option label="配置原文" value="raw" /><el-option label="文件管理" value="files" />
+
         </el-select>
         <nav class="desktop-directory" aria-label="系统设置目录">
           <div v-for="part in directoryParts" :key="part.key" class="directory-part">
@@ -20,35 +17,31 @@
             <button v-for="item in part.items" :key="item.key" type="button" :class="{ active: activeDirectoryKey === item.key }" :aria-current="activeDirectoryKey === item.key ? 'page' : null" @click="selectDirectory(item.key)"><span>{{ item.title }}</span><small>{{ item.count }}</small><i v-if="item.dirty" class="unsaved-dot" title="有未保存修改" /></button>
           </div>
           <p v-if="noSearchResults" class="directory-empty">没有匹配的配置</p>
-          <div class="directory-part"><h3>文件与原文</h3>
-            <button type="button" :class="{ active: section === 'raw' }" :aria-current="section === 'raw' ? 'page' : null" @click="selectDirectory('raw')"><span>配置原文</span><i v-if="rawContent !== rawOriginal" class="unsaved-dot" title="有未保存修改" /></button>
-            <button type="button" :class="{ active: section === 'files' }" :aria-current="section === 'files' ? 'page' : null" @click="selectDirectory('files')"><span>文件管理</span></button>
-          </div>
         </nav>
         <p v-if="draftSummary" class="directory-drafts">{{ draftSummary }}</p>
       </aside>
       <main class="configuration-content">
-        <div v-if="noSearchResults" class="configuration-empty">没有匹配的配置，请尝试名称、配置键或说明。</div>
+        <div v-if="noSearchResults" class="configuration-empty">没有匹配的配置</div>
       <div v-show="section === 'env' && !noSearchResults">
         <div class="configuration-connection">
       <details @toggle="networkOpen = $event.target.open"><summary><i class="el-icon-connection"></i> 网络入口<span v-if="networkStatus.network_runtime"> · {{ (networkStatus.network_runtime.scheme || '待确认').toUpperCase() }}</span><span v-if="networkStatus.network_configured && networkStatus.network_configured.pending_restart"> · 待重启</span><span v-if="networkStatus.network_runtime && networkStatus.network_runtime.http_state === 'degraded'"> · 入口降级</span></summary><NetworkStatus :status="networkStatus" /><div v-if="networkOpen"><DisplayAddressSettings /></div></details>
-      <el-button type="text" icon="el-icon-position" @click="$router.push('/network-proxy', () => {}, (error) => $message.error(error.message))">网络代理设置</el-button>
+      <el-button v-if="menuAvailable('/network-proxy')" type="text" icon="el-icon-position" @click="$router.push('/network-proxy', () => {}, (error) => $message.error(error.message))">网络代理设置</el-button>
     </div>
 
-        <p class="environment-source">配置来源 <code>{{ envSourceFile }}</code> · 机器人连接在「机器人接入」、数据库与缓存在「数据与缓存」页面设置，插件变量在「自定义变量」中维护</p>
+        <p class="environment-source">配置来源 <code>{{ envSourceFile }}</code> · 机器人连接、数据库与缓存请在对应页面设置</p>
         <div class="environment-content">
           <section v-for="group in envCategories.filter(item => item.key !== 'custom')" v-show="envCategory === group.key" :key="group.key">
-            <header class="settings-group-heading"><div><h3>{{ group.title }}</h3><p>{{ group.description }}</p></div><el-tag size="mini" type="info">{{ group.count }} 项</el-tag></header>
+            <header class="settings-group-heading"><div><h3>{{ group.title }}</h3></div><el-tag size="mini" type="info">{{ group.count }} 项</el-tag></header>
             <div v-if="!group.fields.length" class="category-empty">此分类暂无配置项</div>
             <template v-for="field in group.fields"><SchemaField v-show="envMatches(field)" :key="field.key" presentation="settings" :value="envFields[field.key]" :schema="field.schema" :root-schema="field.schema['x-root-schema'] || field.schema" :label="envLabel(field)" :path="field.key" :ui="envFieldUi(field)" :query="searchQuery" :readonly-reason="field.readonly_reason || envDisabledReason(field)" :issues="envIssues" @input="setEnvField(field.key, $event)">
               <template #meta><div v-if="envFieldChanged(field.key)" class="field-effect changed-indicator">未保存修改</div></template>
               <template #details><div>生效方式：{{ effectMeta(field.apply_effect).label }}</div><div v-if="field.schema_sources && field.schema_sources.length">来源：{{ field.schema_sources.join('、') }}</div><div v-if="field.external_environment_present">启动环境也声明了此变量，重启时请核对外部环境设置。</div></template>
-              <template #status><div v-if="tlsKinds[field.key] && !field.readonly_reason && !envDisabledReason(field)" class="tls-picker"><el-button size="small" icon="el-icon-folder-opened" @click="pickTls(field.key)">选择{{ tlsKinds[field.key] === 'cert' ? '证书' : '私钥' }}文件</el-button><span v-if="tlsFiles[field.key]">{{ tlsFiles[field.key].name }} · 保存时上传</span><span v-else>选择本机文件，保存时上传到 Bot 的 data/web_ui/tls 目录</span></div><div class="setting-runtime"><span>当前运行</span><code>{{ runtimeText(field) }}</code></div><p v-if="field.overridden" class="setting-status-note">当前运行值与启动环境变量一致，和文件设置不同。重启时请同时核对启动环境。</p><p v-else-if="!envFieldChanged(field.key) && envStateText(field)" class="setting-status-note" :class="{ neutral: field.apply_state === 'unknown' }">{{ envStateText(field) }}</p></template>
+              <template #status><div v-if="tlsKinds[field.key] && !field.readonly_reason && !envDisabledReason(field)" class="tls-picker"><el-button size="small" icon="el-icon-folder-opened" @click="pickTls(field.key)">选择{{ tlsKinds[field.key] === 'cert' ? '证书' : '私钥' }}文件</el-button><span v-if="tlsFiles[field.key]">{{ tlsFiles[field.key].name }} · 保存时上传</span></div><div class="setting-runtime"><span>当前运行</span><code>{{ runtimeText(field) }}</code></div><p v-if="field.overridden" class="setting-status-note">当前运行值与启动环境变量一致，和文件设置不同。重启时请同时核对启动环境。</p><p v-else-if="!envFieldChanged(field.key) && envStateText(field)" class="setting-status-note" :class="{ neutral: field.apply_state === 'unknown' }">{{ envStateText(field) }}</p></template>
             </SchemaField></template>
           </section>
           <section v-show="envCategory === 'custom'" class="custom-env-section">
             <header class="settings-group-heading">
-              <div><h3>自定义环境变量</h3><p>第三方插件或外部服务使用的变量。插件声明过的变量保存时会按声明类型校验，保存后需要重启生效。</p></div>
+              <div><h3>自定义环境变量</h3><p>插件声明的变量会按类型校验，保存后需重启生效。</p></div>
               <el-button size="small" icon="el-icon-plus" @click="addCustomEnv">添加变量</el-button>
             </header>
             <div v-if="customEnv.length" class="custom-env-list">
@@ -69,10 +62,10 @@
       </div>
 
       <div v-show="section === 'simple' && !noSearchResults">
-        <div class="config-callout" role="note">
+        <div v-if="menuAvailable('/plugin')" class="config-callout" role="note">
           <i class="el-icon-info config-callout-icon" aria-hidden="true"></i>
-          <div><strong>插件的配置请在「插件列表」中修改</strong><p>打开插件详情即可修改该插件的配置，这里只列出不属于插件列表中插件的配置组。</p></div>
-          <el-button size="small" type="primary" plain @click="$router.push('/plugin', () => {}, (error) => $message.error(error.message))">前往插件列表</el-button>
+          <div><strong>插件配置在「已安装插件」中修改</strong></div>
+          <el-button size="small" type="primary" plain @click="$router.push('/plugin', () => {}, (error) => $message.error(error.message))">打开已安装插件</el-button>
         </div>
         <div class="simple-config-content">
           <section v-if="currentGroup" class="current-config-group">
@@ -85,8 +78,8 @@
             </div>
           </section>
           <section v-else-if="selectedOrphanGroup" class="current-config-group orphan-config-panel">
-            <header class="group-heading"><div><h3>{{ selectedOrphanGroup.name }}</h3><p>{{ selectedOrphanGroup.module }} · {{ selectedOrphanGroup.source_status === 'stale' ? '没有插件注册的残留配置' : '文件中保留的未注册配置' }}</p></div><div><el-button size="small" icon="el-icon-document" @click="selectDirectory('raw')">查看配置原文</el-button><el-button v-if="cleanable(selectedOrphanGroup)" size="small" type="danger" plain icon="el-icon-delete" :loading="saving === 'cleanup'" :disabled="Boolean(saving)" @click="cleanupGroups([selectedOrphanGroup])">清理</el-button></div></header>
-            <el-alert :title="selectedOrphanGroup.readonly_reason || '该配置组当前没有对应的已加载插件。内容会保留，不会自动写入运行配置。'" type="warning" :closable="false" show-icon />
+            <header class="group-heading"><div><h3>{{ selectedOrphanGroup.name }}</h3><p>{{ selectedOrphanGroup.module }}</p></div><div><el-button size="small" icon="el-icon-document" @click="selectDirectory('raw')">查看配置原文</el-button><el-button v-if="cleanable(selectedOrphanGroup)" size="small" type="danger" plain icon="el-icon-delete" :loading="saving === 'cleanup'" :disabled="Boolean(saving)" @click="cleanupGroups([selectedOrphanGroup])">清理</el-button></div></header>
+            <el-alert :title="selectedOrphanGroup.readonly_reason || '未加载对应插件，仅保留原文，不写入运行配置。'" type="warning" :closable="false" show-icon />
             <pre class="orphan-preview">{{ JSON.stringify(selectedOrphanGroup.raw_value || Object.fromEntries(selectedOrphanGroup.fields.map(field => [field.key, field.value])), null, 2) }}</pre>
           </section>
           <section v-else class="current-config-empty"><i class="el-icon-setting"></i><p>选择一个配置组开始编辑</p></section>
@@ -111,7 +104,6 @@
           </li>
         </ul>
         <div class="action-bar">
-          <span>保存前会重新校验语法和 revision</span>
           <el-button :loading="validating" :disabled="!rawReady" @click="validateRaw">校验</el-button>
           <el-button type="primary" :loading="saving === 'raw'" :disabled="!rawReady" @click="saveRaw">保存</el-button>
         </div>
@@ -139,10 +131,11 @@ import { TLS_ACCEPT, uploadTlsFile } from "@/utils/tls-upload"
 
 export default {
   name: "ConfigurationCenter",
+  inject: { menuAvailable: { default: () => () => true } },
   components: { DisplayAddressSettings, ConfigGroupEditor, SchemaField, NetworkStatus, FileTable },
   data() {
     return {
-      networkOpen: false,
+      advanced: ["raw", "files"].includes(this.$route.query.section) ? this.$route.query.section : "", networkOpen: false,
       envCategory: "access", networkStatus: {}, rawLoading: false, searchQuery: "", filesVisited: false, rawVisited: false, envIssues: [],
       loading: false, saving: "", validating: false, section: "env", envRevision: "", simpleRevision: "", envFields: {}, originalEnvFields: {}, envDescriptors: [], envSourceFile: "", customEnv: [], originalCustomEnv: [], customEnvError: "", customEnvSequence: 0, groups: [], selectedGroup: "", launcherManaged: false,
       rawFile: "env", rawContent: "", rawOriginal: "", rawRevision: "", rawError: "", rawIssues: [], rawLoaded: {}, pluginInvalid: {}, pluginIssues: [], selectedOrphan: "",
@@ -150,24 +143,24 @@ export default {
       envFieldDefinitions: [
         { key: "HOST", label: "监听地址", placeholder: "0.0.0.0", help: "0.0.0.0 允许局域网与公网访问，127.0.0.1 仅本机访问。" },
         { key: "PORT", label: "监听端口", type: "number", placeholder: "8080", help: "WebUI 与适配器共享的本地服务端口；启用 HTTPS 后该端口提供 HTTPS。" },
-        { key: "WEBUI_HTTPS_ENABLED", label: "启用 HTTPS", type: "switch", help: "使用用户提供的可信 PEM 证书和私钥，需要重启生效。开启后 OneBot 协议端必须改用 wss:// 连接并信任证书，ws:// 与 HTTP 兼容入口都无法接入。" },
-        { key: "WEBUI_TLS_CERTFILE", label: "TLS 证书", placeholder: "C:\\certs\\fullchain.pem", dependsOn: "WEBUI_HTTPS_ENABLED", help: "选择本机的证书 PEM 文件，保存时自动上传到 Bot；也可以填写 Bot 所在机器上的绝对路径。保存时会检查有效期及与私钥是否匹配。" },
-        { key: "WEBUI_TLS_KEYFILE", label: "TLS 私钥", placeholder: "C:\\certs\\privkey.pem", dependsOn: "WEBUI_HTTPS_ENABLED", help: "选择未加密的私钥 PEM 文件，保存时自动上传到 Bot；也可以填写 Bot 所在机器上的绝对路径。" },
-        { key: "WEBUI_HTTP_MODE", label: "HTTP兼容入口", type: "http-mode", dependsOn: "WEBUI_HTTPS_ENABLED", options: [{ value: "serve", label: "完整访问" }, { value: "redirect", label: "跳转HTTPS" }, { value: "disabled", label: "关闭" }], help: "完整访问以明文提供 WebUI 页面、接口和实时连接，不开放适配器等其他服务；跳转HTTPS 把请求 308 跳转到 HTTPS 端口。需要重启生效。" },
+        { key: "WEBUI_HTTPS_ENABLED", label: "启用 HTTPS", type: "switch", help: "需配置可信 PEM 证书和私钥并重启生效；开启后 OneBot 协议端必须改用 wss:// 并信任证书。" },
+        { key: "WEBUI_TLS_CERTFILE", label: "TLS 证书", placeholder: "C:\\certs\\fullchain.pem", dependsOn: "WEBUI_HTTPS_ENABLED", help: "支持上传本机 PEM 文件（保存至 data/web_ui/tls）或填写 Bot 本机绝对路径；保存时校验证书有效期与私钥匹配。" },
+        { key: "WEBUI_TLS_KEYFILE", label: "TLS 私钥", placeholder: "C:\\certs\\privkey.pem", dependsOn: "WEBUI_HTTPS_ENABLED", help: "支持上传未加密 PEM 私钥（保存至 data/web_ui/tls）或填写 Bot 本机绝对路径。" },
+        { key: "WEBUI_HTTP_MODE", label: "HTTP兼容入口", type: "http-mode", dependsOn: "WEBUI_HTTPS_ENABLED", options: [{ value: "serve", label: "完整访问" }, { value: "redirect", label: "跳转HTTPS" }, { value: "disabled", label: "关闭" }], help: "完整访问：明文提供 WebUI（不含适配器）；跳转HTTPS：308 跳转至 HTTPS 端口。需重启生效。" },
         { key: "WEBUI_HTTP_REDIRECT_PORT", label: "HTTP兼容端口", type: "number", dependsOn: "WEBUI_HTTPS_ENABLED", httpModeRequired: true, placeholder: "80", help: "默认80，不能与监听端口相同；端口被占用时HTTPS继续运行，HTTP入口进入降级并自动重试。" },
-        { key: "TIMEZONE", label: "时区", placeholder: "Asia/Shanghai", help: "Bot 计算日期与时间使用的 IANA 时区，影响签到、每日额度、定时任务、日志与 AI 获取的当前时间。默认 Asia/Shanghai（北京时间），需要重启生效。" },
+        { key: "TIMEZONE", label: "时区", placeholder: "Asia/Shanghai", help: "IANA 时区（如 Asia/Shanghai），影响定时任务、签到、日志与 AI 时间，需重启生效。" },
         { key: "LOG_LEVEL", label: "日志等级", placeholder: "INFO", help: "常用值为 DEBUG、INFO、WARNING。" },
-        { key: "API_TIMEOUT", label: "接口超时", unit: "秒", help: "适配器 API 调用的等待时间上限。" },
-        { key: "NICKNAME", label: "机器人昵称", placeholder: "[\"真寻\"]", help: "使用 dotenv 支持的列表格式。" },
-        { key: "SELF_NICKNAME", label: "回复昵称", placeholder: "真寻", help: "回复消息中使用的自称。" },
-        { key: "COMMAND_START", label: "命令前缀", placeholder: "[\"/\"]", help: "支持多个命令前缀。" },
+        { key: "API_TIMEOUT", label: "适配器接口超时", unit: "秒" },
+        { key: "NICKNAME", label: "机器人昵称", placeholder: "[\"真寻\"]" },
+        { key: "SELF_NICKNAME", label: "回复昵称", placeholder: "真寻" },
+        { key: "COMMAND_START", label: "命令前缀", placeholder: "[\"/\"]" },
         { key: "COMMAND_SEP", label: "命令分隔符", placeholder: "[\".\"]", help: "修改后需重启 Bot 生效。" },
         { key: "ALCONNA_USE_COMMAND_START", label: "Alconna 使用命令前缀", type: "switch", help: "修改后需重启 Bot 生效。" },
-        { key: "SUPERUSERS", label: "超级用户", placeholder: "[\"123456\"]", help: "平台用户 ID 列表。" },
-        { key: "PLATFORM_SUPERUSERS", label: "平台超级用户", placeholder: "{\"qq\":[\"123456\"]}", help: "按平台分别配置超级用户。" },
-        { key: "SESSION_EXPIRE_TIMEOUT", label: "会话超时", type: "number", unit: "秒", placeholder: "120", help: "交互会话的超时秒数。" },
+        { key: "SUPERUSERS", label: "超级用户 ID", placeholder: "[\"123456\"]" },
+        { key: "PLATFORM_SUPERUSERS", label: "平台超级用户", placeholder: "{\"qq\":[\"123456\"]}" },
+        { key: "SESSION_EXPIRE_TIMEOUT", label: "会话超时", type: "number", unit: "秒", placeholder: "120" },
         { key: "IMAGE_TO_BYTES", label: "图片字节发送", type: "switch", help: "仅在适配器需要时开启。" },
-        { key: "EXT_PATH", label: "扩展插件路径", placeholder: "[]", help: "额外插件目录列表。" },
+        { key: "EXT_PATH", label: "扩展插件路径", placeholder: "[]" },
       ],
     }
   },
@@ -230,12 +223,15 @@ export default {
     simpleChanges() { return collectChanges(this.activeGroups) },
     pluginInvalidCount() { return Object.values(this.pluginInvalid).reduce((sum, paths) => sum + paths.length, 0) },
   },
-  mounted() { this.loadSummary() },
+  mounted() {
+    if (this.advanced) this.section = this.advanced
+    else this.loadSummary()
+  },
   beforeDestroy() { clearDirtyState("plugin-configuration"); clearDirtyState("environment-configuration"); clearDirtyState("raw-configuration") },
   methods: {
     /** 选择设置目录中的配置分类或文件入口，保留各区域草稿。 */
     selectDirectory(key) {
-      if (key === "raw" || key === "files") { this.searchQuery = ""; this.section = key; return }
+      if (key === "raw" || key === "files") { this.$router.push({path:"/system",query:{section:key}}, () => {}, () => {}); return }
       if (key.startsWith("env:")) { this.envCategory = key.slice(4); this.section = "env" }
       else if (key.startsWith("group:")) { this.selectedGroup = key.slice(6); this.selectedOrphan = ""; this.section = "simple" }
       else if (key.startsWith("orphan:")) { this.selectedOrphan = key.slice(7); this.selectedGroup = ""; this.section = "simple" }
@@ -432,7 +428,7 @@ export default {
           this.markEnvDirty()
         }
         await handleApplyResult(this, response, {
-          returnRoute: "/system",
+          returnRoute: this.$route.fullPath,
         })
       } catch (error) { this.envIssues = apiErrorIssues(error); this.focusEnvironmentIssue(); this.$message.error(apiErrorDetail(error, "保存失败")) }
       finally { this.saving = "" }
@@ -454,7 +450,7 @@ export default {
           markSaved(this.groups, changes)
         }
         await handleApplyResult(this, response, {
-          returnRoute: "/system",
+          returnRoute: this.$route.fullPath,
         })
       } catch (error) { this.pluginIssues = apiErrorIssues(error); this.focusPluginIssue(); this.$message.error(apiErrorDetail(error, "保存失败")) }
       finally { this.saving = "" }
@@ -467,6 +463,7 @@ export default {
         const response = await this.getRequest(`${this.$root.prefix}/system/configuration/files/${file}`, {}, { suppressErrorToast: true })
         if (!response.suc) throw new Error(response.info)
         this.rawFile = file; this.rawError = ""; this.rawIssues = []
+        if (file === "env" && response.data.source_file) this.envSourceFile = response.data.source_file
         this.rawContent = response.data.content; this.rawOriginal = response.data.content; this.rawRevision = response.data.revision; this.$set(this.rawLoaded, file, true); clearDirtyState("raw-configuration")
       } catch (error) { this.rawError = apiErrorDetail(error, "配置文件读取失败。") }
       finally { this.rawLoading = false }
@@ -490,7 +487,7 @@ export default {
         if (!response.suc) throw new Error(response.info)
         if (response.data?.apply_mode !== "failed") { this.rawRevision = response.data.revision; this.rawOriginal = content; setDirtyState("raw-configuration", this.rawContent !== content) }
         await handleApplyResult(this, response, {
-          returnRoute: "/system",
+          returnRoute: this.$route.fullPath,
         })
       } catch (error) { this.rawIssues = apiErrorIssues(error); this.rawError = apiErrorDetail(error, "保存失败。"); if (error.response?.status === 409) this.$set(this.rawLoaded, this.rawFile, false) }
       finally { this.saving = "" }
@@ -515,7 +512,7 @@ export default {
 
 <style scoped>
 .configuration-center { min-width:0; color:var(--text-color); }
-.configuration-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:18px; }.configuration-toolbar p { margin:0; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }
+.configuration-toolbar { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:12px; margin-bottom:18px; }
 .configuration-workspace { display:grid; grid-template-columns:230px minmax(0,1fr); gap:28px; align-items:start; }.configuration-directory { position:sticky; top:12px; min-width:0; max-height:calc(100vh - 160px); padding-right:16px; overflow-y:auto; border-right:1px solid var(--border-color-light); }.mobile-directory { display:none; }
 .directory-part h3 { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:18px 8px 7px; font-size:12px; font-weight:500; color:var(--text-color-secondary); }.directory-part h3 .el-button { width:auto; min-height:0; padding:0; font-size:11px; }.directory-part button { display:flex; align-items:center; gap:8px; width:100%; min-height:38px; padding:9px 10px; border:0; border-radius:6px; font:inherit; font-size:13px; color:var(--text-color); background:transparent; text-align:left; cursor:pointer; }.directory-part button:hover, .directory-part button.active { background:var(--bg-color-hover); }.directory-part button.active { color:var(--primary-color); font-weight:600; }.directory-part button span { flex:1; min-width:0; overflow-wrap:anywhere; }.directory-part button small { flex:none; color:var(--text-color-secondary); font-size:10px; }.directory-part button:focus-visible { outline:2px solid var(--primary-color); outline-offset:-2px; }.unsaved-dot { display:inline-block; flex:none; width:6px; height:6px; border-radius:50%; background:var(--primary-color); }.directory-empty, .directory-drafts { margin:12px 8px; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.directory-drafts { padding-top:12px; border-top:1px solid var(--border-color-light); }
 .configuration-content { min-width:0; }.configuration-empty, .current-config-empty { padding:60px 14px; color:var(--text-color-secondary); text-align:center; font-size:13px; }.configuration-connection { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:12px; color:var(--text-color-secondary); font-size:12px; }.configuration-connection details { min-width:0; }.configuration-connection summary { cursor:pointer; }.environment-source { margin:4px 0 16px; color:var(--text-color-secondary); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }.environment-source code { margin-left:6px; }

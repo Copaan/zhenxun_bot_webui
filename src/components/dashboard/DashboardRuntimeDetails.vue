@@ -40,7 +40,7 @@
             </el-dropdown>
           </div>
         </div>
-        <p class="detail-feedback">{{ logNotice }} · 页面隐藏时暂停实时流；完整记录请下载今日日志。</p>
+        <p class="detail-feedback">{{ logNotice }}，切离标签页时暂停；完整记录请点“导出”。</p>
         <div ref="logBox" class="log-box" :style="{ fontSize: `${(12 * logScale) / 100}px` }">
           <div v-if="!logs.length" class="detail-feedback">等待新的运行日志</div>
           <div v-for="item in logs" :key="item.id" v-html="item.html"></div>
@@ -74,7 +74,7 @@ export default {
     logExpanded: false,
     autoScroll: localStorage.getItem(LOG_AUTO_SCROLL_KEY) !== "0",
     exporting: false,
-    logNotice: "仅保留最近日志",
+    logNotice: "仅保留最近 150 条",
     ansi: new AnsiUp(),
   }),
   computed: {

@@ -2,8 +2,7 @@
   <div class="ai-social">
     <div class="zx-section-heading">
       <div>
-        <h2>表情库</h2>
-        <p>AI 会收藏群里的表情包并在合适时发送，开启“偷表情”后还会自动收集；也可以手动上传 png / jpg / gif / webp（单张不超过 15MB）。备注和适用场合写得越准，AI 用得越恰当；没有备注的可在“聊天设置”中开启自动补写。共 {{ total }}<template v-if="stickerLimit"> / {{ stickerLimit }}</template> 个<template v-if="blocked">，{{ blocked }} 张设为不再收集（<el-button type="text" size="mini" @click="clearBlocks">清空</el-button>）</template>。</p>
+        <p>支持 PNG、JPG、GIF、WebP，单张不超过 15 MB。共 {{ total }}<template v-if="stickerLimit"> / {{ stickerLimit }}</template> 个<template v-if="blocked">，{{ blocked }} 张设为不再收集（<el-button type="text" size="mini" @click="clearBlocks">清空</el-button>）</template>。</p>
       </div>
       <div class="heading-actions">
         <el-input v-model="stickerQuery" size="small" clearable placeholder="搜索备注、标签、场合" class="search" @change="resetStickerPage" />
@@ -19,7 +18,7 @@
           </el-dropdown-menu>
         </el-dropdown>
         <el-button size="small" icon="el-icon-download" :loading="importing" @click="importQQ">从 QQ 收藏导入</el-button>
-        <el-button size="small" icon="el-icon-upload2" :loading="uploading" @click="$refs.file.click()">上传</el-button>
+        <el-button size="small" icon="el-icon-upload2" :loading="uploading" @click="$refs.file.click()">上传表情</el-button>
         <input ref="file" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" class="file-input" @change="upload" />
       </div>
     </div>
@@ -65,7 +64,7 @@
         <el-form-item label="备注"><el-input v-model="stickerForm.remark" maxlength="64" show-word-limit placeholder="表情的意思" /></el-form-item>
         <el-form-item label="标签">
           <el-select v-model="stickerForm.tags" multiple filterable allow-create default-first-option :multiple-limit="10" placeholder="选择已有标签，或输入后回车" no-data-text="暂无已加载标签，可输入后回车创建" class="full"><el-option v-for="tag in tagOptions" :key="tag" :label="tag" :value="tag" /></el-select>
-          <small class="muted">候选来自当前页和此表情；也可直接输入新标签。</small>
+          <small class="muted">候选仅含当前页已有标签。</small>
         </el-form-item>
         <el-form-item label="适用场合"><el-input v-model="stickerForm.usage" type="textarea" :autosize="{ minRows: 4, maxRows: 9 }" maxlength="255" show-word-limit /></el-form-item>
       </el-form>

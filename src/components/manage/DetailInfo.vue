@@ -174,7 +174,7 @@
             </div>
           </div>
 
-          <div class="flex items-center justify-between mb-6">
+          <div v-if="menuAvailable('/plugin-policy')" class="flex items-center justify-between mb-6">
             <span :style="{ color: 'var(--el-text-color-regular)' }"
               >插件与被动:</span
             >
@@ -221,6 +221,7 @@ import { getChartOption } from "@/utils/template"
 export default {
   components: { CuteButton },
   name: "DetailInfo",
+  inject: { menuAvailable: { default: () => () => true } },
   data() {
     return {
       emptyDetailUrl,
@@ -231,7 +232,7 @@ export default {
       botId: null,
       detailType: null,
       likePluginChart: null,
-      destroyed: false,
+      destroyed: false, detailRead: 0,
     }
   },
   created() {
@@ -273,12 +274,14 @@ export default {
     },
     getFriend(user_id) {
       if (!this.botId) return
+      const seq = ++this.detailRead
       const loading = this.getLoading(".detail-info")
 
       this.getRequest(`${this.$root.prefix}/manage/get_friend_detail`, {
         bot_id: this.botId,
         user_id: user_id,
       }).then((resp) => {
+        if (this.destroyed || seq !== this.detailRead) return
         if (resp.suc && resp.data) {
           this.processFriendData(resp.data)
         } else {
@@ -288,12 +291,14 @@ export default {
     },
     getGroup(group_id) {
       if (!this.botId) return
+      const seq = ++this.detailRead
       const loading = this.getLoading(".detail-info")
 
       this.getRequest(`${this.$root.prefix}/manage/get_group_detail`, {
         bot_id: this.botId,
         group_id: group_id,
       }).then((resp) => {
+        if (this.destroyed || seq !== this.detailRead) return
         if (resp.suc && resp.data) {
           this.processGroupData(resp.data)
         } else {

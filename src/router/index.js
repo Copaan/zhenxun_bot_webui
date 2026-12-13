@@ -4,7 +4,8 @@ import { clearAuthToken, hasValidAuthToken } from "@/utils/auth-token"
 import { MessageBox } from "element-ui"
 import Login from "@/views/Login"
 import Home from "@/views/Home"
-import { clearDirtyStatesFor, hasDirtyState } from "@/utils/dirty-state"
+import { surfaceKey } from "@/utils/workspaces"
+import { consoleStreaming, clearDirtyStatesFor, hasDirtyState } from "@/utils/dirty-state"
 import { finishRouteProgress, startRouteProgress } from "@/utils/route-progress"
 
 const PluginManage = () =>
@@ -144,18 +145,18 @@ router.beforeEach(async (to, from, next) => {
   const hasToken = hasValidAuthToken()
 
 
-  if (to.path !== from.path && hasDirtyState(from.path)) {
+  if (surfaceKey(to) !== surfaceKey(from) && hasDirtyState(from.path)) {
     try {
       await MessageBox.confirm(
-        "当前页面有尚未保存的修改，离开后这些修改会丢失。",
+        consoleStreaming(from.path) ? "离开将结束本页接收，不会代为停止或重放任务。未保存的输入不会保留。" : "当前页面有尚未保存的修改，离开后这些修改会丢失。",
         "离开当前页面？",
         {
+          closeOnHashChange: false,
           confirmButtonText: "放弃修改并离开",
           cancelButtonText: "继续编辑",
           type: "warning",
         }
       )
-      clearDirtyStatesFor(from.path)
     } catch (error) {
       next(false)
       return
@@ -166,6 +167,7 @@ router.beforeEach(async (to, from, next) => {
     !["/", "/configure", "/connect"].includes(to.path) &&
     (!isAuthenticated || !hasToken)
   ) {
+    clearDirtyStatesFor(from.path)
     clearAuthToken()
     window.sessionStorage.removeItem("isAuthenticated")
     next({ path: "/", query: { redirect: to.fullPath } })
@@ -175,7 +177,8 @@ router.beforeEach(async (to, from, next) => {
   }
 })
 
-router.afterEach(() => {
+router.afterEach((to, from) => {
+  if (surfaceKey(to) !== surfaceKey(from)) clearDirtyStatesFor(from.path)
   finishRouteProgress()
 })
 

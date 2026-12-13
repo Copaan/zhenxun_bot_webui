@@ -5,8 +5,7 @@
   >
     <header class="zx-page-header">
       <div>
-        <h1>好友与群组</h1>
-        <p>查看好友与群组信息，处理加好友与入群请求，或直接以机器人身份发送消息。</p>
+        <h1 data-journal-label="02 / CONTACTS">好友与群组</h1>
       </div>
       <div class="zx-page-actions">
         <el-badge :value="requestCount" :hidden="requestCount <= 0">
@@ -87,7 +86,7 @@ export default {
             this.$message.error(resp.info)
           }
         }
-      )
+      ).catch(() => { /* 请求层已展示读取错误。 */ })
     },
     openRequest() {
       this.requestDialogVisible = true

@@ -2,8 +2,7 @@
   <section class="store-shell">
     <header class="store-header">
       <div>
-        <h1>插件商店</h1>
-        <p>浏览、安装和维护真寻插件</p>
+        <h1 data-journal-label="03 / CATALOGUE">发现插件</h1>
       </div>
       <el-button icon="el-icon-refresh" :loading="loading" @click="loadPlugins(true)">检查更新</el-button>
     </header>
@@ -103,7 +102,7 @@
               <el-tooltip v-if="plugin.installed && plugin.reload_support === 'hot_reloadable'" content="热重载插件" placement="top">
                 <el-button class="icon-action" icon="el-icon-refresh" circle :loading="actionId === (plugin.store_key || plugin.id) && actionType === 'reload'" :disabled="Boolean(actionId) || pluginOperation.active" @click="runAction('reload', plugin)" />
               </el-tooltip>
-              <el-tooltip v-if="!plugin.installed" :content="plugin.catalog_status === 'missing' ? '仓库中找不到目录声明的插件文件' : '安装插件'" placement="top">
+              <el-tooltip v-if="!plugin.installed" :disabled="plugin.catalog_status !== 'missing'" content="仓库中找不到目录声明的插件文件" placement="top">
                 <span><el-button type="primary" size="small" :disabled="plugin.catalog_status === 'missing' || Boolean(actionId) || pluginOperation.active" :loading="actionId === (plugin.store_key || plugin.id)" @click="runAction('install', plugin)">安装</el-button></span>
               </el-tooltip>
               <el-button v-if="plugin.installed && plugin.update_available" type="warning" size="small" :loading="actionId === (plugin.store_key || plugin.id) && actionType === 'update'" :disabled="Boolean(actionId) || pluginOperation.active" @click="runAction('update', plugin)">更新插件</el-button>
@@ -116,7 +115,7 @@
         </article>
       </div>
       <div v-else-if="!loading && !error" class="empty-state">
-        <i class="el-icon-box"></i><h2>没有符合条件的插件</h2><p>调整搜索词或筛选条件后重试</p>
+        <img :src="searchIcon" alt="" class="journal-empty-icon"><h2>{{ plugins.length ? "没有符合条件的插件" : "暂无插件" }}</h2>
       </div>
     </div>
 
@@ -138,6 +137,7 @@
 <script>
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { newOperationId, reasonText, rememberPluginOperation, storeOperationResult } from "@/utils/plugin-operation"
+import { journalAsset } from "@/utils/workspaces"
 
 const compareVersion = (left, right) => {
   const parts = (value) => String(value || "").split(/[.+-]/).map((item) => (/^\d+$/.test(item) ? Number(item) : item))
@@ -158,7 +158,7 @@ export default {
   data() {
     let source = "auto"
     try { source = localStorage.getItem("zhenxun_plugin_download_source") || "auto" } catch (_) { /* Storage may be disabled. */ }
-    return { downloadSource: ["auto", "ali", "git"].includes(source) ? source : "auto", plugins: [], loading: false, error: "", search: "", statusFilter: "all", typeFilter: "all", sortBy: "default", filtersOpen: false, page: 1, pageSize: 24, actionId: null, actionType: "", pendingActionKey: "", drawerVisible: false, selectedPlugin: null }
+    return { searchIcon: journalAsset("search.svg"), downloadSource: ["auto", "ali", "git"].includes(source) ? source : "auto", plugins: [], loading: false, error: "", search: "", statusFilter: "all", typeFilter: "all", sortBy: "default", filtersOpen: false, page: 1, pageSize: 24, actionId: null, actionType: "", pendingActionKey: "", drawerVisible: false, selectedPlugin: null }
   },
   computed: {
     pluginOperation() { return this.$store.state.pluginOperation },
@@ -256,12 +256,7 @@ export default {
         action,
         pluginName: plugin.name,
         title: runningTitles[action],
-        message: {
-          install: "请稍后，插件正在安装，请不要刷新页面",
-          update: "请稍后，插件正在更新，请不要刷新页面",
-          remove: "请稍后，插件正在卸载，请不要刷新页面",
-          reload: "请稍后，插件正在热重载，请不要刷新页面",
-        }[action],
+        message: "操作进行中，请勿刷新页面。",
       })
       try {
         const payload = action === "reload"
@@ -272,7 +267,7 @@ export default {
         if (!response.suc && ["install", "update"].includes(action) && String(response.info || "").includes("source_build_confirmation_required")) {
           const sourceConfirmed = await this.$confirmAction({
             title: "确认源码构建风险",
-            message: "该插件的依赖需要从源码构建。确认后会先在临时目录构建，构建失败时不修改插件文件和依赖；构建成功后需重启验证，失败时会回滚。是否继续？",
+            message: "依赖需从源码构建（临时目录构建，失败不改动当前环境，成功后需重启验证）。是否继续？",
             confirmButtonText: "接受风险并继续",
             cancelButtonText: "取消",
             type: "warning",
@@ -381,4 +376,8 @@ export default {
   .store-filters.is-open { display: grid; }
   .store-filters .download-source { grid-column: 1 / -1; }
 }
+.plugin-card__head { border-bottom:1px dashed var(--border-color); padding-bottom:10px; }
+.store-shell .plugin-avatar { width:64px;height:44px;position:relative;padding-left:8px;border:1px solid currentColor;border-radius:3px;font:700 22px/1 var(--journal-display);background-image:repeating-linear-gradient(135deg,transparent 0 5px,hsl(var(--hue) 38% 55% / 0.1) 5px 6px); }
+.store-shell .plugin-avatar::before {content:"";position:absolute;inset:4px auto 4px 6px;border-left:1px dashed currentColor}
+@media(max-width:560px){.store-shell .plugin-avatar{width:48px;height:36px;font-size:18px}}
 </style>

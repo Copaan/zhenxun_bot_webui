@@ -2,10 +2,10 @@
   <div class="runtime-page">
     <section class="runtime-hero" :class="`is-${overallStatus}`">
       <div>
-        <div class="eyebrow">运行概览</div>
+        <div class="journal-kicker">值班记录 / 运行总览</div>
         <h1>{{ overallTitle }}</h1>
-        <p>{{ overallDescription }}</p>
       </div>
+      <img v-if="overview && overallStatus === 'ok' && !overview.issues.length" :src="mahiroArt" class="duty-portrait" alt="" width="52" height="60">
       <div class="hero-actions">
         <span v-if="overview" class="muted">{{ updatedAt }}</span>
         <el-button
@@ -22,6 +22,40 @@
       <button type="button" @click="loadOverview(true)">重试</button>
     </div>
 
+    <div v-if="overview && (overview.issues.length || showGettingStarted)" class="summary-grid" :class="{ 'single-card': !showGettingStarted || !overview.issues.length }">
+      <section v-if="overview.issues.length" class="summary-card todo-card">
+        <div class="summary-heading">
+          <h2>待办<span v-if="overview.issues.length" class="muted"> {{ overview.issues.length }} 项</span></h2>
+        </div>
+        <div class="issue-list">
+          <article v-for="issue in visibleIssues" :key="issue.code" class="issue-row" :class="'is-' + issue.severity">
+            <i :class="issue.severity === 'critical' ? 'el-icon-circle-close' : 'el-icon-warning-outline'"></i>
+            <div><strong>{{ issue.title }}</strong><span>{{ issue.detail }}</span></div>
+            <el-button v-if="menuAvailable($router.resolve(issue.action_route).route.path)" type="text" @click="goTo(issue.action_route)">{{ issue.action_label }}</el-button>
+          </article>
+        </div>
+        <el-button v-if="overview.issues.length > 3" type="text" class="issues-toggle" :aria-expanded="String(issuesExpanded)" @click="issuesExpanded = !issuesExpanded">
+          {{ issuesExpanded ? '收起' : '展开其余 ' + (overview.issues.length - 3) + ' 项' }}
+        </el-button>
+      </section>
+      <section v-if="showGettingStarted" class="summary-card getting-started">
+        <div class="summary-heading">
+          <h2>快速开始</h2>
+          <span class="muted">{{ gettingStartedDone }} / {{ gettingStarted.length }} 已完成</span>
+        </div>
+        <ul class="start-list">
+          <li v-for="item in incompleteGettingStarted" :key="item.key" class="start-row">
+            <div><strong>{{ item.title }}</strong><span v-if="item.detail">{{ item.detail }}</span></div>
+            <el-button type="text" @click="goTo(item.route)">{{ item.action }}</el-button>
+          </li>
+        </ul>
+        <div class="summary-footer">
+          <el-button v-if="menuAvailable('/ai/chat')" type="text" @click="goTo('/ai/chat?tab=persona')">聊天人设设置</el-button>
+          <el-button type="text" class="start-hide" @click="hideGettingStarted">不再显示</el-button>
+        </div>
+      </section>
+    </div>
+
     <section v-if="overview" class="service-strip" aria-label="核心服务状态">
       <div v-for="service in services" :key="service.key" class="service-item">
         <span class="status-dot" :class="`is-${service.status}`"></span>
@@ -32,41 +66,6 @@
         <span v-if="service.meta" class="muted">{{ service.meta }}</span>
       </div>
     </section>
-
-    <div v-if="overview" class="summary-grid" :class="{ 'single-card': !showGettingStarted }">
-      <section v-if="showGettingStarted" class="summary-card getting-started">
-        <div class="summary-heading">
-          <h2>快速开始</h2>
-          <span class="muted">{{ gettingStartedDone }} / {{ gettingStarted.length }} 已完成</span>
-        </div>
-        <ul class="start-list">
-          <li v-for="item in incompleteGettingStarted" :key="item.key" class="start-row">
-            <div><strong>{{ item.title }}</strong><span>{{ item.detail }}</span></div>
-            <el-button type="text" @click="goTo(item.route)">{{ item.action }}</el-button>
-          </li>
-        </ul>
-        <div class="summary-footer">
-          <el-button type="text" @click="goTo('/ai/chat')">聊天唤醒与人设设置</el-button>
-          <el-button type="text" class="start-hide" @click="hideGettingStarted">不再显示</el-button>
-        </div>
-      </section>
-      <section class="summary-card todo-card" :class="{ 'is-empty': !overview.issues.length }">
-        <div class="summary-heading">
-          <h2>待办<span v-if="overview.issues.length" class="muted"> {{ overview.issues.length }} 项</span></h2>
-          <span v-if="!overview.issues.length" class="no-issues">当前没有待办</span>
-        </div>
-        <div v-if="overview.issues.length" class="issue-list">
-          <article v-for="issue in visibleIssues" :key="issue.code" class="issue-row" :class="'is-' + issue.severity">
-            <i :class="issue.severity === 'critical' ? 'el-icon-circle-close' : 'el-icon-warning-outline'"></i>
-            <div><strong>{{ issue.title }}</strong><span>{{ issue.detail }}</span></div>
-            <el-button type="text" @click="goTo(issue.action_route)">{{ issue.action_label }}</el-button>
-          </article>
-        </div>
-        <el-button v-if="overview.issues.length > 3" type="text" class="issues-toggle" :aria-expanded="String(issuesExpanded)" @click="issuesExpanded = !issuesExpanded">
-          {{ issuesExpanded ? '收起' : '展开其余 ' + (overview.issues.length - 3) + ' 项' }}
-        </el-button>
-      </section>
-    </div>
 
     <section v-if="overview" class="page-section">
       <div class="section-heading">
@@ -87,7 +86,7 @@
         </article>
       </div>
       <div v-else class="empty-state">
-        <i class="el-icon-connection"></i>还没有机器人连接，WebUI其他管理功能仍可使用。
+        <img class="journal-empty-icon" :src="offlineIcon" alt="">暂无机器人连接
       </div>
     </section>
 
@@ -97,7 +96,7 @@
       </div>
       <dashboard-analytics v-if="analyticsVisible" />
       <el-button v-else-if="metricsSettled && (loadError || (!supportsObserver && overview))" @click="showAnalytics">加载统计</el-button>
-      <div v-else class="empty-state">进入可视区域后加载统计数据</div>
+      <div v-else class="empty-state">加载中…</div>
     </section>
 
     <section class="details-section">
@@ -115,6 +114,7 @@
 
 <script>
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
+import { journalAsset } from "@/utils/workspaces"
 const DashboardAnalytics = () =>
   import("@/components/dashboard/DashboardAnalytics.vue")
 const DashboardRuntimeDetails = () =>
@@ -123,8 +123,11 @@ const GETTING_STARTED_KEY = "zhenxunGettingStartedHidden"
 
 export default {
   name: "MainDashboard",
+  inject: { menuAvailable: { default: () => () => true } },
   components: { DashboardAnalytics, DashboardRuntimeDetails },
   data: () => ({
+    mahiroArt: journalAsset("mahiro.svg"),
+    offlineIcon: journalAsset("offline.svg"),
     overview: null,
     metrics: { chat_day: null, call_day: null },
     metricsPending: false,
@@ -157,16 +160,10 @@ export default {
       return this.overview?.overall_status || "loading"
     },
     overallTitle() {
-      if (!this.overview) return "正在检查运行状态"
+      if (!this.overview) return this.loadError ? "未能读取运行状态" : "正在检查运行状态"
       if (this.overview.overall_status === "critical") return "有核心服务需要处理"
       if (this.overview.overall_status === "warning") return "真寻正在运行，有事项需要留意"
       return "真寻运行正常"
-    },
-    overallDescription() {
-      if (!this.overview) return "正在读取数据库、缓存和协议连接状态。"
-      return this.overview.overall_status === "ok"
-        ? "核心服务和机器人连接均已就绪。"
-        : "按照下方待办逐项处理即可，不需要在多个页面间查找状态。"
     },
     botName() {
       return this.overview?.getting_started?.self_nickname || "真寻"
@@ -174,10 +171,10 @@ export default {
     gettingStarted() {
       const state = this.overview?.getting_started || {}
       return [
-        { key: "bot", title: "连接 QQ", detail: `用 NapCat 等协议端或 QQ 官方机器人接入，让${this.botName}收发消息。`, done: !!this.overview?.bots.length, action: "去接入", route: "/protocol" },
-        { key: "ai", title: "接入 AI 模型", detail: "选择厂商并填入 API Key，设置默认对话模型。", done: !!state.ai_ready, action: "去配置", route: "/ai" },
-        { key: "superusers", title: "设置超级用户", detail: "填写你自己的 QQ 号，就能在聊天中使用管理指令。", done: !!state.superusers, action: "去设置", route: "/system" },
-      ]
+        { key: "bot", title: "连接 QQ", detail: "支持 NapCat 等 OneBot 协议端或 QQ 官方机器人", done: !!this.overview?.bots.length, action: "去接入", route: "/protocol" },
+        { key: "ai", title: "接入 AI 模型", detail: "", done: !!state.ai_ready, action: "去配置", route: "/ai" },
+        { key: "superusers", title: "设置超级用户", detail: "填 QQ 号后可在聊天中使用管理指令", done: !!state.superusers, action: "去设置", route: "/system" },
+      ].filter(item => this.menuAvailable(item.route))
     },
     gettingStartedDone() {
       return this.gettingStarted.filter((item) => item.done).length
@@ -429,8 +426,6 @@ export default {
 .summary-footer { margin-top: 8px; }
 .summary-footer .el-button, .issues-toggle { padding: 4px 0; font-size: 12px; }
 .summary-footer .start-hide { color: var(--text-color-secondary); }
-.todo-card.is-empty .summary-heading { margin-bottom: 0; }
-.no-issues { color: var(--text-color-secondary); font-size: 13px; }
 .issues-toggle { margin-top: 10px; }
 .summary-card .issue-row { min-height: 0; padding: 10px 0; gap: 8px; font-size: 13px; }
 .summary-card .issue-row > i { font-size: 16px; }
@@ -439,4 +434,7 @@ export default {
 .summary-card .issue-row:last-child, .start-row:last-child { border-bottom: 0; }
 .start-row .el-button { flex-shrink: 0; font-size: 12px; }
 @media (max-width: 900px) { .summary-grid { grid-template-columns: minmax(0, 1fr); } }
+.duty-portrait { margin-left:auto; object-fit:contain; align-self:flex-end; }
+@media(max-width:700px){.runtime-hero{position:relative}.duty-portrait{position:absolute;top:12px;right:12px;width:32px;height:38px}.runtime-hero.is-ok h1{padding-right:36px}}
+@media(min-width:901px){.single-card .start-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}.single-card .start-row{border-bottom:0}}
 </style>

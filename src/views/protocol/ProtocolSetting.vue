@@ -1,7 +1,7 @@
 <template>
   <main class="zx-page protocol-page" v-loading="loading">
     <header class="zx-page-header">
-      <div><h1>机器人接入</h1><p>扫码或手动接入 QQ 官方机器人，管理 OneBot 连接，查看 Telegram 状态。</p></div>
+      <div><h1 data-journal-label="02 / CONNECTIONS">机器人接入</h1></div>
       <div class="overall-status" :class="{ online: hasAnyConnection }"><span></span>{{ hasAnyConnection ? "已有机器人在线" : "暂无机器人在线" }}</div>
     </header>
 
@@ -14,20 +14,20 @@
     </nav>
 
     <section v-if="selectedPlatform === 'onebot_v11'" key="onebot" class="configuration-section">
-      <div class="section-heading"><div><h2>OneBot V11</h2><p>协议端使用反向 WebSocket 主动连接真寻。</p></div><el-tag type="primary" effect="plain">反向 WebSocket</el-tag></div>
+      <div class="section-heading"><div><h2>OneBot V11</h2></div><el-tag type="primary" effect="plain">反向 WebSocket</el-tag></div>
       <div class="endpoint-section">
         <div class="endpoint-heading"><h3>当前运行连接地址</h3><el-button size="small" icon="el-icon-refresh" :loading="statusLoading" @click="loadStatus">刷新状态</el-button></div>
         <div class="copy-field"><code>{{ onebotWebSocketUrl }}</code><el-button size="small" icon="el-icon-document-copy" :disabled="!canCopyEndpoint" @click="copyText(onebotWebSocketUrl)">复制</el-button></div>
-        <p class="field-help">{{ endpointSource }} · DNS、网络及客户端信任未验证</p>
+        <p class="field-help">{{ endpointSource }}</p>
         <el-alert v-if="onebotEndpointWarning" :title="onebotEndpointWarning" type="warning" show-icon :closable="false" />
-        <p v-if="endpoint.scheme === 'wss'" class="field-help">已启用 HTTPS：协议端必须使用 wss:// 连接本端口，ws:// 与 HTTP 兼容入口都无法接入 OneBot。协议端需信任证书，自签或私有 CA 证书可为 NapCat 等 Node.js 协议端设置环境变量 NODE_EXTRA_CA_CERTS=CA 证书路径。</p>
+        <p v-if="endpoint.scheme === 'wss'" class="field-help">已启用 HTTPS，仅支持 wss://。自签或私有 CA 请为 NapCat 等设置 NODE_EXTRA_CA_CERTS=&lt;CA路径&gt;。</p>
       </div>
       <div v-if="endpoint.certificate_candidates && endpoint.certificate_candidates.length" class="endpoint-section">
         <h3>证书域名候选</h3>
-        <p class="field-help">DNS、网络及客户端信任未验证。域名需在协议端解析到本机；直接使用 WSS，不依赖 308。</p>
+        <p class="field-help">域名需在协议端解析到本机，并直接使用 wss:// 连接。</p>
         <div v-for="candidate in endpoint.certificate_candidates" :key="candidate.url" class="candidate-row">
           <code>{{ candidate.url }}</code>
-          <div class="candidate-actions"><el-button size="small" icon="el-icon-document-copy" :disabled="!candidate.certificate_valid_now || !candidate.certificate_name_match" @click="copyText(candidate.url)">复制</el-button><el-button size="small" icon="el-icon-edit" :disabled="saving" @click="onebotHost = candidate.connection_host">选入草稿</el-button></div>
+          <div class="candidate-actions"><el-button size="small" icon="el-icon-document-copy" :disabled="!candidate.certificate_valid_now || !candidate.certificate_name_match" @click="copyText(candidate.url)">复制</el-button><el-button size="small" icon="el-icon-edit" :disabled="saving" @click="onebotHost = candidate.connection_host">填入主机</el-button></div>
         </div>
       </div>
       <p v-if="endpoint.certificate_wildcards && endpoint.certificate_wildcards.length" class="field-help">通配符证书：{{ endpoint.certificate_wildcards.join('、') }}，请填写匹配的具体子域名，不能直接使用 * 连接。</p>
@@ -46,7 +46,7 @@
     </section>
 
     <section v-else-if="selectedPlatform === 'telegram'" key="telegram" class="configuration-section">
-      <div class="section-heading"><div><h2>Telegram</h2><p>通过 Telegram Bot API 接入，配置写在 .env 中，修改后需重启生效。</p></div><el-tag :type="status.telegram_connected ? 'success' : status.telegram_enabled ? 'warning' : 'info'" effect="plain">{{ telegramStatus }}</el-tag></div>
+      <div class="section-heading"><div><h2>Telegram</h2></div><el-tag :type="status.telegram_connected ? 'success' : status.telegram_enabled ? 'warning' : 'info'" effect="plain">{{ telegramStatus }}</el-tag></div>
       <div v-if="telegramConnections.length" class="connected-list">
         <div class="section-heading compact"><div><h3>在线机器人</h3></div><el-button size="small" icon="el-icon-refresh" :loading="statusLoading" @click="loadStatus">刷新</el-button></div>
         <div class="connection-row" v-for="bot in telegramConnections" :key="bot.self_id">
@@ -67,7 +67,7 @@
       <div class="adapter-controls telegram-controls">
         <span>{{ telegramEnabled ? "Telegram 适配器已启用" : "Telegram 适配器已停用" }}</span>
         <el-switch v-model="telegramEnabled" />
-        <el-button size="small" type="primary" :loading="saving" :disabled="!configuration.revision" @click="saveConfiguration">保存状态</el-button>
+        <el-button size="small" type="primary" :loading="saving" :disabled="!configuration.revision" @click="saveConfiguration">保存配置</el-button>
       </div>
     </section>
 
@@ -88,12 +88,12 @@
           <el-switch v-model="qqForm.enabled" />
           <el-tooltip content="被动回复的次数或时限用尽后，改为发送主动消息，受 QQ 主动消息额度限制。" placement="bottom"><span class="proactive-label">主动消息兜底 <i class="el-icon-question"></i></span></el-tooltip>
           <el-switch v-model="qqForm.proactive_fallback" />
-          <el-button size="small" type="primary" :loading="saving" :disabled="!configuration.revision" @click="saveConfiguration">保存状态</el-button>
+          <el-button size="small" type="primary" :loading="saving" :disabled="!configuration.revision" @click="saveConfiguration">保存配置</el-button>
         </div>
       </div>
 
       <div v-if="configuredBotRows.length" class="connected-list">
-        <div class="section-heading compact"><div><h3>已配置机器人</h3><p>状态、公开身份与QQ官方公共错误诊断。</p></div><el-button size="small" icon="el-icon-refresh" :loading="statusLoading" @click="loadStatus">刷新</el-button></div>
+        <div class="section-heading compact"><div><h3>已配置机器人</h3></div><el-button size="small" icon="el-icon-refresh" :loading="statusLoading" @click="loadStatus">刷新</el-button></div>
         <div class="connection-row" v-for="bot in configuredBotRows" :key="bot.app_id">
           <el-avatar :size="34" :src="bot.avatar_url || logoUrl" icon="el-icon-user-solid" />
           <span class="connection-identity"><strong>{{ bot.username || bot.app_id }}</strong><small>{{ bot.app_id }}</small></span>
@@ -111,27 +111,26 @@
         <div class="scan-copy">
           <el-tag size="mini" type="success" effect="plain">推荐</el-tag>
           <h2>扫码接入 QQ 官方机器人</h2>
-          <p>使用手机 QQ 扫码，选择或创建机器人。完成后真寻会保存凭据，并通过官方 WebSocket 长连接接收消息。</p>
-          <ul><li>无需填写 AppID、Secret 或 Gateway 地址</li><li>凭据仅由 QQ 官方服务与当前真寻实例处理</li></ul>
+          <p>用手机 QQ 扫码选择或创建机器人，绑定后自动通过 WebSocket 接入。</p>
         </div>
         <el-button type="primary" icon="el-icon-full-screen" aria-label="扫码接入" :loading="registration.starting" @click="startRegistration">扫码接入</el-button>
       </div>
 
       <div v-else class="manual-settings">
-            <div class="section-heading"><div><h2>手动接入 QQ 官方机器人</h2><p>填写开放平台凭据，并选择官方 WebSocket 长连接或 Webhook。</p></div></div>
+            <div class="section-heading"><div><h2>手动接入 QQ 官方机器人</h2></div></div>
             <el-form :model="qqForm" label-position="top">
               <div v-if="hasWebhookBots" class="form-grid">
                 <el-form-item label="Webhook 模式"><el-radio-group v-model="qqForm.webhook_mode" size="small"><el-radio-button label="external">自行 HTTPS 反代</el-radio-button><el-radio-button label="builtin_https">内置 HTTPS</el-radio-button></el-radio-group></el-form-item>
                 <el-form-item label="公网 HTTPS 基础地址"><el-input v-model.trim="qqForm.public_base_url" placeholder="https://bot.example.com" /><p class="field-help">不要填写 <code>/qq/webhook</code>，系统会自动拼接。</p></el-form-item>
               </div>
-              <div class="bot-list-heading"><div><h3>机器人凭据</h3><p>WebSocket 会自动获取 Gateway。</p></div><el-button size="small" icon="el-icon-plus" @click="addBot">添加 Bot</el-button></div>
+              <div class="bot-list-heading"><div><h3>机器人凭据</h3></div><el-button size="small" icon="el-icon-plus" @click="addBot">添加 Bot</el-button></div>
               <div class="bot-grid">
                 <article v-for="(bot, index) in qqForm.bots" :key="bot.localKey" class="bot-entry">
                   <header><strong>Bot {{ index + 1 }}</strong><el-button type="text" class="danger-text" icon="el-icon-delete" :loading="bot.removing" @click="removeBot(bot, index)">移除</el-button></header>
-                  <el-form-item label="连接方式"><el-radio-group v-model="bot.use_websocket" size="small"><el-radio-button :label="true">WebSocket</el-radio-button><el-radio-button :label="false">Webhook</el-radio-button></el-radio-group><p class="field-help">Gateway 由 QQ 自动下发，不需要手动填写链接。</p></el-form-item>
+                  <el-form-item label="连接方式"><el-radio-group v-model="bot.use_websocket" size="small"><el-radio-button :label="true">WebSocket</el-radio-button><el-radio-button :label="false">Webhook</el-radio-button></el-radio-group></el-form-item>
                   <el-form-item label="事件订阅（WebSocket）">
                     <el-checkbox v-for="option in qqIntentOptions" :key="option.key" v-model="bot.intent[option.key]">{{ option.label }}</el-checkbox>
-                    <p class="field-help">{{ bot.use_websocket ? "只接收勾选的事件；保存后需要重启 Worker。" : "Webhook 订阅由 QQ 开放平台管理，以下 WS 设置保留但不生效。" }}</p>
+                    <p class="field-help">{{ bot.use_websocket ? "仅接收勾选事件，保存后需重启生效。" : "Webhook 模式请在 QQ 开放平台管理订阅，此处设置不生效。" }}</p>
                   </el-form-item>
                   <el-form-item label="WebSocket 分片">
                     <el-switch :value="Boolean(bot.shard)" @change="$set(bot, 'shard', $event ? [0, 1] : null)" />
@@ -154,7 +153,7 @@
               </div>
             </el-form>
             <div v-if="hasWebhookBots" class="callback-panel" :class="{ ready: callbackReady }"><div class="callback-state"><i :class="callbackReady ? 'el-icon-circle-check' : 'el-icon-warning-outline'"></i></div><div><strong>Webhook 入口状态</strong><p>{{ callbackDescription }}</p><p>运行配置：{{ status.qq_webhook_callback_url ? '已配置' : '未配置' }} · 入口：{{ status.qq_webhook_mode === 'external' ? '外部反代未验证' : status.qq_webhook_ingress?.state === 'ready' ? '已监听' : '未确认监听' }} · 账号：{{ status.qq_bots.some(bot => bot.mode === 'webhook' && bot.connected) ? '已连接' : '未连接' }} · 公网验证：未知</p><code v-if="callbackUrl">{{ callbackUrl }}</code></div><el-button v-if="callbackUrl" size="small" icon="el-icon-document-copy" @click="copyText(callbackUrl)">复制回调地址</el-button></div>
-            <div class="manual-actions"><span>配置会先保存，是否立即重启将由你确认；禁用 QQ 时会保留原有凭据。</span><el-button type="primary" :loading="saving" :disabled="!configuration.revision" @click="saveConfiguration">保存配置</el-button></div>
+            <div class="manual-actions"><span>停用适配器时保留原有凭据。</span><el-button type="primary" :loading="saving" :disabled="!configuration.revision" @click="saveConfiguration">保存配置</el-button></div>
       </div>
       </template>
     </section>
@@ -163,7 +162,7 @@
       <div class="qr-dialog-body">
         <div v-if="registration.status === 'completed'" class="registered-bot"><el-avatar :size="72" :src="registration.bot.avatar_url || logoUrl" icon="el-icon-user-solid" /><strong>{{ registration.bot.username || registration.bot.app_id }}</strong><span>AppID：{{ registration.bot.app_id }}</span></div>
         <div v-else class="qr-frame" :class="registration.status"><img v-if="registration.qrDataUrl" :src="registration.qrDataUrl" alt="QQ 官方机器人绑定二维码" /><i v-else-if="registration.starting" class="el-icon-loading"></i><i v-else class="el-icon-warning-outline"></i></div>
-        <h3>{{ registrationTitle }}</h3><p>{{ registrationDescription }}</p>
+        <h3>{{ registrationTitle }}</h3><p v-if="registrationDescription">{{ registrationDescription }}</p>
         <el-alert v-if="registration.error" type="error" :closable="false" :title="registration.error" />
         <el-button v-if="registration.qrUrl && registration.status === 'pending'" type="text" @click="openRegistrationUrl">在当前设备打开 QQ 绑定页</el-button>
       </div>
@@ -179,10 +178,10 @@ import { apiErrorDetail, apiErrorDiagnostic } from "@/utils/api-error"
 import { handleApplyResult, notifyRestartStatusChanged } from "@/utils/apply-result"
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import { TLS_ACCEPT, uploadTlsFile } from "@/utils/tls-upload"
-import logoUrl from "@/assets/image/logo.png"
 import {
   requestRestartWithRecovery,
 } from "@/utils/restart-flow"
+import { journalAsset } from "@/utils/workspaces"
 
 let botKey = 0
 const emptyBot = () => ({ localKey: `bot-${++botKey}`, id: "", secret: "", use_websocket: true, intent: { c2c_group_at_messages: true, at_messages: false, guild_messages: false, direct_message: false, interaction: false, group_members: false }, shard: null, saved: false, probing: false, removing: false, probeResult: "", probeError: null })
@@ -205,7 +204,7 @@ export default {
       ],
       status: { onebot_v11_connected: false, qq_official_enabled: false, qq_official_connected: false, telegram_enabled: false, telegram_connected: false, qq_webhook_mode: "external", qq_webhook_callback_url: null, connections: [], qq_bots: [], onebot_v11_reverse_ws_path: "/onebot/v11/ws", qq_webhook_path: "/qq/webhook" },
       configuration: { revision: "", launcher_managed: false, onebot: { access_token: "" }, qq: { bots: [] } },
-      onebotToken: "", onebotHost: "", qqSetupMode: "scan", qqWorkspace: "connection", logoUrl, registration: emptyRegistration(), registrationTimer: null,
+      onebotToken: "", onebotHost: "", qqSetupMode: "scan", qqWorkspace: "connection", logoUrl: journalAsset("bot-mark.svg"), registration: emptyRegistration(), registrationTimer: null,
       telegramEnabled: false,
       qqForm: { enabled: false, proactive_fallback: true, bots: [], webhook_mode: "external", public_base_url: "", listen_host: "0.0.0.0", listen_port: 443, tls_certfile: "", tls_keyfile: "" },
       originalProtocol: "",
@@ -248,7 +247,7 @@ export default {
     callbackReady() { return Boolean(this.callbackUrl && this.status.qq_webhook_ingress?.state === "ready" && this.status.qq_bots.some((bot) => bot.mode === "webhook" && bot.connected)) },
     callbackDescription() { if (!this.status.qq_official_enabled) return "QQ适配器尚未启用，已保存的修改需要重启生效。"; if (!this.status.qq_webhook_callback_url) return "当前运行配置没有公网回调地址。"; if (this.status.qq_webhook_mode === "external") return "外部HTTPS反代状态尚未验证；账号在线不代表公网回调可达。"; if (this.status.qq_webhook_ingress?.state !== "ready") return "内置HTTPS入口尚未确认监听，请检查生命周期中的入口状态。"; if (!this.callbackReady) return "内置HTTPS入口已监听，Webhook账号尚未就绪。"; return "内置HTTPS入口已监听且Webhook账号在线；公网DNS、证书信任与平台回调仍需验证。" },
     registrationTitle() { return { pending: "等待扫码", completed: "机器人接入成功", expired: "二维码已过期", error: "接入未完成" }[this.registration.status] || "正在创建二维码" },
-    registrationDescription() { if (this.registration.status === "completed" && !this.registration.restartRequired) return "配置已安全保存，无需重启即可生效。"; if (this.registration.status === "completed") return this.registration.restartAvailable ?"配置已安全保存。可以立即重启，也可以稍后从顶部重启真寻。" : "配置已安全保存，请手动重启真寻后连接机器人。"; if (this.registration.status === "expired") return "请重新生成二维码后再扫描。"; if (this.registration.status === "error") return "可以重试当前操作或重新生成二维码。"; return "使用手机 QQ 扫描二维码，并按页面提示选择或创建机器人。" },
+    registrationDescription() { if (this.registration.status === "completed" && !this.registration.restartRequired) return "配置已保存，已生效。"; if (this.registration.status === "completed") return "配置已保存，重启后生效。"; if (this.registration.status === "expired" || this.registration.status === "error") return ""; return "使用手机 QQ 扫描二维码，并按页面提示选择或创建机器人。" },
   },
   async mounted() { await Promise.all([this.loadConfiguration(), this.loadStatus()]) },
   beforeDestroy() { this.statusSequence++; this.configurationSequence++; this.registrationSequence++; this.clearRegistrationTimer(); void this.cancelRegistrationSession(); clearDirtyState("protocol-configuration") },

@@ -18,8 +18,8 @@
       <div id="chat" class="chat-body">
         <p v-if="historyError" class="history-error">{{ historyError }} <el-button type="text" size="mini" :loading="historyLoading" @click="loadHistory(true)">重试</el-button></p>
         <p v-if="historyNote" class="history-note">{{ historyNote }}</p>
-        <p v-if="historyLoading" class="chat-placeholder">正在读取当前 Bot、当前群最近的已存消息…</p>
-        <p v-if="!msgList.length && !historyLoading" class="chat-placeholder">{{ chatInfo.group_id ? "暂无已存消息，实时消息会继续显示。" : "私聊显示打开本页后收到和发出的消息。" }}</p>
+        <p v-if="historyLoading" class="chat-placeholder">正在读取最近消息…</p>
+        <p v-if="!msgList.length && !historyLoading" class="chat-placeholder">{{ chatInfo.group_id ? "暂无历史消息" : "私聊仅显示打开本页后的实时消息" }}</p>
         <div
           v-for="(data, index) in msgList"
           :key="index"
@@ -64,6 +64,7 @@
 </template>
 
 <script>
+import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import emptyChatUrl from "@/assets/image/empty1.png"
 import { apiErrorDetail } from "@/utils/api-error"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
@@ -74,7 +75,7 @@ export default {
   data() {
     return {
       emptyChatUrl,
-      message: "",
+      drafts: {},
       isStartChat: false,
       chatInfo: {},
       chatId: "default",
@@ -82,6 +83,11 @@ export default {
     }
   },
   computed: {
+    recipient() { return this.chatInfo.group_id ? `group:${this.chatInfo.group_id}` : `user:${this.chatInfo.user_id}` },
+    message: {
+      get() { return this.drafts[this.recipient] || "" },
+      set(text) { this.setDraft(this.recipient, text) },
+    },
     msgList() {
       return this.$store.state.chatObj[this.chatId]?.msgList || []
     },
@@ -106,6 +112,7 @@ export default {
     if (this.botInfo.self_id) this.$store.dispatch("initChatSocket")
   },
   beforeDestroy() {
+    clearDirtyState(`contact-drafts-${this._uid}`)
     window.removeEventListener("zhenxun-websocket-state", this._chatSocketState)
     this.disposed = true; this._invalidateHistory()
     document.removeEventListener("visibilitychange", this._historyVisibility)
@@ -129,13 +136,20 @@ export default {
         const items = (response.data.items || []).map(item => item.isSelf ? { ...item, name: bot.nickname || item.name, ava_url: bot.ava_url || item.ava_url } : item)
         this.$store.commit("MERGE_CHAT_HISTORY", { chatId, items })
         this._historyTimes.set(chatId, Date.now())
-        this.historyNote = response.data.recording_enabled ? "显示最近 50 条已存消息及实时消息；未入库或已清理的内容不包含在内。" : "消息存储当前关闭；仅显示已有记录及本页实时消息。"
+        this.historyNote = response.data.recording_enabled ? "仅显示最近 50 条已存消息及实时消息" : "消息存储已关闭，仅显示已有记录及本页实时消息"
       } catch (error) { if (current()) this.historyError = apiErrorDetail(error, "历史读取失败，实时消息不受影响。") }
       finally { if (!this.disposed && request === this.historyRequest) this.historyLoading = false }
+    },
+    setDraft(recipient, text) {
+      if (text) this.$set(this.drafts, recipient, text)
+      else this.$delete(this.drafts, recipient)
+      const hasContent = Object.values(this.drafts).some((item) => String(item || "").trim())
+      setDirtyState(`contact-drafts-${this._uid}`, hasContent)
     },
     async sendMessage() {
       if (!this.message.trim() || !this.botInfo.self_id) return
 
+      const recipient = this.recipient, submitted = this.message
       const loading = this.getLoading(".chat-input")
 
       try {
@@ -143,10 +157,10 @@ export default {
           this.botInfo,
           this.chatInfo.group_id,
           this.chatInfo.user_id,
-          this.message
+          submitted
         ).catch(() => null)
         if (!resp?.suc || resp.warning) return
-        this.message = ""
+        if (!this.disposed && this.drafts[recipient] === submitted) this.setDraft(recipient, "")
         this.$nextTick(this.scrollToBottom)
       } finally {
         loading.close()
@@ -187,8 +201,8 @@ export default {
       const result = await this.$confirmAction({
         title: "清空本地消息",
         message: `只清空当前页面缓存的消息，不会删除服务器上的聊天记录。确认清空？`,
-        cancelButtonText: "我再想想",
-        confirmButtonText: "清空内容",
+        cancelButtonText: "取消",
+        confirmButtonText: "确认清空",
       })
       if (result && !this.disposed && chatId === this.chatId) {
         this._invalidateHistory()

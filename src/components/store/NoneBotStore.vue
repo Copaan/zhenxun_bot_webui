@@ -2,8 +2,7 @@
   <section class="nonebot-store">
     <header class="store-header">
       <div>
-        <h1>NoneBot 官方插件</h1>
-        <p>优先复用现有依赖，确认摘要后应用；可热加载时直接生效，否则重启验证</p>
+        <h1 data-journal-label="03 / CATALOGUE">发现插件</h1>
       </div>
       <el-button icon="el-icon-refresh" :loading="loading" @click="loadPlugins(true)">检查更新</el-button>
     </header>
@@ -47,11 +46,11 @@
 
     <el-alert v-if="registryMeta.unavailable" title="远端目录暂不可用，仍可管理和卸载本地托管插件。" type="warning" :closable="false" />
     <el-alert v-if="environment && environment.orm_manual" title="等待控制台处理外部数据库结构" type="warning" :closable="false">
-      <p>停止本实例并完成数据库备份后，在 {{ environment.orm_manual.working_directory }} 执行以下命令，完成后重新启动。命令使用待处理候选环境，不安装或升级依赖。</p>
+      <p>请先停止实例并备份数据库，在 {{ environment.orm_manual.working_directory }} 执行以下命令后重启（不会安装或升级依赖）：</p>
       <pre class="console-command">{{ environment.orm_manual.command }}</pre>
     </el-alert>
     <div v-if="environment && environment.sync && environment.sync.status === 'prepared'" class="environment-status is-warning">
-      <div><strong>基础环境修复已准备，等待手动重启</strong><p>可通过重启按钮执行，也可撤销后重新分析其他变更。</p></div>
+      <div><strong>基础环境修复已准备，等待手动重启</strong></div>
       <el-button :disabled="readsPaused || authExpired || repairing" @click="cancelPreparedRepair">撤销待执行修复</el-button>
     </div>
     <div v-if="environment" class="environment-status" :class="`is-${environmentTone}`">
@@ -78,8 +77,8 @@
     </details>
 
     <el-dialog title="依赖修复预览" :visible.sync="repairVisible" width="min(800px, 94vw)" append-to-body>
-      <p v-if="repairPreview && repairPreview.mode === 'base'">基础环境将按项目锁文件同步并重启验证，保留额外安装的包；托管插件版本不在此处调整。</p>
-      <p v-else>只调整勾选组的依赖，不更换插件版本。未解决的冲突继续保留，准备完成后需重启验证。</p>
+      <p v-if="repairPreview && repairPreview.mode === 'base'">按锁文件同步基础环境并重启验证，保留额外包且不改托管插件版本。</p>
+      <p v-else>仅修复勾选组依赖（不改插件版本），准备后需重启验证。</p>
       <div v-if="repairPreview && repairPreview.mode === 'base'">
         <div v-for="item in repairPreview.changes || []" :key="item.name" class="dependency-change"><code>{{ item.name }}</code><span>{{ item.actual || '缺失' }} → {{ item.expected }}</span></div>
       </div>
@@ -88,7 +87,7 @@
         <el-checkbox v-model="repairSelected" :label="group.id" :disabled="group.status !== 'repairable'">{{ group.roots.join('、') }}</el-checkbox>
         <el-tag size="mini" :type="group.status === 'repairable' ? 'success' : group.leftover ? 'warning' : 'danger'">{{ group.status === 'repairable' ? '可定向修复' : group.leftover ? '残留包，建议卸载' : '无法自动修复' }}</el-tag>
         <div v-if="group.status !== 'repairable'" class="repair-reason">
-          <p v-if="group.leftover">提出要求的 <code>{{ group.owners.join('、') }}</code> 不被任何依赖来源需要，源码中没有导入，当前进程也未加载，是旧版本留下的残留，补装 <code>{{ group.roots.join('、') }}</code> 没有意义。连同只为它们安装的包共 {{ group.removable.length }} 个一起卸载即可消除冲突：</p>
+          <p v-if="group.leftover"><code>{{ group.owners.join('、') }}</code> 为未使用的旧版残留，建议连同关联包共 {{ group.removable.length }} 个一并卸载以消除冲突：</p>
           <p v-else>{{ reasonText(group.code) }}</p>
           <div v-if="group.uninstall_command" class="repair-command"><pre>{{ group.uninstall_command }}</pre><el-button size="mini" icon="el-icon-document-copy" @click="copyText(group.uninstall_command)">复制</el-button></div>
           <table v-if="(group.usage || []).length" class="usage-table">
@@ -105,12 +104,12 @@
         <div v-for="item in group.changes" :key="item.name" class="dependency-change"><code>{{ item.name }}</code><span>{{ item.from || '缺失' }} → {{ item.to }}</span></div>
         <details v-if="group.issues.length"><summary>约束来源</summary><p v-for="(item, index) in group.issues" :key="index">{{ item.owner || '真寻' }}：{{ item.requirement }}；实际 {{ item.actual || '缺失' }}</p></details>
         <pre v-if="group.diagnostic">{{ group.diagnostic }}</pre>
-        <p v-if="group.source_build_required">此项需要源码构建；确认准备同时确认本摘要中的构建与包变更。</p>
+        <p v-if="group.source_build_required">需要源码构建，确认前请核对以上包变更。</p>
       </div>
       <template #footer>
         <el-button @click="repairVisible = false">关闭</el-button>
         <el-button v-if="!repairPreview" :disabled="readsPaused || repairing" @click="repairEnvironment">重新分析</el-button>
-        <el-button type="primary" :loading="repairing" :disabled="readsPaused || (!repairSelected.length && repairPreview?.mode !== 'base') || repairing" @click="applyEnvironmentRepair">确认准备修复</el-button>
+        <el-button type="primary" :loading="repairing" :disabled="readsPaused || (!repairSelected.length && repairPreview?.mode !== 'base') || repairing" @click="applyEnvironmentRepair">确认修复</el-button>
       </template>
     </el-dialog>
 
@@ -216,9 +215,8 @@
         </div>
       </article>
       <div v-if="!loading && !plugins.length && !error" class="empty-state">
-        <i class="el-icon-box"></i>
+        <img :src="searchIcon" alt="" class="journal-empty-icon">
         <h2>没有符合条件的插件</h2>
-        <p>调整搜索或兼容性筛选后重试</p>
       </div>
     </div>
 
@@ -252,8 +250,8 @@
 
           <div v-if="analysisLoading" class="analysis-loading">
             <i class="el-icon-loading"></i>
-            <strong>正在解析 PyPI 元数据与完整依赖图</strong>
-            <span>不会安装软件包，也不会修改当前环境</span>
+            <strong>正在分析依赖…</strong>
+            <span>仅作检查，不修改当前环境</span>
           </div>
           <template v-else-if="analysis">
             <el-alert
@@ -279,12 +277,11 @@
             <template v-else-if="analysis.status === 'ready'">
               <section class="analysis-section core-ok">
                 <i class="el-icon-circle-check"></i>
-                <div><h3>真寻核心依赖保持不变</h3><p>NoneBot、Pydantic、FastAPI、适配器及核心闭包均已锁定。</p></div>
+                <div><h3>真寻核心依赖保持不变</h3></div>
               </section>
 
               <section class="analysis-section">
                 <h3>插件与依赖变更</h3>
-                <p class="dependency-note">优先保留现有版本；为满足依赖要求而调整的其他包会标注为连带变化，已有待应用变更会单独标注。</p>
                 <div v-if="!allChanges.length" class="muted">{{ sharedChanges.length ? "仅有下方共享依赖变更。" : "不会增加或修改 Python 包。" }}</div>
                 <div v-for="item in allChanges" :key="`${item.kind}-${item.name}`" class="dependency-change">
                   <div><code>{{ item.name }}</code><div class="dependency-note">{{ dependencySource(item.name) }}</div></div>
@@ -292,46 +289,45 @@
                   <span v-else-if="item.kind === 'changed'">{{ item.from }} → {{ item.to }}</span>
                   <span v-else>移除插件包 {{ item.version }}</span>
                 </div>
-                <p v-if="analysis.action === 'uninstall'" class="dependency-note">卸载只移除插件分发包，插件的依赖会保留，以免影响其他共用这些依赖的插件。</p>
+                <p v-if="analysis.action === 'uninstall'" class="dependency-note">仅移除插件包，保留依赖以免影响其他插件。</p>
               </section>
 
               <section v-if="sharedChanges.length" class="analysis-section shared-changes">
                 <h3>共享依赖变化</h3>
-                <p>这些包会影响整个真寻进程，只能在重启并完成启动验证后生效。</p>
+                <p>涉及共享依赖，需重启并验证通过后生效。</p>
                 <div v-for="item in sharedChanges" :key="`shared-${item.name}`" class="dependency-change">
                   <div><code>{{ item.name }}</code><div class="dependency-note">{{ dependencySource(item.name) }}</div></div><span>{{ item.from || "缺失" }} → {{ item.to }}</span>
                 </div>
               </section>
 
               <el-alert v-if="compatibilityOverrides.length" title="非核心依赖兼容试运行" type="warning" :closable="false" show-icon>
-                <p>下列插件声明未包含当前较新版本。系统不会降级共享包，将通过重启验证并在失败时回滚。</p>
+                <p>插件声明的版本上限低于当前已装版本；将保留新版，重启验证失败时自动回滚。</p>
                 <div v-for="item in compatibilityOverrides" :key="`override-${item.name}`" class="dependency-change">
                   <code>{{ item.name }}</code><span>{{ item.declared_requirement }} · 当前 {{ item.effective_version }}</span>
                 </div>
               </el-alert>
 
               <el-alert v-if="analysis.plan.non_core_changes.length" title="非核心依赖版本将变化" type="warning" :closable="false" show-icon>
-                <p>这些变化可能影响其他第三方插件，需要单独确认。</p>
+                <p>可能影响其他第三方插件，请核对上方变更列表。</p>
               </el-alert>
               <el-alert v-if="analysis.plan.source_build_required" title="需要从源码构建" type="warning" :closable="false" show-icon>
-                <p>确认后会先在临时目录构建，构建失败时不保存任何改动；构建成功后需重启验证。</p>
+                <p>将在临时目录构建，失败不改动当前环境；成功后需重启验证。</p>
               </el-alert>
               <el-alert v-if="analysis.plan.database_migration_possible" title="插件可能包含数据库迁移" type="warning" :closable="false" show-icon>
-                <p v-if="analysis.plan.database_type === 'external'">当前使用外部数据库。系统只执行迁移检查，不会自动修改；迁移未完成时将保留旧运行版本。</p>
-                <p v-else>launcher 将在停止 worker 后备份 SQLite、非交互执行迁移，并在迁移或启动失败时恢复数据库。</p>
+                <p v-if="analysis.plan.database_type === 'external'">外部数据库仅检查不自动迁移，未完成将保留旧版本。</p>
+                <p v-else>重启时自动备份 SQLite 并执行迁移，失败自动恢复。</p>
               </el-alert>
 
               <el-alert v-if="analysis.plan.hot_apply_expected" title="预计可热加载" type="success" :closable="false" show-icon>
-                <p v-if="analysis.action === 'uninstall'">插件支持热卸载且不涉及其他依赖变化，将直接在运行中卸载生效；卸载失败会恢复原插件。若发现无法热卸载，则改为等待重启。</p>
-                <p v-else>插件与依赖均为纯 Python 且不改动已加载的包，将直接在运行中生效；加载失败会回滚依赖层并恢复原插件。若构建后发现原生扩展或不可热加载的代码，则改为等待重启。</p>
+                <p v-if="analysis.action === 'uninstall'">预计运行时直接卸载，失败自动恢复；如无法热卸载将转为等待重启。</p>
+                <p v-else>预计运行时直接生效，失败自动回滚；若含原生扩展或不可热载代码将转为等待重启。</p>
               </el-alert>
               <el-alert v-else title="需要重启生效" type="info" :closable="false" show-icon>
-                <p>依赖层将先准备好，由你点击重启并通过启动验证后生效。新装插件若因缺少配置等原因无法加载，会保留安装并跳过该插件，结束时提示原因。</p>
+                <p>准备完成后需重启生效；若插件因缺配置加载失败，将跳过并提示原因。</p>
               </el-alert>
 
               <div class="confirmations">
-                <p>点击下方按钮即确认以上插件代码、依赖和构建范围。</p>
-                <p>已安装的 ORM 包（nonebot-plugin-orm、SQLAlchemy、Alembic）版本保持不变；插件需要的新 ORM 包会随依赖安装。</p>
+                <p>已安装的 ORM 包版本不变；缺少的新 ORM 包将随依赖安装。</p>
               </div>
             </template>
           </template>
@@ -353,7 +349,7 @@
           <h3>兼容信息</h3>
           <p>Python {{ detail.pypi.requires_python || "未限定" }} · Registry 版本 {{ detail.version }}</p>
           <h3>适配器</h3><p>{{ adapterLabel(detail) }}</p>
-          <h3>配置说明</h3><p>NoneBot 插件不使用真寻 Schema 配置；插件所需环境项请按官方文档在「系统设置 → 运行配置」中填写。</p>
+          <h3>配置说明</h3><p>插件所需环境变量请在「系统设置 → 运行配置」中按官方文档填写。</p>
           <el-button
             v-if="detail.managed"
             type="danger"
@@ -374,6 +370,7 @@ import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restar
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { apiErrorDetail } from "@/utils/api-error"
 import { newOperationId, pluginOperationResult, reasonLabels, reasonText, rememberPluginOperation } from "@/utils/plugin-operation"
+import { journalAsset } from "@/utils/workspaces"
 
 
 export default {
@@ -381,6 +378,7 @@ export default {
   props: { initialSearch: { type: String, default: "" } },
   data() {
     return {
+      searchIcon: journalAsset("search.svg"),
       plugins: [], total: 0, page: 1, pageSize: 30, loading: false, error: "",
       search: this.initialSearch, statusFilter: "all", typeFilter: "all", adapterFilter: "all", includeIncompatible: false, filtersOpen: false,
       enabledAdapters: [],
@@ -418,9 +416,9 @@ export default {
       return labels[this.coreSummary.status] || labels.unconfirmed
     },
     environmentDescription() {
-      if (this.coreSummary.status === "healthy") return `已核对 ${this.coreSummary.checked_count || 0} 个真寻核心依赖；安装插件时会进一步检查整体兼容性。`
-      if (this.coreSummary.status === "incompatible") return "请展开核心依赖详情核对版本和来源；此检查不会自动修改环境。"
-      return "尚未确认核心依赖的版本或来源，请查看详情或重新加载。此状态不代表检查通过。"
+      if (this.coreSummary.status === "healthy") return `已核对 ${this.coreSummary.checked_count || 0} 项核心依赖`
+      if (this.coreSummary.status === "incompatible") return "请展开下方详情核对版本与来源"
+      return "未能核对核心依赖，请查看详情或重新加载"
     },
     sharedChanges() { return this.analysis?.plan?.shared_changes || [] },
     compatibilityOverrides() { return this.analysis?.plan?.compatibility_overrides || [] },
@@ -772,7 +770,7 @@ export default {
       const labels = { install: "安装", update: "更新", uninstall: "卸载" }
       const operationId = newOperationId()
       rememberPluginOperation(operationId, action, this.analysisPlugin.name, "nonebot")
-      this.$store.commit("START_PLUGIN_OPERATION", { action, pluginName: this.analysisPlugin.name, title: `正在${labels[action]} NoneBot 插件`, message: "正在构建隔离依赖层并验证运行时边界。" })
+      this.$store.commit("START_PLUGIN_OPERATION", { action, pluginName: this.analysisPlugin.name, title: `正在${labels[action]} NoneBot 插件`, message: "正在安装并验证依赖，请稍候…" })
       try {
         const response = await this.postRequest(`${this.$root.prefix}/store/nonebot/apply`, {
           analysis_id: this.analysis.analysis_id, operation_id: operationId,

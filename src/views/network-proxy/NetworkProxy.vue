@@ -1,14 +1,14 @@
 <template>
   <main class="zx-page proxy-page" v-loading="loading">
     <header class="zx-page-header">
-      <div><h1>网络代理</h1><p>为真寻和插件的外网请求配置 HTTP、HTTPS 或 SOCKS5 代理。</p></div>
+      <div><h1 data-journal-label="05 / NETWORK">网络代理</h1></div>
       <div class="zx-page-actions">
         <el-tag v-if="dirty" type="warning" size="small">未保存修改</el-tag>
         <el-button icon="el-icon-refresh" size="small" :disabled="busy" @click="reload">重新加载</el-button>
       </div>
     </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <el-alert v-if="saved.mode === 'legacy'" title="旧代理配置：当前继续沿用原有行为。下方草稿默认为“关闭真寻代理”，请选择新的代理模式后再保存。" type="warning" :closable="false" show-icon />
+    <el-alert v-if="saved.mode === 'legacy'" title="当前仍沿用旧代理配置；请重新选择下方模式并保存以完成迁移。" type="warning" :closable="false" show-icon />
     <section class="zx-panel proxy-runtime" aria-label="当前生效状态">
       <div class="zx-section-heading"><h2>当前生效状态</h2><el-tooltip content="刷新运行状态" placement="top"><el-button icon="el-icon-refresh" size="small" aria-label="刷新运行状态" :loading="statusLoading" :disabled="busy" @click="refreshStatus" /></el-tooltip></div>
       <dl><div><dt>模式</dt><dd>{{ runtime.current ? modeName(runtime.current.mode) : '未确认' }}</dd></div><div><dt>代理服务器</dt><dd>{{ runtime.current && runtime.current.url || '未配置' }}</dd></div><div><dt>活动请求引用 / 排空池</dt><dd>{{ runtime.active_requests || 0 }} / {{ runtime.retired_pools || 0 }}</dd></div></dl>
@@ -16,7 +16,7 @@
     </section>
     <el-form v-if="revision" label-position="top" :disabled="busy" class="proxy-form">
       <section class="zx-panel">
-        <div class="zx-section-heading"><div><h2>代理策略</h2><p>选择代理生效范围并填写代理服务器。</p></div></div>
+        <div class="zx-section-heading"><div><h2>代理策略</h2></div></div>
         <el-form-item label="模式">
           <el-radio-group v-model="draft.mode" class="mode-control">
             <el-radio-button label="disabled">关闭真寻代理</el-radio-button>
@@ -24,13 +24,13 @@
             <el-radio-button label="selected">指定插件代理</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-alert v-if="draft.mode !== 'disabled'" title="强制范围内的受管外网请求不允许直连回退；本机基础设施通信固定直连。" type="info" :closable="false" />
+        <el-alert v-if="draft.mode !== 'disabled'" title="受管外网请求失败时不回退直连；本机服务通信始终直连。" type="info" :closable="false" />
         <div class="server-grid">
           <el-form-item label="代理服务器"><el-input v-model.trim="draft.url" placeholder="http://127.0.0.1:7890" autocomplete="off" /></el-form-item>
           <el-form-item label="用户名"><el-input v-model="draft.username" placeholder="可选" autocomplete="off" /></el-form-item>
           <el-form-item label="密码"><el-input v-model="draft.password" placeholder="可选" autocomplete="new-password" show-password /></el-form-item>
         </div>
-        <div class="auth-status"><span>更换代理服务器后会清空原用户名和密码，需要时请重新填写</span></div>
+        <div class="auth-status"><span>修改代理地址会自动清空用户名和密码。</span></div>
       </section>
       <section v-if="draft.mode === 'selected'" class="zx-panel">
         <div class="zx-section-heading"><h2>插件范围</h2><el-switch v-model="draft.core_enabled" active-text="真寻受管请求走代理" /></div>
@@ -43,9 +43,9 @@
           </label>
           <p v-if="!filteredPlugins.length">没有匹配的插件</p>
         </div>
-        <p class="scope-note">父插件包含子插件；新插件默认不选中。调用归属仅在受管入口可观测，不代表插件的全部网络请求。</p>
+        <p class="scope-note">选中父插件同时包含子插件，新安装插件默认不走代理；仅覆盖受管网络请求。</p>
       </section>
-      <section class="zx-panel"><div class="zx-section-heading"><div><h2>排除地址</h2><p>匹配的地址始终直连，不经过代理。</p></div></div><el-form-item label="主机、域名后缀或 CIDR（每行一项）"><el-input v-model="draft.bypassText" type="textarea" :rows="5" spellcheck="false" /></el-form-item></section>
+      <section class="zx-panel"><div class="zx-section-heading"><div><h2>直连排除地址</h2></div></div><el-form-item label="主机、域名后缀或 CIDR（每行一项）"><el-input v-model="draft.bypassText" type="textarea" :rows="5" spellcheck="false" /></el-form-item></section>
     </el-form>
     <div v-if="probeResult" class="probe-result" role="status"><el-tag :type="probeResult.ok ? 'success' : 'danger'">{{ probeResult.ok ? '测试成功' : '测试失败' }}</el-tag><span>{{ errorText(probeResult.code) }} · {{ probeResult.duration_ms }} ms<span v-if="probeResult.stage"> · {{ { authentication: '认证阶段', target: '目标响应阶段', connection: '连接阶段', cleanup: '资源清理阶段' }[probeResult.stage] || '未确认阶段' }}</span></span></div>
     <footer class="proxy-actions"><span>新请求立即生效；进行中的传输继续使用原策略。</span><div><el-button icon="el-icon-position" :loading="probing" :disabled="busy || !revision || !draft.url" @click="probe">测试代理</el-button><el-button type="primary" icon="el-icon-check" :loading="saving" :disabled="busy || !revision || !dirty" @click="save">保存策略</el-button></div></footer>

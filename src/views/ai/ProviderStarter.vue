@@ -1,10 +1,10 @@
 <template>
   <div class="provider-starter">
     <div class="starter-heading">
-      <div><h2>{{ first ? "接入第一个 AI 服务商" : "添加服务商" }}</h2><p>选择厂商后自动填写接口协议与地址，只需再填入 API Key。</p></div>
+      <div><h2>{{ first ? "接入第一个 AI 服务商" : "添加服务商" }}</h2></div>
       <el-button v-if="!first" icon="el-icon-close" size="small" @click="$emit('cancel')">取消</el-button>
     </div>
-    <ol class="starter-steps">
+    <ol v-if="first" class="starter-steps">
       <li><b>1</b><span>选择厂商并填写 API Key</span></li>
       <li><b>2</b><span>发现并添加模型</span></li>
       <li><b>3</b><span>保存并核验，自动设置默认模型</span></li>

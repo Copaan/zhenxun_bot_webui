@@ -1,6 +1,6 @@
 <template>
   <el-dialog title="依赖管理" :visible="visible" width="min(760px, 94vw)" append-to-body :before-close="close">
-    <p>优先复用现有依赖；可连续准备多个组件，最后手动重启一次统一验证生效。实际包变更需通过 launcher（uv run zx）启动。ORM 及数据库驱动仅由控制台管理。</p>
+    <p>需通过 uv run zx 启动才能变更包；支持连续准备多项后一次重启生效；ORM 与数据库驱动请在控制台管理。</p>
     <el-radio-group v-model="action" :disabled="busy || pending" @change="invalidate">
       <el-radio-button label="install">安装或调整版本</el-radio-button>
       <el-radio-button label="uninstall">撤销手动托管</el-radio-button>
@@ -8,14 +8,14 @@
     <el-input v-model="input" type="textarea" :rows="3" :disabled="pending" :placeholder="action === 'uninstall' ? '每行一个已手动托管的包名，不需要版本或 extras' : '每行一个包要求，例如 example-package[feature]>=1.0'" @input="invalidate" />
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
     <div v-if="preview">
-      <p v-if="preview.no_change">依赖和托管声明均无需变更，确认后不会保存任何内容。</p>
+      <p v-if="preview.no_change">无需变更，确认不会写入内容。</p>
       <p v-else-if="preview.declaration_only">无需安装或切换包版本；确认后只保存本次托管声明，无需重启。</p>
       <p v-else-if="!preview.changes.length">无需安装或切换包版本；托管声明变更将加入待重启事务，重启验证后生效。</p>
       <div v-for="change in preview.changes" :key="change.name" class="dependency-row">
         <code>{{ change.name }}</code><span>{{ change.from || '未安装' }} → {{ change.to || '移除托管包' }}</span>
       </div>
       <p v-for="item in preview.retained" :key="`retained-${item.name}`">保留 {{ item.name }} {{ item.version }}：{{ item.owners.join('、') }}</p>
-      <el-alert v-if="preview.source_build_required" title="本次需要源码构建；确认准备即同意展示的构建与包变更。" type="warning" :closable="false" />
+      <el-alert v-if="preview.source_build_required" title="需要从源码构建，请核对下方包变更后再确认。" type="warning" :closable="false" />
       <p v-if="preview.remaining_conflicts && preview.remaining_conflicts.length">保留 {{ preview.remaining_conflicts.length }} 项未受本次操作影响的历史问题，可在环境详情中继续处理。</p>
     </div>
     <p v-if="result" class="dependency-result">{{ resultMessage }}</p>
@@ -27,11 +27,11 @@
       <el-button @click="close">关闭</el-button>
       <el-button v-if="operationId" :disabled="frozen || expired || busy" @click="refreshOperation">刷新任务状态</el-button>
       <el-button v-if="operationId && result?.apply_mode === 'restart_pending'" type="warning" :disabled="frozen || expired || busy" @click="cancelOperation">撤销待重启操作</el-button>
-      <el-button v-if="operationMissing && pending" :disabled="frozen || expired || busy" @click="reanalyzeMissing">未找到任务，重新分析</el-button>
-      <el-button v-if="readyToAppend" :disabled="frozen || expired || busy" @click="prepareNext">继续准备其他依赖</el-button>
-      <el-button v-if="readyToAppend" type="warning" @click="showOperation">查看统一重启</el-button>
+      <el-button v-if="operationMissing && pending" :disabled="frozen || expired || busy" @click="reanalyzeMissing">重新分析</el-button>
+      <el-button v-if="readyToAppend" :disabled="frozen || expired || busy" @click="prepareNext">继续添加</el-button>
+      <el-button v-if="readyToAppend" type="warning" @click="showOperation">前往重启</el-button>
       <el-button v-if="!pending && !preview" type="primary" :loading="busy" :disabled="frozen || expired" @click="analyze">分析变更</el-button>
-      <el-button v-if="!pending && preview" type="primary" :loading="busy" :disabled="frozen || expired" @click="submit">确认准备依赖</el-button>
+      <el-button v-if="!pending && preview" type="primary" :loading="busy" :disabled="frozen || expired" @click="submit">确认准备</el-button>
     </template>
   </el-dialog>
 </template>

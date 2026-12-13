@@ -249,7 +249,7 @@ export default {
       const result = await this.$confirmAction({
         title: "全部忽略",
         message: `确定要忽略全部未处理的${request_type === "FRIEND" ? "好友" : "群组"}请求吗？忽略后不会通知对方。`,
-        cancelButtonText: "我再想想",
+        cancelButtonText: "取消",
         confirmButtonText: "全部忽略",
       })
       if (result) {

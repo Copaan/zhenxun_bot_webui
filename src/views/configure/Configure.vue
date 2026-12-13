@@ -16,7 +16,7 @@ export default {
 
 <style lang="scss" scoped>
 .base {
-  background-color: #f4f5fa;
+  background-color: var(--bg-color);
   height: 100%;
   min-height: 0;
   width: 100%;

@@ -10,15 +10,15 @@
       <section v-if="activeIndex === index" class="item-details">
         <div class="item-actions"><el-button size="mini" :disabled="disabled || !index" @click="move(index, -1)">上移</el-button><el-button size="mini" :disabled="disabled || index === draftItems.length - 1" @click="move(index, 1)">下移</el-button><el-button size="mini" :disabled="disabled || draftItems.length >= limit" @click="copyItem(index)">复制</el-button><el-button size="mini" :disabled="disabled" type="danger" plain @click="remove(index)">删除</el-button></div>
         <el-form label-position="top" size="small" :disabled="disabled">
-          <el-form-item :label="panel && item.type === 'command' ? '指令（显示在面板中）' : '显示名称'" :error="nameError(item)">
+          <el-form-item :label="panel && item.type === 'command' ? '指令名称' : '显示名称'" :error="nameError(item)">
             <QQCommandInput v-if="panel && item.type === 'command'" v-model="item.name" :options="commands" :disabled="disabled" />
             <el-input v-else v-model="item.name" maxlength="64" />
             <small>长度 {{ length(item.name) }} / {{ nameLimit }}（中文计 2）</small>
           </el-form-item>
-          <el-form-item label="点击后的动作"><el-select v-model="item.type" @change="prepare(item)"><el-option v-for="type in types" :key="type.value" :value="type.value" :label="type.label" /></el-select><el-checkbox v-if="!panel && !child" v-model="advanced" class="advanced-toggle">高级类型</el-checkbox></el-form-item>
+          <el-form-item label="动作"><el-select v-model="item.type" @change="prepare(item)"><el-option v-for="type in types" :key="type.value" :value="type.value" :label="type.label" /></el-select><el-checkbox v-if="!panel && !child" v-model="advanced" class="advanced-toggle">高级类型</el-checkbox></el-form-item>
           <el-form-item v-if="item.type === 'send_message'" label="填入输入框的指令" :error="length(item.send_message) > 2000 ? '指令内容过长' : ''"><QQCommandInput v-model="item.send_message" :options="commands" :disabled="disabled" /></el-form-item>
           <el-form-item v-if="item.type === 'link'" label="HTTPS 链接" :error="linkError(item.link)"><el-input v-model.trim="item.link" placeholder="https://example.com" maxlength="2048" /></el-form-item>
-          <template v-if="item.type === 'switch'"><el-form-item label="开关标识"><el-input v-model="item.switch.switch_id" maxlength="100" placeholder="例如：show_tips" /></el-form-item><el-form-item label="默认开启"><el-switch v-model="item.switch.default" /></el-form-item><p class="hint">供处理 QQ 菜单事件的插件识别此开关，可填字母、数字、下划线或横线，不能重复。它不会启停真寻插件；没有对应事件处理时请使用指令类型。</p></template>
+          <template v-if="item.type === 'switch'"><el-form-item label="开关标识"><el-input v-model="item.switch.switch_id" maxlength="100" placeholder="例如：show_tips" /></el-form-item><el-form-item label="默认开启"><el-switch v-model="item.switch.default" /></el-form-item><p class="hint">仅支持字母、数字、_、- 且不可重复；供监听菜单事件的插件识别，不会启停真寻插件。</p></template>
           <template v-if="panel"><el-form-item label="说明" :error="length(item.desc) > 30 ? '说明最多 30 个字符（中文计 2）' : ''"><el-input v-model="item.desc" maxlength="60" /></el-form-item><el-checkbox v-model="item.only_admin">仅管理员操作（仍须通过插件权限检查）</el-checkbox></template>
         </el-form>
         <QQMenuItems v-if="item.type === 'menu'" :items.sync="item.sub_menu_items" :commands="commands" child :disabled="disabled" />

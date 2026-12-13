@@ -1,10 +1,12 @@
 <template>
   <div v-if="visible" class="restart-recovery" role="status" aria-live="polite">
+    <span class="journal-kicker">系统维护 / 重启记录</span>
     <i v-if="!timedOut && !manualRequired" class="el-icon-loading"></i>
     <i v-else class="el-icon-warning-outline warning"></i>
     <h2>{{ expired ? "登录已失效" : manualRequired ? "请手动打开目标入口" : timedOut ? "自动连接等待超时" : "正在重启真寻" }}</h2>
     <p>{{ expired ? expiredMessage : timedOut ? "服务可能仍在启动，可以重新检测或手动打开下列地址。" : state.message }}</p>
     <p v-if="manualRequired && insecureTargets">当前 HTTPS 页面无法安全探测 HTTP 入口，请手动打开目标地址并重新登录。</p>
+    <p v-if="!expired && !manualRequired && displayTargets.length" class="restart-probes">检测入口：{{ displayTargets.join("、") }}</p>
     <div v-if="manualRequired && insecureTargets" class="restart-actions">
       <el-button v-for="url in httpTargets" :key="url" type="warning" icon="el-icon-link" @click="finish(url, true)">打开 {{ url }} 并重新登录</el-button>
     </div>
@@ -46,13 +48,14 @@ export default {
     if (saved) this.begin(saved)
   },
   computed: {
+    displayTargets() { return recoveryProbeTargets(this.state) },
     insecureTargets() { return window.location.protocol === "https:" && this.state.accessUrls.some(url => new URL(url).protocol === "http:") },
     httpTargets() { return this.state.accessUrls.filter(url => new URL(url).protocol === "http:") },
     manualRequired() { return !recoveryProbeTargets(this.state).length },
     expiredMessage() {
       return this.state.accessUrls.length
-        ? "登录已失效或重启等待已被其他页面接管，无法继续自动检测。请打开下列地址重新登录后查看重启结果。"
-        : "登录已失效或重启等待已被其他页面接管，无法继续自动检测。请关闭等待页，重新登录后查看重启结果。"
+        ? "登录已失效或已被其他页面接管，请打开下方地址重新登录。"
+        : "登录已失效或已被其他页面接管，请关闭此页后重新登录。"
     },
   },
   beforeDestroy() {
@@ -190,7 +193,8 @@ export default {
 </script>
 
 <style scoped>
-.restart-recovery { position: fixed; inset: 0; z-index: 6000; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; padding: 24px; color: #30333a; background: rgba(250, 251, 253, .98); text-align: center; }
-.restart-recovery > i { color: #c74e80; font-size: 42px; }.restart-recovery > i.warning { color: #c59027; }.restart-recovery h2, .restart-recovery p { margin: 0; }.restart-recovery p { color: #747984; line-height: 1.6; }.restart-actions { display: flex; gap: 8px; margin-top: 8px; }.restart-addresses { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }.restart-addresses a { color: #b63d70; overflow-wrap: anywhere; }
+.restart-recovery { position: fixed; inset: 0; z-index: 6000; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; padding: 24px; color: var(--text-color); background: var(--bg-color); text-align: center; }
+.restart-recovery > i { color: var(--primary-color); font-size: 42px; }.restart-recovery > i.warning { color: var(--warning-color); }.restart-recovery h2, .restart-recovery p { margin: 0; }.restart-recovery p { color: var(--text-color-secondary); line-height: 1.6; }.restart-actions { display: flex; gap: 8px; margin-top: 8px; }.restart-addresses { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }.restart-addresses a { color: var(--primary-color); overflow-wrap: anywhere; }
 .restart-recovery { overflow-y: auto; }.restart-actions { flex-wrap: wrap; justify-content: center; max-width: 100%; }.restart-actions .el-button { max-width: 100%; margin: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.restart-probes {overflow-wrap:anywhere;max-width:100%}
 </style>

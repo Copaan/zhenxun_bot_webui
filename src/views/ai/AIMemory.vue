@@ -2,8 +2,7 @@
   <div class="ai-memory">
     <div class="zx-section-heading">
       <div>
-        <h2>长期记忆</h2>
-        <p>开启后，AI 会在后台把群聊和私聊整理成记忆片段，之后聊到相关内容时召回；群记忆整群共享，私聊记忆按用户区分。自动整理的记忆每天淡忘一点，被召回时加深，淡忘到很低时归档；归档的记忆不再召回，可以恢复。整理间隔、召回条数等在“聊天设置”的“长期记忆”分组。</p>
+        <p>群记忆全群共享，私聊记忆按用户区分。归档后不再召回，可手动恢复。</p>
       </div>
       <div class="heading-actions">
         <el-radio-group :value="status.mode" size="small" :disabled="switching" aria-label="长期记忆模式" @input="changeMode">
@@ -22,7 +21,7 @@
       </div>
     </div>
 
-    <p class="muted">DSH 普通聊天和本地执行器一样会整理记忆、自动召回并附上用户印象；DSH Agent 模式不整理记忆，也不附印象。新群记忆默认参与衰减，管理员可明确固定。</p>
+    <p class="muted">DSH Agent 模式不整理记忆、不附用户印象；新群记忆默认衰减，可在编辑中固定。</p>
     <p v-if="status.rebuild_result && status.rebuild_result.failed" class="wrap">向量重算：成功 {{ status.rebuild_result.succeeded }} 条，未完成 {{ status.rebuild_result.failed }} 条。{{ status.rebuild_result.error }}</p>
     <section v-if="status.summaries && status.summaries.length" class="zx-panel">
       <h3>整理进度</h3>
@@ -77,7 +76,7 @@
             <el-pagination v-if="total > pageSize" layout="prev, pager, next" :page-size="pageSize" :total="total" :current-page.sync="page" small @current-change="load" />
 
             <div class="zx-section-heading recall-heading">
-              <div><h2>召回测试</h2><p>按 AI 对话时的方式召回这个{{ current.group_id ? "群" : "用户" }}的记忆，不会加深记忆。</p></div>
+              <div><h2>召回测试</h2><p>仅测试召回，不计入召回次数。</p></div>
               <div class="heading-actions">
                 <el-input v-model="recallQuery" size="small" placeholder="输入一句聊天内容" class="query" @keyup.enter.native="recall" />
                 <el-button size="small" type="primary" :loading="recalling" :disabled="!recallQuery.trim()" @click="recall">召回</el-button>
@@ -89,7 +88,7 @@
               <p class="wrap">{{ h.content }}</p>
             </div>
           </section>
-          <section v-else class="zx-panel"><p class="muted">从左侧选择一个群或用户查看记忆。</p></section>
+          <section v-else class="zx-panel"><p class="muted">未选择群或用户</p></section>
         </div>
       </el-tab-pane>
       <el-tab-pane label="印象" name="impressions" lazy>

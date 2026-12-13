@@ -75,7 +75,7 @@
     </div>
     <p v-if="inline && complex && structureOpen && depth >= 16" class="field-error">结构层级过深，请通过配置原文编辑。</p>
     <el-dialog v-if="!inline" :visible.sync="dialog" :title="`编辑${label}`" width="760px" append-to-body custom-class="settings-object-dialog" :close-on-click-modal="false" @closed="discardDialog">
-      <p class="dialog-intro">应用后仅更新页面草稿，保存页面配置后才会生效。</p>
+      <p class="dialog-intro">应用后需在页面点击保存才会生效。</p>
       <SettingsField v-if="dialog" :value="draft" :schema="resolved" :root-schema="root" :label="label" :path="path" :query="query" :issues="draftIssues" inline initially-open @input="draft = $event" />
       <span slot="footer"><el-button @click="dialog = false">取消</el-button><el-button type="primary" @click="applyDialog">应用到草稿</el-button></span>
     </el-dialog>

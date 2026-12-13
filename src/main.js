@@ -9,6 +9,7 @@ import "./assets/icons/index"
 import "./assets/css/global.css"
 import "@/styles/theme.scss"
 import "@/assets/tailwind.css" // 引入 Tailwind
+import "./assets/css/journal.css"
 import "@/utils/components"
 import { message, notify } from "@/utils/message"
 import { loading } from "@/utils/loading"

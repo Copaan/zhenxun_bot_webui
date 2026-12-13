@@ -1,6 +1,6 @@
 <template>
   <section class="connection-check" aria-live="polite">
-    <header><strong>当前运行连接</strong><span>使用 Bot 已生效的连接策略</span></header>
+    <header><strong>当前运行连接</strong></header>
     <div v-if="connection" class="connection-target">
       <code>{{ connection.engine }} · {{ connection.host ? `${connection.host}:${connection.port} / ` : '' }}{{ connection.database }}</code>
       <span>配置来源：{{ sourceLabel(connection.source) }} · SSL 策略：{{ connection.ssl_mode }}（{{ sourceLabel(connection.ssl_source) }}）</span>

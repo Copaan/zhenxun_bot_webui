@@ -1,6 +1,6 @@
 <template>
   <div class="ai-impressions">
-    <p class="muted">开启“用户印象”后，AI 整理记忆时会根据发言者自己说的话修订对他的印象（性格、说话风格、相处方式），回复时只附上当前发言者的印象，用来调整语气，不会复述给对方。群里按群区分，私聊单独一份；用户也可以让 AI 忘掉对自己的印象。</p>
+    <p class="muted">开启“用户印象”后随记忆整理更新，按群与私聊隔离；用户可要求 AI 遗忘。</p>
     <div class="toolbar">
       <el-select v-model="scope" size="small" clearable filterable placeholder="全部范围" class="scope" @change="load(1)">
         <el-option v-for="s in scopes" :key="s.scope" :label="`${scopeName(s.scope)}（${s.count}）`" :value="s.scope" />

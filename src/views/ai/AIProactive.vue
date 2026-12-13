@@ -3,7 +3,7 @@
     <div class="zx-section-heading">
       <div>
         <h2>按群主动对话</h2>
-        <p>群里没人叫 Bot 时，概率模式抽中后先判断是否值得接话，监听模式攒够一批新消息后判断；两种模式都在判断通过后生成回复。偷表情按消息选择未处理的表情，由视觉模型确认收藏价值。这里可按群设置模式和限额，留空使用“聊天设置”中的全局值，0 为不限制。今日插话与接话判断共用 {{ overview.used_tokens }} tokens，偷表情判断 {{ overview.steal_judges }} 次。</p>
+        <p>概率为抽样判断，监听为攒够消息后判断；限额留空继承全局，0 为不限。今日消耗 {{ overview.used_tokens }} tokens，偷表情判断 {{ overview.steal_judges }} 次。</p>
       </div>
       <div class="heading-actions">
         <el-input v-model="search" size="small" clearable placeholder="搜索群号或群名" class="search" />
@@ -30,7 +30,7 @@
     <div class="zx-section-heading tasks-heading">
       <div>
         <h2>主动任务</h2>
-        <p>按时执行任务说明并把结果发到指定的群或私聊，没有要说的会跳过。用户可以在对话中让 AI 创建（每人上限见“聊天设置”），以创建者身份运行、用量计入创建者；这里创建的任务绑定当前管理账号，用量归属该账号。关闭 Bot 会中断当前运行；错过的任务不补跑，周期计划仅保留未来触发。</p>
+        <p>任务以创建者身份执行并计入其用量；在此创建归当前管理账号。关闭 Bot 会中断执行，错过的任务不补跑。</p>
       </div>
       <el-button size="small" type="primary" icon="el-icon-plus" @click="openTask()">新建任务</el-button>
     </div>
@@ -61,7 +61,7 @@
           <el-input v-if="taskForm.kind !== 'date'" v-model="taskForm.value" :type="taskForm.kind === 'interval' ? 'number' : 'text'" :placeholder="valueHints[taskForm.kind]" class="value-input" />
         </el-form-item>
         <el-form-item label="机器人" :error="taskFields.bot_id">
-          <el-select v-model="taskForm.bot_id" :disabled="!!taskForm.id" placeholder="Bot" class="bot-select"><el-option v-for="bot in bots" :key="bot" :label="bot" :value="bot" /></el-select>
+          <el-select v-model="taskForm.bot_id" :disabled="!!taskForm.id" placeholder="选择机器人" class="bot-select"><el-option v-for="bot in bots" :key="bot" :label="bot" :value="bot" /></el-select>
         </el-form-item>
         <el-form-item label="发到"><el-radio-group v-model="taskForm.target" :disabled="!!taskForm.id"><el-radio label="group">群</el-radio><el-radio label="user">私聊</el-radio></el-radio-group>
         </el-form-item>
@@ -75,6 +75,7 @@
 </template>
 
 <script>
+import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import { apiErrorDetail } from "@/utils/api-error"
 import { businessNetworkEpoch } from "@/utils/restart-network"
 import { hasValidAuthToken } from "@/utils/auth-token"
@@ -97,13 +98,14 @@ export default {
       statesLoading: false, stateError: "", disposed: false, loadRequest: 0, stateRequest: 0,
       modeNames: { off: "关闭", probability: "概率", listen: "监听" },
       taskForm: { visible: false, saving: false, id: null, name: "", prompt: "", kind: "cron", value: "", bot_id: "", target: "group", target_id: "" },
-      timezone: "", taskBusy: [], taskError: "", taskFields: {},
+      taskBaseline: "", timezone: "", taskBusy: [], taskError: "", taskFields: {},
       runNames: { completed: "执行完成", success: "执行完成", failed: "失败", failure: "失败", interrupted: "已中断", cancelled: "已取消", timeout: "已超时", exhausted: "预算耗尽", unknown: "结果待核验", queued: "排队中", running: "执行中", stopping: "停止中", missed: "已错过", skipped: "已跳过", ok: "已发送", silent: "无内容", partial: "已发送，后续中断", error: "出错", stopped: "已停止" },
       runTypes: { completed: "success", success: "success", failed: "danger", failure: "danger", interrupted: "warning", cancelled: "info", timeout: "warning", exhausted: "warning", unknown: "warning", missed: "info", skipped: "info", ok: "success", silent: "info", partial: "warning", error: "danger", stopped: "info" },
       valueHints: { cron: "分 时 日 月 周，如 0 8 * * *", interval: "间隔分钟，至少 10", date: "YYYY-MM-DD HH:MM" },
     }
   },
   computed: {
+    dirty() { return (this.taskForm.visible && JSON.stringify(this.taskForm) !== this.taskBaseline) || this.rows.some(row => FIELDS.some(key => number(row.form[key]) !== number(row.saved[key]))) },
     pagedRows() { return this.filteredRows.slice((this.page - 1) * 20, this.page * 20) },
     visibleGroupIds() { return this.pagedRows.map(row => row.group_id) },
     filteredRows() {
@@ -111,9 +113,9 @@ export default {
       return keyword ? this.rows.filter((row) => row.group_id.includes(keyword) || (row.group_name || "").includes(keyword)) : this.rows
     },
   },
-  watch: { search() { this.page = 1 }, visibleGroupIds() { this.loadStates() } },
+  watch: { dirty(value) { setDirtyState("proactive-edits", value) }, search() { this.page = 1 }, visibleGroupIds() { this.loadStates() } },
   mounted() { this.load() },
-  beforeDestroy() { this.disposed = true; this.loadRequest++; this.stateRequest++ },
+  beforeDestroy() { clearDirtyState("proactive-edits"); this.disposed = true; this.loadRequest++; this.stateRequest++ },
   methods: {
     async request(method, url, data) {
       const response = await this[`${method}Request`](`${this.$root.prefix}/ai${url}`, data, QUIET)
@@ -189,6 +191,7 @@ export default {
       this.taskForm = task
         ? { visible: true, saving: false, id: task.id, name: task.name, prompt: task.prompt, kind: task.kind, value: task.value, bot_id: task.bot_id, target: task.group_id ? "group" : "user", target_id: task.group_id || task.user_id }
         : { visible: true, saving: false, id: null, name: "", prompt: "", kind: "cron", value: "", bot_id: this.bots[0] || "", target: "group", target_id: "" }
+      this.taskBaseline = JSON.stringify(this.taskForm)
     },
     async saveTask() {
       const form = this.taskForm

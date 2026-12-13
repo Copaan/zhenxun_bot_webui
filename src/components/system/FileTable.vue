@@ -156,7 +156,7 @@
             :style="{ color: 'var(--text-color-disabled)' }"
           ></i>
           <p :style="{ color: 'var(--text-color-secondary)' }">
-            当前目录为空，点击上方按钮添加文件或文件夹吧~
+            当前目录为空
           </p>
         </div>
       </el-table>
@@ -166,6 +166,8 @@
     <div
       v-if="currentPath !== ''"
       @click="navigateUp"
+      title="返回上级目录"
+      aria-label="返回上级目录"
       class="fixed bottom-4 right-4 p-3 rounded-full shadow-lg cursor-pointer transition-colors"
       :style="{
         backgroundColor: 'var(--primary-color)',
@@ -206,8 +208,8 @@
         class="fm-input"
         :placeholder="
           renameType === 'file'
-            ? '输入重命名文件名称...'
-            : '输入重命名文件夹名称...'
+            ? '输入新文件名'
+            : '输入新文件夹名'
         "
       />
     </NeonDialog>

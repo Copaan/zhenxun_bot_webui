@@ -1,7 +1,7 @@
 <template>
   <section class="backup-section" aria-labelledby="backup-title">
     <header class="backup-heading">
-      <div><h2 id="backup-title">备份与恢复</h2><span>.zx 备份包 · 在线导出，恢复时 Bot 自动重启</span></div>
+      <div><h2 id="backup-title">备份与恢复</h2><span>仅支持 .zx 备份包；恢复与切换数据库时 Bot 会自动重启</span></div>
       <div class="backup-heading-actions">
         <el-button icon="el-icon-refresh" size="small" :loading="loading" @click="refresh">刷新</el-button>
         <el-button icon="el-icon-upload2" size="small" :loading="uploading !== null" @click="$refs.upload.click()">上传备份</el-button>
@@ -24,7 +24,7 @@
         <el-button v-if="restore.preparation.retryable" type="primary" size="mini" :loading="retrying" :disabled="retrying || restore.cancel_requested" @click="retryPreparation">{{ restore.preparation.confirmation_required ? '确认变更并继续' : '重试原任务' }}</el-button>
       </div>
       <el-button v-if="restoring && restore.state !== 'committing'" size="mini" :loading="canceling" :disabled="canceling || (restore.cancel_requested && restore.preparation?.phase !== 'cleanup_pending')" @click="cancelRestore">{{ restore.preparation?.phase === 'cleanup_pending' ? '重试候选清理' : '在安全点取消' }}</el-button>
-      <el-button v-else-if="!restoring" size="mini" @click="dismiss">知道了</el-button>
+      <el-button v-else-if="!restoring" size="mini" @click="dismiss">清除状态</el-button>
     </div>
     <div v-if="running" class="backup-progress" role="status">
       <span>{{ status.stage === "files" ? "正在打包文件" : "正在导出数据库" }}</span>
@@ -51,18 +51,18 @@
       <p v-if="scanning" role="status"><i class="el-icon-loading"></i> 正在统计文件与依赖…</p>
       <template v-else-if="scan">
         <h3>备份内容</h3>
-        <p class="backup-hint">数据库导出已加载插件的全部数据表；未加载插件的表不包含在内。恢复时写回当前使用的数据库，仅首次部署时可指定 SQLite / MySQL / PostgreSQL 空库作为恢复目标；如需更换数据库，请使用「切换数据库」。</p>
+        <p class="backup-hint">数据库始终导出（仅含已加载插件的数据表）。</p>
         <el-checkbox-group v-model="categories" class="backup-categories">
           <el-checkbox v-for="(info, key) in scan.categories" :key="key" :label="key">
             {{ categoryLabels[key] }} <small>{{ info.files }} 个文件 · {{ formatBytes(info.bytes) }}</small>
           </el-checkbox>
         </el-checkbox-group>
         <template v-if="scan.directories && scan.directories.length">
-          <h3>不导出的文件／目录路径（可选）</h3>
-          <el-select v-model="excludedPaths" multiple filterable placeholder="默认保留所选分类中的业务资产" style="width: 100%">
+          <h3>排除路径（可选）</h3>
+          <el-select v-model="excludedPaths" multiple filterable placeholder="选择不导出的文件或目录" style="width: 100%">
             <el-option v-for="entry in scan.directories" :key="entry.path" :label="entry.path + ' · ' + formatBytes(entry.bytes)" :value="entry.path" />
           </el-select>
-          <p class="backup-hint">数据库始终单独导出。模型、图片及插件资产属于业务文件，取消导出后恢复目标需要自行提供。</p>
+          <p class="backup-hint">排除的业务文件在恢复时需自行补充。</p>
         </template>
         <details v-if="scan.largest_files && scan.largest_files.length">
           <summary>最大的业务文件</summary>
@@ -70,9 +70,9 @@
         </details>
         <template v-if="scan.dependencies.length">
           <h3>依赖（{{ scan.dependencies.length }}）</h3>
-          <p class="backup-hint">默认记录当前环境中插件使用的全部依赖，包括商店插件、插件声明的依赖和虚拟环境中额外安装的第三方包。恢复时优先安装备份时的版本，不可用时改装相近版本，仍无法安装的跳过并提示。<template v-if="unsupportedCount">其中 {{ unsupportedCount }} 项无法自动安装，恢复后会提示在控制台手动安装。</template></p>
+          <p class="backup-hint">默认记录以下全部依赖；恢复时优先安装原版本，不可用时降级或跳过提示。<template v-if="unsupportedCount">其中 {{ unsupportedCount }} 项需恢复后手动安装。</template></p>
           <p class="backup-dep-summary"><span v-for="group in dependencyGroups" :key="group.kind">{{ group.label }} {{ group.items.length }}</span></p>
-          <el-checkbox v-model="advancedDeps">高级：手动选择要记录的依赖</el-checkbox>
+          <el-checkbox v-model="advancedDeps">手动选择要记录的依赖</el-checkbox>
           <template v-if="advancedDeps">
             <div class="backup-deps-actions">
               <el-button size="mini" @click="extras = allExtras">全选</el-button>
@@ -94,7 +94,7 @@
         </template>
         <h3>加密</h3>
         <el-input v-model="password" type="password" show-password autocomplete="new-password" placeholder="留空则不加密" />
-        <p v-if="!password && categories.includes('configuration')" class="backup-warning">未加密的备份包含 .env、插件配置和证书私钥中的账号、密钥与数据库连接信息，请妥善保管。</p>
+        <p v-if="!password && categories.includes('configuration')" class="backup-warning">未加密备份包含配置中的密钥、私钥和数据库连接信息，请妥善保管。</p>
       </template>
       <span slot="footer">
         <el-button @click="dialog = false">取消</el-button>

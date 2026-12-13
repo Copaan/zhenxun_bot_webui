@@ -9,6 +9,8 @@ export const setDirtyState = (source, dirty, route = currentRoute()) => {
   else dirtySources.delete(source)
 }
 
+export const consoleStreaming = (route) => dirtySources.get("console-stream")?.route === route
+
 export const clearDirtyState = (source) => {
   dirtySources.delete(source)
 }

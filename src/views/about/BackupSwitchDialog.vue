@@ -1,6 +1,6 @@
 <template>
   <el-dialog title="切换数据库" :visible="visible" custom-class="backup-dialog" top="5vh" width="min(560px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
-    <p class="backup-hint">把当前数据库中已加载插件的全部数据表复制到一个新的空数据库（未加载插件的表不包含在内），然后让 Bot 改用新数据库。原数据库保持不变，导入失败时自动切回。</p>
+    <p class="backup-hint">仅复制已加载插件的数据表；原数据库保持不变，失败自动切回。</p>
     <el-form label-position="top" size="small" @submit.native.prevent>
       <el-form-item label="数据库类型">
         <el-radio-group v-model="database.mode" @change="changeMode">
@@ -12,7 +12,7 @@
       <DatabaseFields v-model="database" />
     </el-form>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <p class="backup-warning">目标数据库必须为空。先在线预检，通过后自动停写、保存最终快照并切换；无需再次点击重启。</p>
+    <p class="backup-warning">目标数据库必须为空；预检通过后自动停写并重启切换，无需手动重启。</p>
     <span slot="footer">
       <el-button @click="$emit('close')">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="submit">复制数据并切换</el-button>

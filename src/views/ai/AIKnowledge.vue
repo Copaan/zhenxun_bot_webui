@@ -2,8 +2,7 @@
   <div class="ai-knowledge">
     <div class="zx-section-heading">
       <div>
-        <h2>知识库</h2>
-        <p>上传文档后自动建立索引，AI 对话时检索相关内容来回答。全局启用的知识库用于所有群和私聊，也可以在“按群设置”中为群单独指定；检索方式在“聊天设置”中选择。文档中的图片会生成描述，可被检索，也能由 AI 发到群里。</p>
+        <p>全局启用对所有群和私聊生效，群设置可单独覆盖。</p>
       </div>
     </div>
 
@@ -15,7 +14,7 @@
           <span v-if="status.models[item.key]" class="mono">{{ status.models[item.key] }}</span>
           <span v-else :class="item.required ? 'danger' : 'muted'">{{ item.empty }}</span>
         </div>
-        <el-button type="text" size="mini" @click="$router.push({ path: '/ai', query: { section: 'routing' } })">去设置默认模型</el-button>
+        <el-button v-if="menuAvailable('/ai')" type="text" size="mini" @click="$router.push({ path: '/ai', query: { section: 'routing' } })">去设置默认模型</el-button>
       </div>
       <div v-for="c in status.components" :key="c.key" class="zx-panel status-card">
         <strong>{{ c.title }} <el-tag size="mini" :type="c.installed ? 'success' : 'info'">{{ componentStateText(c) }}</el-tag></strong>
@@ -40,13 +39,13 @@
         <div class="zx-section-heading">
           <div>
             <h2>{{ current.name }}</h2>
-            <p>{{ current.description || "无说明（说明会告诉 AI 这个库里有什么，建议填写）" }}</p>
+            <p>{{ current.description || "未填写说明（AI 依据说明决定何时检索）" }}</p>
             <small class="muted mono">{{ current.embedding_model || "纯关键词（BM25）" }}<template v-if="current.dimensions"> · {{ current.dimensions }} 维</template> · 分块 {{ current.chunk_size }} / 重叠 {{ current.chunk_overlap }} · 每次检索 {{ current.top_k }} 条</small>
           </div>
           <div class="heading-actions">
             <el-switch :value="current.global" active-text="全局启用" :disabled="busyGlobal" @change="setGlobal" />
             <el-button size="small" @click="editBase(current)">编辑</el-button>
-            <el-button size="small" :loading="!!rebuilding" @click="rebuild">{{ rebuilding ? `重建中 ${rebuilding.done}/${rebuilding.total}` : "重建" }}</el-button>
+            <el-button size="small" :loading="!!rebuilding" @click="rebuild">{{ rebuilding ? `重建中 ${rebuilding.done}/${rebuilding.total}` : "重建索引" }}</el-button>
             <el-button size="small" type="danger" plain @click="removeBase">删除</el-button>
           </div>
         </div>
@@ -81,7 +80,7 @@
         </el-table>
         <el-pagination v-if="docTotal > 50" layout="prev, pager, next" :page-size="50" :total="docTotal" :current-page.sync="docPage" @current-change="loadDocs(true)" />
 
-        <div class="zx-section-heading search-heading"><div><h2>检索测试</h2><p>按对话中的检索方式查询当前知识库。</p></div></div>
+        <div class="zx-section-heading search-heading"><div><h2>检索测试</h2></div></div>
         <div class="upload-row">
           <el-input v-model="query" size="small" clearable placeholder="输入问题或关键词" class="query" @keyup.enter.native="search" />
           <el-button size="small" :loading="searching" @click="search">检索</el-button>
@@ -95,13 +94,13 @@
       </section>
     </div>
 
-    <el-dialog :title="form.id ? '编辑知识库' : '新建知识库'" :visible.sync="form.visible" width="560px" append-to-body>
+    <el-dialog :title="form.id ? '编辑知识库' : '新建知识库'" :visible.sync="form.visible" width="min(560px, 94vw)" append-to-body>
       <el-form label-width="110px" size="small" @submit.native.prevent>
         <el-form-item label="名称"><el-input v-model="form.name" maxlength="64" show-word-limit /></el-form-item>
         <el-form-item label="说明"><el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="这个库里有什么，AI 据此判断何时检索" /></el-form-item>
-        <el-form-item label="embedding 模型">
+        <el-form-item label="向量模型">
           <el-select v-model="form.embedding_model" clearable filterable allow-create :placeholder="status.models.embedding ? `留空使用默认：${status.models.embedding}` : '留空使用纯关键词（BM25）模式'" class="full"><el-option v-for="name in embeddingModels" :key="name" :label="name" :value="name" /></el-select>
-          <small class="muted">留空时使用默认模型，无默认模型则按纯关键词建库；更换模型或分块参数后自动重建。</small>
+          <small class="muted">更换模型或分块参数后自动重建索引。</small>
         </el-form-item>
         <el-form-item label="分块大小"><el-input-number v-model="form.chunk_size" :min="100" :max="4000" :step="100" /></el-form-item>
         <el-form-item label="分块重叠"><el-input-number v-model="form.chunk_overlap" :min="0" :max="1000" :step="10" /></el-form-item>
@@ -128,6 +127,7 @@
 </template>
 
 <script>
+import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import ManualDependencyDialog from "@/components/plugin/ManualDependencyDialog.vue"
 import KnowledgeSources from "./KnowledgeSources.vue"
 import { apiErrorDetail } from "@/utils/api-error"
@@ -140,18 +140,19 @@ const emptyForm = () => ({ visible: false, saving: false, id: null, name: "", de
 
 export default {
   name: "AIKnowledge",
+  inject: { menuAvailable: { default: () => () => true } },
   components: { ManualDependencyDialog, KnowledgeSources },
   props: { providers: { type: Array, default: () => [] } },
   data() {
     return {
       status: { components: [], models: {}, types: [] },
       bases: [], current: null, docs: [], docsLoading: false, rebuilding: null, docTotal: 0, docPage: 1, docRequest: 0,
-      form: emptyForm(), uploading: false, extractImages: false, replaceSameName: false,
+      disposed: false, formBaseline: "", form: emptyForm(), uploading: false, extractImages: false, replaceSameName: false,
       query: "", hits: [], notices: [], searching: false, searched: false,
       chunkVisible: false, chunkDoc: null, chunks: [], chunkTotal: 0, chunkPage: 1, chunkSize: 20, chunkLoading: false,
       dependencyVisible: false, dependencyPackages: [], dependencyKey: "", busyGlobal: false,
       modelRows: [
-        { key: "embedding", label: "向量嵌入", empty: "未设置（可选，不设时使用纯关键词检索）", required: false },
+        { key: "embedding", label: "向量嵌入", empty: "未设置（使用纯关键词检索）", required: false },
         { key: "vision", label: "图片描述", empty: "未设置，使用默认对话模型（需支持图片）" },
         { key: "rerank", label: "文本重排", empty: "未设置，不重排" },
       ],
@@ -160,17 +161,19 @@ export default {
     }
   },
   computed: {
+    dirty() { return this.form.visible && JSON.stringify(this.form) !== this.formBaseline },
     dependencyOperationIds() { return (this.status.components.find(c => c.key === this.dependencyKey) || {}).install_operation_ids || [] },
     embeddingModels() {
       return this.providers.flatMap((provider) => (provider.models || []).filter((model) => model.enabled !== false && modelProfile(model).tasks.includes("embedding")).map((model) => `${provider.name}/${model.name}`))
     },
     busy() { return Boolean(this.rebuilding) || this.docs.some((doc) => ["pending", "processing"].includes(doc.status)) },
   },
+  watch: { dirty(value) { setDirtyState("knowledge-editor", value) } },
   mounted() {
     this.loadStatus()
     this.loadBases()
   },
-  beforeDestroy() { clearTimeout(this.timer) },
+  beforeDestroy() { this.disposed = true; ++this.docRequest; clearTimeout(this.timer); clearDirtyState("knowledge-editor") },
   methods: {
     async request(method, url, data, config = {}) {
       const response = await this[`${method}Request`](`${this.$root.prefix}/ai${url}`, data, { ...QUIET, ...config })
@@ -219,7 +222,7 @@ export default {
      */
     async loadDocs(loading = false) {
       clearTimeout(this.timer)
-      if (!this.current) return
+      if (this.disposed || !this.current) return
       const id = this.current.id, seq = ++this.docRequest
       this.docsLoading = loading
       try {
@@ -237,6 +240,7 @@ export default {
       this.form = kb
         ? { ...emptyForm(), visible: true, id: kb.id, name: kb.name, description: kb.description, embedding_model: kb.embedding_model || "", chunk_size: kb.chunk_size, chunk_overlap: kb.chunk_overlap, top_k: kb.top_k }
         : { ...emptyForm(), visible: true }
+      this.formBaseline = JSON.stringify(this.form)
     },
     async saveBase() {
       const form = this.form

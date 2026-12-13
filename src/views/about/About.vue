@@ -1,12 +1,16 @@
 <template>
   <main class="about-page">
+    <template v-if="backupOnly">
+      <header><h1 data-journal-label="05 / ARCHIVE">备份与迁移</h1><p>只改连接地址，请到「数据库与缓存」。</p></header>
+      <BackupPanel :launcher-managed="restartStatus.launcher_managed" />
+    </template>
+    <template v-else>
     <header class="about-heading">
       <div class="brand-block">
         <img :src="logoUrl" alt="真寻 Bot" />
         <div>
-          <p class="eyebrow">ZHENXUN BOT</p>
-          <h1>更新与维护</h1>
-          <p>查看运行版本，并从官方仓库检查真寻、资源和 WebUI 更新。</p>
+          <p class="eyebrow">05 / MAINTENANCE</p>
+          <h1>版本与重启</h1>
         </div>
       </div>
       <div class="about-actions">
@@ -28,7 +32,7 @@
           </li>
         </ul>
       </div>
-      <span>{{ restartStatus.launcher_managed ? "可在此统一重启应用" : "当前不是 launcher 托管模式，请手动重启" }}</span>
+      <span v-if="!restartStatus.launcher_managed">非 launcher 托管模式，请手动重启</span>
     </div>
     <div v-if="!restartStatusKnown" class="inline-alert warning">
       重启状态暂不可确认，页面保留上次已知状态。
@@ -62,9 +66,9 @@
                 <el-radio-button label="github">GitHub</el-radio-button>
                 <el-radio-button label="aliyun">阿里云</el-radio-button>
               </el-radio-group>
-              <p v-if="options.source === 'aliyun'">阿里云源只支持 Git 方式；需要下载包时请切换到 GitHub。</p>
+              <p v-if="options.source === 'aliyun'">阿里云源仅支持 Git，下载包请切换至 GitHub。</p>
               <el-checkbox v-model="options.force">强制覆盖本地源码改动</el-checkbox>
-              <p>强制模式仍会先创建备份，但可能覆盖未提交代码。</p>
+              <p>更新前会先自动备份，再覆盖未提交代码。</p>
             </div>
             <el-button slot="reference" size="small" icon="el-icon-setting">高级设置</el-button>
           </el-popover>
@@ -79,7 +83,7 @@
         <article v-for="component in componentCards" :key="component.key" class="version-card">
           <div class="version-card-title">
             <span class="component-icon" :class="component.key"><i :class="component.icon"></i></span>
-            <div><h3>{{ component.name }}</h3><span>{{ component.source }}</span></div>
+            <div><h3>{{ component.name }}</h3></div>
             <el-tag size="mini" :type="versionTagType(component)">{{ versionTagLabel(component) }}</el-tag>
           </div>
           <dl>
@@ -93,10 +97,6 @@
             <span v-if="jobFor(component.key).startup_resource">启动自动升级 · 备份后覆盖包内同名文件，保留额外文件</span>
             <span v-if="jobFor(component.key).next_retry_at">下次重试：{{ new Date(jobFor(component.key).next_retry_at).toLocaleString() }}</span>
             <span v-if="jobFor(component.key).backup_path" style="overflow-wrap:anywhere">恢复备份：{{ jobFor(component.key).backup_path }}</span>
-          </div>
-          <div v-if="isPendingUpdate(component.key)" class="restart-required-note">
-            <i class="el-icon-warning-outline"></i>
-            <span>{{ jobFor(component.key).restart_available ? "更新已就绪，需要重启真寻后才能生效" : "更新已就绪，需要手动重启真寻后才能生效" }}</span>
           </div>
           <div v-if="component.key === 'webui' && !component.manifestAvailable" class="compatibility-note">
             {{ officialSourceUnavailable ? "无法读取远端版本清单，暂不允许更新 WebUI。" : "远端尚无版本清单，只显示 dist 提交摘要，暂不允许更新 WebUI。" }}
@@ -112,7 +112,7 @@
             <span v-if="isPendingUpdate(component.key)" class="pending-actions">
               <el-button size="small" :loading="cancellingJobId === jobFor(component.key).job_id" :disabled="Boolean(applyingJobId || cancellingJobId)" @click="cancelUpdate(jobFor(component.key))">取消</el-button>
               <el-button type="primary" size="small" icon="el-icon-refresh-right" :loading="applyingJobId === jobFor(component.key).job_id" :disabled="Boolean(cancellingJobId || (applyingJobId && applyingJobId !== jobFor(component.key).job_id))" @click="applyUpdate(jobFor(component.key))">
-                重启后应用
+                重启并应用
               </el-button>
             </span>
             <el-button v-else-if="isDownloading(component.key)" size="small" :loading="cancellingJobId === jobFor(component.key).job_id" :disabled="Boolean(cancellingJobId)" @click="cancelUpdate(jobFor(component.key))">取消下载</el-button>
@@ -124,18 +124,15 @@
       </div>
     </section>
 
-    <BackupPanel :launcher-managed="restartStatus.launcher_managed" />
-
-
+    <router-link to="/about?section=backup" class="backup-link">前往备份与迁移 →</router-link>
+    <details class="project-notes"><summary>关于真寻 · 项目与反馈</summary>
     <section class="about-content">
       <article>
         <h2>项目介绍</h2>
-        <p>真寻 Bot 是面向群聊场景的 NoneBot 应用。本 WebUI 提供运行状态、协议、插件、数据和系统配置的统一管理入口。</p>
         <a href="https://github.com/zhenxun-org/zhenxun_bot" target="_blank" rel="noopener noreferrer">查看真寻仓库 <i class="el-icon-top-right"></i></a>
       </article>
       <article>
         <h2>联系与反馈</h2>
-        <p>部署问题、功能建议和使用反馈可以在社区或仓库 Issue 中提交。</p>
         <div class="link-row">
           <a href="https://qm.qq.com/q/mRNtLSl6uc" target="_blank" rel="noopener noreferrer">交流社区</a>
           <a href="https://github.com/zhenxun-org/zhenxun_bot/issues" target="_blank" rel="noopener noreferrer">提交 Issue</a>
@@ -143,18 +140,18 @@
       </article>
       <article>
         <h2>开源协议</h2>
-        <p>真寻和 WebUI 遵循各自仓库声明的开源协议。部署或再分发前请阅读对应 LICENSE。</p>
         <a href="https://github.com/zhenxun-org/zhenxun_bot/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0 License <i class="el-icon-top-right"></i></a>
       </article>
     </section>
-    <footer>Made with care by 真寻社区</footer>
+    </details>
+    </template>
   </main>
 </template>
 
 <script>
 import { restartChangeText } from "@/store/restart-status"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
-import logoUrl from "@/assets/image/logo.png"
+import logoUrl from "@/assets/image/brand-small.png"
 import { hasDirtyState } from "@/utils/dirty-state"
 import { reasonText } from "@/utils/plugin-operation"
 import { requestRestartWithRecovery } from "@/utils/restart-flow"
@@ -304,7 +301,7 @@ export default {
   components: { BackupPanel },
   data() {
     return {
-      logoUrl, checking: false, updateInfo: null, updateError: "",
+      backupOnly: this.$route.query.section === "backup", logoUrl, checking: false, updateInfo: null, updateError: "",
       options: { ...loadUpdateOptions(), force: false },
       jobs: {}, updateReadSequence: 0, updateController: null, pollController: null, pollTimer: null, pollSequence: 0, restarting: false, applyingJobId: "", cancellingJobId: "", destroyed: false, statusStale: false, statusLoadedAt: 0, unsubscribeNetwork: null,
     }
@@ -340,6 +337,7 @@ export default {
     },
   },
   mounted() {
+    if (this.backupOnly) { this.loadRestartStatus(); return }
     const activeJobId = sessionStorage.getItem("zhenxun_update_job_id")
     if (activeJobId) this.pollJob(activeJobId, true)
     this.loadRestartStatus()
@@ -633,4 +631,7 @@ dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; }
 footer { padding-top: 18px; border-top: 1px solid var(--border-color-light); color: var(--text-color-secondary); text-align: center; font-size: 13px; }
 @media (max-width: 1050px) { .version-grid { grid-template-columns: 1fr 1fr; }.about-content { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 700px) { .about-page { padding-right: 2px; padding-left: 2px; }.about-heading, .section-heading, .restart-notice { align-items: stretch; flex-direction: column; }.about-actions { flex-wrap: wrap; }.brand-block { align-items: flex-start; flex-direction: column; }.brand-block img { width: 150px; }.update-options { flex-wrap: wrap; }.version-grid, .about-content { grid-template-columns: 1fr; } }
+.backup-link { display: inline-flex; align-items: center; margin-top: 18px; color: var(--primary-color); font-weight: 500; text-decoration: none; }
+.backup-link:hover { text-decoration: underline; }
+.project-notes { margin:20px 0; }.project-notes summary { cursor:pointer; color:var(--text-color-secondary); padding:12px 0; }
 </style>

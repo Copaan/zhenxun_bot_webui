@@ -50,9 +50,9 @@
       <!-- 基础配置区域 -->
       <div v-show="activeTab === 'basic'" class="settings-container">
         <div class="settings-section">
-          <div class="section-header">
+          <div v-if="!configGroups.length" class="section-header">
             <i class="el-icon-setting"></i>
-            <h3>基础配置</h3>
+            <h3>基础设置</h3>
           </div>
 
           <el-form
@@ -108,7 +108,7 @@
                     />
                   </div>
                   <div class="setting-description">
-                    保存后立即生效，仅影响后续调用统计，已有记录保留。
+                    仅影响后续统计，保留历史记录。
                   </div>
                 </div>
               </div>
@@ -138,7 +138,7 @@
                     <i class="el-icon-menu"></i>
                   </div>
                   <div class="setting-content">
-                    <div class="setting-label">菜单类型</div>
+                    <div class="setting-label">菜单分类</div>
                     <div class="setting-control">
                       <el-select
                         v-model="updateData.menu_type"
@@ -227,7 +227,7 @@
         </button>
         <button class="confirm-button" :disabled="saving || loadingDetails" :aria-busy="saving" @click="commit">
           <i :class="saving ? 'el-icon-loading' : 'el-icon-check'"></i>
-          <span>{{ saving ? '保存中…' : '确定' }}</span>
+          <span>{{ saving ? '保存中…' : '保存' }}</span>
         </button>
       </div>
     </div>

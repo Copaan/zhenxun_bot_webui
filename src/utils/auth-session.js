@@ -19,6 +19,7 @@ export const establishSession = (token) => {
 
 export const clearAuthenticationState = () => {
   if (transportNotice) { transportNotice.close(); transportNotice = null }
+  window.sessionStorage.removeItem("journal-console-tested")
   clearAuthToken()
   window.sessionStorage.removeItem("isAuthenticated")
 }

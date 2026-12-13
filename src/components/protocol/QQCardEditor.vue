@@ -2,13 +2,13 @@
   <div class="card-layout">
     <div>
       <el-form label-position="top" :disabled="disabled" size="small">
-        <el-form-item :label="kind === 'help' ? '用按钮卡片替换帮助菜单' : '启用此回复'"><el-switch v-model="draft.enabled" /><span class="hint"> 保存后生效，不会立即发送。</span></el-form-item>
+        <el-form-item :label="kind === 'help' ? '用按钮卡片替换帮助菜单' : '启用此回复'"><el-switch v-model="draft.enabled" /><span class="hint"> 保存后生效</span></el-form-item>
         <el-form-item label="标题（纯文本）" :error="limitError(draft.title, 200)"><el-input v-model="draft.title" maxlength="200" /></el-form-item>
-        <el-form-item label="图片地址（可选）" :error="draft.image_url && !safeUrl(draft.image_url) ? '请使用公网 HTTPS 图片直链' : ''"><el-input :value="draft.image_url" clearable placeholder="https://你的图床/图片.png" maxlength="2048" @input="setImageUrl" /><small class="hint">清空地址并保存即可移除图片；浏览器预览成功不代表 QQ 一定支持该图片格式。</small><p v-if="/\.avif(?:[?#]|$)/i.test(draft.image_url)" class="hint">当前地址使用 AVIF。若 QQ 无法显示，请换用同一图片的 JPEG／PNG 直链；本页不会自动修改图片地址。</p><details class="image-help"><summary>只有本地图片？查看准备方法</summary><p>先将图片上传到你有权限使用的图床或公网 HTTPS 静态站点，再粘贴图片直链。地址应能直接打开图片，无需登录；分享网页地址、本机路径和内网地址不能使用。</p><p>请使用允许 QQ 客户端访问的图片，勿上传隐私资料。本页不提供图床服务，也不会自动把本机文件公开到互联网。</p></details></el-form-item>
+        <el-form-item label="图片地址（可选）" :error="draft.image_url && !safeUrl(draft.image_url) ? '请使用公网 HTTPS 图片直链' : ''"><el-input :value="draft.image_url" clearable placeholder="https://你的图床/图片.png" maxlength="2048" @input="setImageUrl" /><small class="hint">需公网 HTTPS 直链；浏览器可预览不代表 QQ 支持该格式。</small><p v-if="/\.avif(?:[?#]|$)/i.test(draft.image_url)" class="hint">QQ 可能不支持 AVIF，若无法显示请改用 JPEG/PNG 直链。</p><details class="image-help"><summary>只有本地图片？查看准备方法</summary><p>需先上传至公网 HTTPS 图床并粘贴图片直链（无需登录即可直接打开）；不支持网页链接、本地路径或内网地址，请勿上传隐私图片。</p></details></el-form-item>
         <el-form-item label="正文（纯文本）" :error="limitError(draft.body, 8000)"><el-input v-model="draft.body" type="textarea" :autosize="{ minRows: 4, maxRows: 12 }" maxlength="8000" /><small class="hint">支持换行；**加粗**、HTML 等标记会作为普通文字显示。</small></el-form-item>
         <el-form-item label="引用说明（纯文本）" :error="limitError(draft.quote, 2000)"><el-input v-model="draft.quote" type="textarea" :rows="2" maxlength="2000" /></el-form-item>
       </el-form>
-      <section class="buttons-section"><h3>消息按钮</h3><p class="hint">点击列表或右侧预览中的按钮编辑，不会发送指令。</p>
+      <section class="buttons-section"><h3>消息按钮</h3>
         <div v-for="(row, ri) in draft.rows" :key="ri" class="button-row-editor">
           <header><strong>第 {{ ri + 1 }} 行</strong><div class="button-actions"><el-button size="mini" :disabled="disabled || !ri" @click="move(draft.rows, ri, -1)">上移</el-button><el-button size="mini" :disabled="disabled || ri === draft.rows.length - 1" @click="move(draft.rows, ri, 1)">下移</el-button><el-button size="mini" :disabled="disabled" @click="removeRow(ri)">删除行</el-button></div></header>
           <div class="button-chips"><button v-for="button in row.buttons" :key="button.id" type="button" :class="{ selected: activeId === button.id, invalid: limitError(button.label, 10) || !button.label || (button.type === 'link' && linkError(button.data)) }" :aria-pressed="activeId === button.id" @click="activeId = button.id">{{ button.label || '未命名按钮' }}</button><el-button size="mini" :disabled="disabled || row.buttons.length >= 5" @click="addButton(row)">＋ 按钮</el-button></div>
@@ -26,11 +26,11 @@
       </el-form>
     </div>
     <aside class="card-preview" aria-label="图文卡片预览">
-      <span class="hint">点击按钮编辑属性；实际外观以 QQ 客户端为准。</span>
+      <span class="hint">预览仅供参考，点击按钮可编辑。</span>
       <article>
         <img v-if="previewImage" :key="previewImage" :src="previewImage" loading="lazy" referrerpolicy="no-referrer" alt="卡片图片" @error="imageStatus($event, true)" @load="imageStatus($event, false)" />
         <p v-if="imageError" class="hint">图片暂不可用，请检查公网地址。</p>
-        <h2>{{ draft.title || '卡片标题' }}</h2><p class="body-text">{{ draft.body || '填写正文，预览会同步显示。' }}</p><blockquote v-if="draft.quote">{{ draft.quote }}</blockquote>
+        <h2>{{ draft.title || '卡片标题' }}</h2><p class="body-text">{{ draft.body || '正文预览' }}</p><blockquote v-if="draft.quote">{{ draft.quote }}</blockquote>
         <div v-for="(row, index) in draft.rows" :key="index" class="preview-row"><button v-for="button in row.buttons" :key="button.id" type="button" :class="['style-' + button.style, { selected: activeId === button.id }]" :title="'编辑按钮：' + button.label" :aria-pressed="activeId === button.id" @click="activeId = button.id">{{ button.label || '按钮' }}{{ button.type === 'link' ? ' ↗' : '' }}</button></div>
       </article>
     </aside>

@@ -248,7 +248,7 @@ export default {
       const result = await this.$confirmAction({
         title: "清空确认",
         message: `确定要清空文件内容吗?`,
-        cancelButtonText: "我再想想",
+        cancelButtonText: "取消",
         confirmButtonText: "清空内容",
       })
       if (result) {

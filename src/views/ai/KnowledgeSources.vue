@@ -18,16 +18,16 @@
         <el-form-item label="来源名称">
           <el-input v-model.trim="form.name" maxlength="128" placeholder="如：塔科夫中文Wiki / 碧蓝档案攻略 / B站热搜" />
         </el-form-item>
-        <el-form-item :label="form.kind === 'folder' ? '相对于服务器资料根目录的路径（留空或 . 表示根目录）' : form.kind === 'trend' ? 'RSS / Atom 或 JSON 接口地址' : 'Wiki / 站点入口地址'">
+        <el-form-item :label="form.kind === 'folder' ? '目录路径（相对资料根目录）' : form.kind === 'trend' ? 'RSS / Atom 或 JSON 接口地址' : 'Wiki / 站点入口地址'">
           <el-input v-model.trim="form.location" :placeholder="form.kind === 'folder' ? '.' : 'https://...'" />
-          <small v-if="form.kind === 'folder'">根目录由环境变量 ZX_KNOWLEDGE_ROOT 指定，默认 data/knowledge-inbox。</small>
+          <small v-if="form.kind === 'folder'">留空或 . 表示根目录（由 ZX_KNOWLEDGE_ROOT 指定，默认 data/knowledge-inbox）。</small>
           <small v-if="form.kind === 'trend'">支持标准 RSS / Atom（如 RSSHub 榜单、游戏公告）或 JSON 数组/列表接口，不写入分块，供 AI 实时查询。</small>
         </el-form-item>
         <template v-if="form.kind === 'website'">
-          <el-form-item label="收录路径范围（可选，默认与入口路径一致）">
+          <el-form-item label="收录路径范围（可选）">
             <el-input v-model.trim="form.scope" placeholder="留空自动按入口路径收录，如 https://www.gamekee.com/ba/" />
           </el-form-item>
-          <el-form-item label="同站 Sitemap 地址（可选，加速发现 Wiki 全部词条）">
+          <el-form-item label="Sitemap 地址（可选）">
             <el-input v-model.trim="form.sitemap" placeholder="如 https://www.eftarkov.com/sitemap.xml" />
           </el-form-item>
           <el-form-item label="每日最多入库字符数（UTC 日）">
@@ -49,7 +49,7 @@
           <p v-for="(l, i) in sample.links" :key="i">{{ l[1] }} · {{ l[0] }}</p>
         </div>
       </el-form>
-      <p v-if="!rows.length" class="muted">尚未订阅来源；手动上传的文档仍可正常检索。</p>
+      <p v-if="!rows.length" class="muted">暂无订阅来源。</p>
       <div v-for="row in rows" :key="row.id" class="source">
         <strong>{{ row.name }}</strong> · {{ row.enabled ? '已启用' : '已暂停' }} · {{ row.kind === 'trend' ? '榜单/资讯' : '发现 ' + row.discovered + ' / 已入库 ' + row.published }}
         <div class="muted">{{ row.scope }} · 上次同步：{{ row.verified ? new Date(row.verified * 1000).toLocaleString() : '尚未完成' }}</div>

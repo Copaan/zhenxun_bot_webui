@@ -6,6 +6,7 @@
       background: 'var(--bg-color)',
     }"
   >
+    <header class="command-heading"><h1 data-journal-label="02 / OPERATIONS">机器人控制台</h1></header>
     <el-row :gutter="1" class="command-row" :style="{ height: rowHeight + 'px' }">
       <el-col :xs="24" :sm="24" :md="8" :lg="6" class="h-full">
         <div class="command-panel h-full pr-0 md:pr-0">
@@ -51,7 +52,7 @@ export default {
       return this.windowHeight - getHeaderHeight()
     },
     rowHeight() {
-      return Math.max(this.computedHeight - 20, MIN_HEIGHT)
+      return Math.max(this.computedHeight - 84, MIN_HEIGHT)
     },
   },
   created() {},
@@ -70,6 +71,7 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.command-heading { margin:0 0 10px;padding:0 4px;color:var(--text-color) }.command-heading h1 {margin:0;font-size:21px}
 .command-page {
   padding: 10px;
   overflow: auto;

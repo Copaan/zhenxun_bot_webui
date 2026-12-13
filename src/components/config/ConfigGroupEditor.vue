@@ -5,10 +5,10 @@
         <h3>{{ group.name }}</h3>
         <p>{{ group.module }} · {{ fields.length }} 个配置项<template v-if="ownerText"> · {{ ownerText }}</template></p>
       </div>
-      <p v-else class="group-summary">{{ fields.length }} 个配置项，保存后写入 config.yaml</p>
+      <p v-else class="group-summary">{{ fields.length }} 个配置项</p>
       <el-button v-if="fields.length" size="small" @click="resetDefaults">恢复本组默认值</el-button>
     </header>
-    <p v-if="shared" class="shared-note"><i class="el-icon-share"></i> 共享配置组：{{ ownerNames }} 都会读取这里的配置，修改会同时影响这些插件。</p>
+    <p v-if="shared" class="shared-note"><i class="el-icon-share"></i> 共享配置：由 {{ ownerNames }} 共用，修改会同时生效。</p>
     <SchemaForm presentation="settings" :searchable="false" :query="query" :value="value" :schema="schema" :field-ui="fieldUi" :issues="groupIssues" @input="update" @validity-change="$emit('validity-change', group.module, $event)" />
   </section>
 </template>

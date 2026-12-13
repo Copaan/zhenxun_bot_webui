@@ -1,12 +1,12 @@
 <template>
   <div class="superuser-bind">
     <div class="bind-heading">
-      <div><h3>绑定超级用户</h3><p>QQ 官方机器人按 openid 识别超级用户。生成验证码后，用要绑定的 QQ 私聊官方机器人发送这串验证码，再回到这里确认。</p></div>
+      <div><h3>绑定超级用户</h3><p>QQ 官方按 OpenID 识别超管：生成验证码后私聊发给机器人，再回来确认。</p></div>
       <el-button v-if="!active" size="small" type="primary" :loading="busy" @click="create">生成验证码</el-button>
     </div>
     <div v-if="state.status === 'pending'" class="bind-body">
       <div class="code-field"><code>{{ state.code }}</code><el-button size="small" icon="el-icon-document-copy" @click="$emit('copy', state.code)">复制</el-button></div>
-      <p class="hint"><i class="el-icon-loading"></i> 等待机器人收到验证码，剩余 {{ remainingText }}。只接受私聊，第一个发送这串验证码的人会被锁定。</p>
+      <p class="hint"><i class="el-icon-loading"></i> 等待接收（剩余 {{ remainingText }}），仅限私聊，首个发送者将锁定绑定。</p>
       <div class="actions"><el-button size="small" :disabled="busy" @click="cancel">作废</el-button></div>
     </div>
     <div v-else-if="state.status === 'received'" class="bind-body">

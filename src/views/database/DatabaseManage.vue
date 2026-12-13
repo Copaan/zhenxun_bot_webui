@@ -1,16 +1,15 @@
 <template>
   <div class="data-page" v-loading="loading">
     <header class="page-header">
-      <div><h1>数据与缓存</h1><p>配置持久化数据库，检查连接并管理真寻缓存。</p></div>
+      <div><h1 data-journal-label="05 / DATA">{{ section === 'history' ? '聊天记录' : '数据库与缓存' }}</h1></div>
       <el-button v-if="section === 'runtime'" icon="el-icon-refresh" @click="loadRuntime">重新检查</el-button>
     </header>
 
-    <el-radio-group v-model="section" size="small"><el-radio-button label="runtime">数据库与缓存</el-radio-button><el-radio-button label="history">聊天记录</el-radio-button></el-radio-group>
     <HistoryMaintenance v-if="section === 'history'" /><template v-else>
     <DatabaseConnectionStatus :result="{ runtime: runtime.database?.connection }" :checking="loading" />
     <section class="settings-band">
       <div class="section-heading">
-        <div><h2>编辑连接配置</h2><p>这里只修改连接地址，不会迁移已有数据；需要把数据搬到新数据库时，请使用「更新与维护 → 切换数据库」。</p></div>
+        <div><h2>数据库连接</h2><p>修改连接不会迁移数据。要搬迁数据，请到「备份与迁移」。</p></div>
         <span class="status-pill" :class="`is-${databaseStatus.status || 'unknown'}`">
           <i></i>{{ statusLabel(databaseStatus.status) }}
           <em v-if="databaseStatus.latency_ms != null">{{ databaseStatus.latency_ms }} ms</em>
@@ -108,7 +107,7 @@ export default {
   components: { HistoryMaintenance, DatabaseConnectionStatus, DatabaseFields },
   data() {
     return {
-      section: "runtime", loading: false, saving: false, probing: false, cacheAction: "", revision: "", launcherManaged: false, runtime: {}, operationError: "",
+      section: this.$route.query.section === "history" ? "history" : "runtime", loading: false, saving: false, probing: false, cacheAction: "", revision: "", launcherManaged: false, runtime: {}, operationError: "",
       databaseTabs,
       databaseMode: "sqlite",
       savedDatabaseMode: "sqlite",
@@ -141,7 +140,7 @@ export default {
       return totals
     },
   },
-  mounted() { this.loadRuntime() },
+  mounted() { if (this.section === "runtime") this.loadRuntime() },
   beforeDestroy() { clearDirtyState("database-configuration") },
   watch: {
     databaseDrafts: { deep: true, handler() { this.probeResults = {}; this.databaseProbeErrors = {}; this.updateDirtyState() } },

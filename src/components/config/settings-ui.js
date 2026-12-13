@@ -2,10 +2,10 @@ import { resolveReference } from './schema-utils'
 
 export function environmentCategories(descriptors, matches, customCount) {
   const groups = [
-    { key: 'access', title: '访问与 HTTPS', icon: 'el-icon-lock', description: '管理 WebUI 监听与安全访问入口。', keys: ['HOST', 'PORT', 'WEBUI_HTTPS_ENABLED', 'WEBUI_TLS_CERTFILE', 'WEBUI_TLS_KEYFILE', 'WEBUI_HTTP_MODE', 'WEBUI_HTTP_REDIRECT_PORT'] },
-    { key: 'bot', title: '机器人与命令', icon: 'el-icon-chat-dot-round', description: '设置机器人称呼、消息与命令行为。', keys: ['NICKNAME', 'SELF_NICKNAME', 'COMMAND_START', 'COMMAND_SEP', 'ALCONNA_USE_COMMAND_START', 'IMAGE_TO_BYTES'] },
-    { key: 'permissions', title: '权限与会话', icon: 'el-icon-user', description: '管理超级用户范围与交互会话。', keys: ['SUPERUSERS', 'PLATFORM_SUPERUSERS', 'SESSION_EXPIRE_TIMEOUT'] },
-    { key: 'runtime', title: '时区、日志与扩展', icon: 'el-icon-document', description: '设置 Bot 使用的时区、日志级别与扩展插件路径。', keys: ['TIMEZONE', 'LOG_LEVEL', 'EXT_PATH'] },
+    { key: 'access', title: '访问与 HTTPS', icon: 'el-icon-lock', keys: ['HOST', 'PORT', 'WEBUI_HTTPS_ENABLED', 'WEBUI_TLS_CERTFILE', 'WEBUI_TLS_KEYFILE', 'WEBUI_HTTP_MODE', 'WEBUI_HTTP_REDIRECT_PORT'] },
+    { key: 'bot', title: '机器人与命令', icon: 'el-icon-chat-dot-round', keys: ['NICKNAME', 'SELF_NICKNAME', 'COMMAND_START', 'COMMAND_SEP', 'ALCONNA_USE_COMMAND_START', 'IMAGE_TO_BYTES'] },
+    { key: 'permissions', title: '权限与会话', icon: 'el-icon-user', keys: ['SUPERUSERS', 'PLATFORM_SUPERUSERS', 'SESSION_EXPIRE_TIMEOUT'] },
+    { key: 'runtime', title: '时区、日志与扩展', icon: 'el-icon-document', keys: ['TIMEZONE', 'LOG_LEVEL', 'EXT_PATH'] },
   ]
   const known = new Set(groups.flatMap(group => group.keys))
   return [...groups.map(group => {

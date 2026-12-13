@@ -3,11 +3,10 @@
     <section class="setup-workspace" v-loading="initializing">
       <header class="setup-header">
         <div class="brand-block">
-          <img :src="logoUrl" alt="真寻" class="brand-logo" />
+          <img :src="mahiroArt" alt="真寻" class="brand-logo" />
           <div>
-            <p class="brand-kicker">ZHENXUN BOT</p>
+            <p class="brand-kicker">接入手账 / SETUP</p>
             <h1>首次配置</h1>
-            <p>完成真寻运行所需的基础设置</p>
           </div>
         </div>
         <div class="setup-header-actions">
@@ -19,7 +18,7 @@
         <i class="el-icon-refresh pending-icon" />
         <span class="section-number">配置已保存</span>
         <h2>真寻正在等待重启</h2>
-        <p>当前浏览器没有可用的重启票据。可手动重启进程，然后重新检查服务状态。</p>
+        <p>当前浏览器无重启票据，请手动重启进程后点击重新检查。</p>
         <el-button type="primary" @click="loadStatus()">重新检查</el-button>
       </div>
 
@@ -28,21 +27,21 @@
           <span class="section-number">需要控制台授权</span>
           <h2>从本次启动的控制台打开连接链接</h2>
           <p>
-            连接链接会自动完成安全验证并返回这里。链接仅在当前真寻进程运行期间有效，请勿分享。
+            链接仅在当前进程运行期间有效，请勿分享。
           </p>
         </div>
         <div class="claim-form">
           <i class="el-icon-link access-icon" />
-          <p class="inline-result" :class="{ error: accessError }">
-            <i :class="accessError ? 'el-icon-circle-close' : 'el-icon-info'" />
-            {{ accessError || "等待控制台连接授权。" }}
+          <p v-if="accessError" class="inline-result error">
+            <i class="el-icon-circle-close" />
+            {{ accessError }}
           </p>
           <el-button
             type="primary"
             class="primary-action"
             @click="loadStatus()"
           >
-            重新检查状态
+            重新检查
           </el-button>
         </div>
       </div>
@@ -51,7 +50,6 @@
         <div class="step-intro">
           <span class="section-number">开始配置</span>
           <h2>选择部署方式</h2>
-          <p>从备份恢复数据库；配置、插件代码及资源可按需选择。</p>
         </div>
         <div class="choice-grid mode-choices">
           <button type="button" class="choice-item" @click="mode = 'fresh'">
@@ -85,7 +83,6 @@
             <div class="step-intro">
               <span class="section-number">从备份恢复</span>
               <h2>上传备份包</h2>
-              <p>选择数据库恢复方式，并设置目标端管理员；备份配置和文件均为可选。</p>
               <p v-if="restoreParametersLocked" class="restore-lock-hint">本次恢复参数已锁定，任务结束后可重新设置。</p>
             </div>
             <el-alert v-if="lastRestoreError" :title="`上次恢复未完成，已回到首次配置：${lastRestoreError}`" type="error" :closable="false" show-icon class="last-restore" />
@@ -216,10 +213,8 @@
             <div class="step-intro">
               <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>基本信息</h2>
-              <p>设置机器人的称呼和超级用户。</p>
             </div>
             <el-form :model="account" label-position="top">
-              <label class="field-label">机器人</label>
               <div class="field-grid two-columns">
                 <el-form-item label="Bot 名字">
                   <el-input
@@ -234,14 +229,14 @@
                     v-model="account.nicknames"
                     placeholder="真寻，绪山真寻"
                   />
-                  <p class="field-hint">消息以名字或这些称呼开头时视为在叫 Bot，用逗号分隔。</p>
+                  <p class="field-hint">消息以此开头时触发呼唤，多个用逗号分隔。</p>
                 </el-form-item>
                 <el-form-item label="超级用户 QQ 号">
                   <el-input
                     v-model="account.superusers"
                     placeholder="多个号码用逗号分隔"
                   />
-                  <p class="field-hint">填写你自己的 QQ 号，可在聊天中使用管理指令。</p>
+                  <p class="field-hint">拥有聊天管理指令权限。</p>
                 </el-form-item>
               </div>
 
@@ -252,7 +247,6 @@
             <div class="step-intro">
               <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>WebUI 管理员</h2>
-              <p>设置登录 WebUI 的管理员账户和密码。</p>
             </div>
             <el-form ref="accountForm" :model="account" label-position="top">
               <div class="field-grid two-columns">
@@ -294,7 +288,6 @@
             <div class="step-intro">
               <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>数据库与缓存</h2>
-              <p>SQLite 和内存缓存适合大多数单机部署。</p>
             </div>
 
             <label class="field-label">数据库类型</label>
@@ -408,7 +401,6 @@
             <div class="step-intro">
               <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>检查并启动</h2>
-              <p>保存时后端会再次执行全部检查，不依赖浏览器中的结果。</p>
             </div>
             <div class="checklist">
               <div v-for="item in reviewItems" :key="item.key" class="check-row">
@@ -459,12 +451,13 @@ import { getAuthToken } from "@/utils/auth-token"
 import { uploadBackupInChunks } from "@/utils/chunk-upload"
 import { reasonLabels } from "@/utils/plugin-operation"
 
-import logoUrl from "@/assets/image/logo.png"
+
 import { buildRestartTargets } from "@/utils/restart-targets"
 import { confirmAndRestart } from "@/utils/restart-flow"
 import { startRestartRecovery } from "@/utils/restart-recovery"
 import DisplayAddress from "@/components/system/DisplayAddress.vue"
 import DatabaseFields from "@/components/system/DatabaseFields.vue"
+import { journalAsset } from "@/utils/workspaces"
 
 const RESTART_RECEIPT_KEY = "zhenxunSetupRestartReceipt"
 const RESTART_TARGETS_KEY = "zhenxunSetupRestartTargets"
@@ -507,7 +500,7 @@ export default {
   components: { DisplayAddress, DatabaseFields, ProbeResult },
   data() {
     return {
-      logoUrl,
+      mahiroArt: journalAsset("mahiro.svg"),
       initializing: true,
       serverState: "unconfigured",
       claimed: false,
@@ -1125,25 +1118,25 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.setup-shell { display: flex; height: 100%; min-height: 0; padding: 32px 20px; overflow: hidden; background: linear-gradient(145deg, #f7f8fb 0%, #fff4f7 100%); color: #30333a; }
-.setup-workspace { display: flex; width: min(960px, 100%); height: min(860px, 100%); min-height: 0; margin: auto; flex-direction: column; overflow: hidden; background: #fff; border: 1px solid #e8e9ee; border-radius: 8px; box-shadow: 0 18px 54px rgba(61, 66, 84, 0.1); }
-.setup-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 24px 32px; border-bottom: 1px solid #eceef2; }
+.setup-shell { display: flex; height: 100%; min-height: 0; padding: 32px 20px; overflow: hidden; background: var(--bg-color); color: var(--text-color); }
+.setup-workspace { display: flex; width: min(960px, 100%); height: min(860px, 100%); min-height: 0; margin: auto; flex-direction: column; overflow: hidden; background: var(--bg-color-secondary); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 18px 54px rgba(61, 66, 84, 0.1); }
+.setup-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 24px 32px; border-bottom: 1px solid var(--border-color-light); }
 .setup-header-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-left: 16px; }
 .brand-block { display: flex; align-items: center; gap: 18px; }
-.brand-logo { width: 108px; height: 52px; object-fit: contain; }
-.brand-kicker { margin: 0 0 2px; color: #c74e80; font-size: 11px; font-weight: 800; }
+.brand-logo { width: 48px; height: 52px; object-fit: contain; }
+.brand-kicker { margin: 0 0 2px; color: var(--primary-color); font-size: 11px; font-weight: 800; }
 h1, h2, p { margin: 0; }
 h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
-.brand-block p:last-child, .step-intro p, .claim-copy p { margin-top: 5px; color: #7b7f89; line-height: 1.7; }
-.state-badge { padding: 6px 10px; border: 1px solid #f0b1ca; border-radius: 4px; color: #b93d70; background: #fff4f8; font-size: 12px; }
+.brand-block p:last-child, .step-intro p, .claim-copy p { margin-top: 5px; color: var(--text-color-secondary); line-height: 1.7; }
+.state-badge { padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 4px; color: var(--primary-color); background: var(--bg-color-hover); font-size: 12px; }
 .claim-layout { display: grid; min-height: 0; flex: 1 1 auto; grid-template-columns: 1.1fr 0.9fr; gap: 56px; align-items: center; padding: 64px 72px; overflow-y: auto; }
 .pending-layout { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px; overflow-y: auto; text-align: center; }
-.pending-layout p { max-width: 520px; margin-bottom: 8px; color: #7b7f89; line-height: 1.7; }
-.pending-icon { color: #c74e80; font-size: 38px; }
+.pending-layout p { max-width: 520px; margin-bottom: 8px; color: var(--text-color-secondary); line-height: 1.7; }
+.pending-icon { color: var(--primary-color); font-size: 38px; }
 .claim-copy h2, .step-intro h2 { margin-top: 8px; font-size: 23px; }
-.section-number { color: #c74e80; font-size: 12px; font-weight: 800; }
-.claim-form { padding-left: 36px; border-left: 1px solid #e6e8ed; }
-.access-icon { display: block; margin-bottom: 20px; color: #d85f82; font-size: 34px; }
+.section-number { color: var(--primary-color); font-size: 12px; font-weight: 800; }
+.claim-form { padding-left: 36px; border-left: 1px solid var(--border-color); }
+.access-icon { display: block; margin-bottom: 20px; color: var(--primary-color); font-size: 34px; }
 .primary-action { width: 100%; height: 44px; margin-top: 12px; }
 .desktop-steps { flex: 0 0 auto; padding: 26px 48px 10px; }
 .mobile-progress { display: none; }
@@ -1152,17 +1145,17 @@ h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
 .step-intro { margin-bottom: 28px; }
 .field-grid { display: grid; gap: 0 18px; }
 .two-columns { grid-template-columns: 1fr 1fr; }
-.password-rules { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; color: #969aa4; font-size: 12px; }
-.password-rules li.met { color: #3b9d68; }
+.password-rules { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; color: var(--text-color-secondary); font-size: 12px; }
+.password-rules li.met { color: var(--success-color); }
 .field-label { display: block; margin-bottom: 10px; font-weight: 700; }
 .choice-grid { display: grid; gap: 10px; margin-bottom: 22px; }
 .mode-layout { min-height: 0; flex: 1 1 auto; width: 100%; max-width: 780px; margin: 0 auto; padding: 56px 56px 24px; overflow-y: auto; }
 .mode-choices { grid-template-columns: 1fr 1fr; }
 .restore-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
-.restore-upload code { padding: 4px 7px; border-radius: 3px; background: #eef1f5; overflow-wrap: anywhere; }
+.restore-upload code { padding: 4px 7px; border-radius: 3px; background: var(--bg-color-hover); overflow-wrap: anywhere; }
 .restore-password { max-width: 360px; }
 .backup-summary { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 8px 12px; margin: 8px 0 14px; font-size: 13px; }
-.backup-summary dt { color: #7b7f89; }
+.backup-summary dt { color: var(--text-color-secondary); }
 .backup-summary dd { margin: 0; overflow-wrap: anywhere; }
 .restore-modes { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0; }
 .restore-modes .el-radio { margin-right: 0; white-space: normal; }
@@ -1170,63 +1163,62 @@ h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
 .restore-categories .el-checkbox { margin-right: 0; }
 .restore-database-hint { margin-bottom: 14px; }
 .last-restore { margin-bottom: 16px; }
-.restore-progress { margin-bottom: 28px; padding: 20px; border: 1px solid #f0cedd; border-radius: 8px; background: #fff7fa; overflow-wrap: anywhere; }
-.restore-progress.needs-attention { border-color: #eed7ad; background: #fffaf1; }
-.restore-progress h2 { margin: 0 0 12px; color: #343740; font-size: 18px; }
-.restore-progress p { margin: 8px 0 0; color: #747984; font-size: 13px; line-height: 1.7; }
-.restore-progress .restore-progress-step { color: #343740; font-weight: 600; }
+.restore-progress { margin-bottom: 28px; padding: 20px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-hover); overflow-wrap: anywhere; }
+.restore-progress.needs-attention { border-color: var(--warning-color); background: var(--bg-color-hover); }
+.restore-progress h2 { margin: 0 0 12px; color: var(--text-color); font-size: 18px; }
+.restore-progress p { margin: 8px 0 0; color: var(--text-color-secondary); font-size: 13px; line-height: 1.7; }
+.restore-progress .restore-progress-step { color: var(--text-color); font-weight: 600; }
 .restore-progress-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .restore-progress-actions .el-button { margin-left: 0; white-space: normal; line-height: 1.5; }
 .restore-preparation-changes { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
-.step-intro .restore-lock-hint { color: #a24a70; font-size: 13px; }
+.step-intro .restore-lock-hint { color: var(--primary-color); font-size: 13px; }
 .database-choices { grid-template-columns: repeat(4, 1fr); }
 .network-choices { grid-template-columns: repeat(3, 1fr); }
-.choice-item { position: relative; min-height: 82px; padding: 14px; border: 1px solid #dfe2e8; border-radius: 6px; color: #343740; background: #fff; text-align: left; cursor: pointer; }
-.choice-item:hover, .choice-item.active { border-color: #dc6d9b; background: #fff7fa; }
+.choice-item { position: relative; min-height: 82px; padding: 14px; border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-color); background: var(--bg-color-secondary); text-align: left; cursor: pointer; }
+.choice-item:hover, .choice-item.active { border-color: var(--primary-color); background: var(--bg-color-hover); }
 .choice-item:disabled { cursor: not-allowed; opacity: 0.65; }
 .choice-item strong, .choice-item span { display: block; }
-.choice-item span { margin-top: 6px; color: #858995; font-size: 12px; line-height: 1.45; }
-.choice-item em { position: absolute; top: 8px; right: 8px; color: #c74e80; font-size: 10px; font-style: normal; }
-.field-hint { margin-top: 5px; color: #90949e; font-size: 12px; }
+.choice-item span { margin-top: 6px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.45; }
+.choice-item em { position: absolute; top: 8px; right: 8px; color: var(--primary-color); font-size: 10px; font-style: normal; }
+.field-hint { margin-top: 5px; color: var(--text-color-secondary); font-size: 12px; }
 .probe-button { width: 132px; margin-top: 8px; }
 .probe-actions, .cache-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
 .probe-actions .probe-button, .cache-actions .probe-button { flex: 0 0 auto; width: auto; margin: 0; }
 .probe-actions .probe-result, .cache-actions .probe-result { min-width: 0; flex: 1 1 180px; margin: 0; }
 .cache-actions .segmented-control { margin: 0; }
 .cache-actions { margin-bottom: 18px; }
-.probe-result { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-top: 4px; color: #8a8e98; font-size: 13px; }
+.probe-result { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-top: 4px; color: var(--text-color-secondary); font-size: 13px; }
 .probe-result span { min-width: 0; overflow-wrap: anywhere; }
 .probe-result b { flex-shrink: 0; margin-left: 4px; font-size: 11px; }
-.probe-result.ok { color: #318c5a; }
-.probe-result.warning { color: #be7918; }
-.probe-result.error { color: #c74343; }
-.section-divider { height: 1px; margin: 26px 0 20px; background: #eceef2; }
+.probe-result.ok { color: var(--success-color); }
+.probe-result.warning { color: var(--warning-color); }
+.probe-result.error { color: var(--danger-color); }
+.section-divider { height: 1px; margin: 26px 0 20px; background: var(--border-color-light); }
 .segmented-control { margin-bottom: 18px; }
 .redis-fields { grid-template-columns: 1.2fr 0.7fr 1.2fr; }
-.detected-addresses { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; color: #747984; font-size: 12px; }
-.detected-addresses code { padding: 4px 7px; border-radius: 3px; background: #eef1f5; }
-.checklist { border-top: 1px solid #e8eaf0; }
-.check-row { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; min-height: 72px; border-bottom: 1px solid #e8eaf0; }
+.detected-addresses { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; color: var(--text-color-secondary); font-size: 12px; }
+.detected-addresses code { padding: 4px 7px; border-radius: 3px; background: var(--bg-color-hover); }
+.checklist { border-top: 1px solid var(--border-color); }
+.check-row { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; min-height: 72px; border-bottom: 1px solid var(--border-color); }
 .check-row > i { font-size: 20px; }
 .check-row div strong, .check-row div span { display: block; }
-.check-row div span { margin-top: 5px; color: #7d818b; font-size: 12px; }
+.check-row div span { margin-top: 5px; color: var(--text-color-secondary); font-size: 12px; }
 .check-row b { font-size: 12px; }
-.ok { color: #318c5a; }
-.warning { color: #be7918; }
-.error { color: #c74343; }
+.ok { color: var(--success-color); }
+.warning { color: var(--warning-color); }
+.error { color: var(--danger-color); }
 .warning-confirm { margin-top: 20px; }
 .inline-result { margin: 10px 0; font-size: 13px; }
-.setup-actions { z-index: 2; display: grid; flex: 0 0 auto; grid-template-columns: 120px 1fr 150px; gap: 12px; padding: 18px 56px 24px; border-top: 1px solid #eceef2; background: #fff; box-shadow: 0 -8px 20px rgba(61, 66, 84, 0.04); }
+.setup-actions { z-index: 2; display: grid; flex: 0 0 auto; grid-template-columns: 120px 1fr 150px; gap: 12px; padding: 18px 56px 24px; border-top: 1px solid var(--border-color-light); background: var(--bg-color-secondary); box-shadow: 0 -8px 20px rgba(61, 66, 84, 0.04); }
 .setup-actions .el-button { min-height: 40px; min-width: 0; white-space: normal; line-height: 1.5; }
-.final-action { min-height: 40px; border: 1px solid #cf588a; border-radius: 4px; color: #fff; background: #cf588a; cursor: pointer; }
-.final-action:disabled { border-color: #e5bdce; background: #e5bdce; cursor: not-allowed; }
-::v-deep .el-button--primary { border-color: #cf588a; background: #cf588a; }
+.final-action { min-height: 40px; border: 1px solid var(--journal-stamp, var(--primary-color)); border-radius: 4px 8px 8px 4px; color: var(--journal-on-stamp, #fff); background: var(--journal-stamp, var(--primary-color)); cursor: pointer; }
+.final-action:disabled { opacity: 0.5; cursor: not-allowed; }
 ::v-deep .el-input-number { width: 100%; }
 
 @media (min-width: 701px) and (max-height: 650px) {
   .setup-shell { padding: 12px 16px; }
   .setup-header { padding: 12px 24px; }
-  .brand-logo { width: 80px; height: 38px; }
+  .brand-logo { width: 40px; height: 38px; }
   .brand-kicker, .brand-block p:last-child { display: none; }
   h1 { font-size: 22px; }
   .desktop-steps { padding: 12px 32px 4px; }
@@ -1238,7 +1230,7 @@ h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
 }
 
 @media (max-width: 700px) {
-  .setup-shell { padding: 0; background: #fff; }
+  .setup-shell { padding: 0; background: var(--bg-color-secondary); }
   .setup-workspace { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
   .setup-header { padding: 18px 16px; flex-wrap: wrap; gap: 12px; }
   .setup-header-actions { width: 100%; margin-left: 0; align-items: flex-start; }
@@ -1249,12 +1241,12 @@ h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
   .desktop-steps { display: none; }
   .mobile-progress { display: block; flex: 0 0 auto; padding: 18px 18px 4px; }
   .mobile-progress span, .mobile-progress strong { display: block; margin-bottom: 7px; }
-  .mobile-progress span { color: #a24a70; font-size: 11px; }
+  .mobile-progress span { color: var(--primary-color); font-size: 11px; }
   .step-body { min-height: 0; padding: 24px 18px 16px; }
   .two-columns, .redis-fields, .database-choices, .network-choices, .mode-choices { grid-template-columns: 1fr; }
   .mode-layout { padding: 32px 18px 16px; }
   .choice-item { min-height: 70px; }
-  .setup-actions { grid-template-columns: 1fr 1fr; padding: 12px 18px max(12px, env(safe-area-inset-bottom)); background: #fff; }
+  .setup-actions { grid-template-columns: 1fr 1fr; padding: 12px 18px max(12px, env(safe-area-inset-bottom)); background: var(--bg-color-secondary); }
   .setup-actions > span { display: none; }
   .setup-actions .el-button:last-child { grid-column: 2; }
 }
