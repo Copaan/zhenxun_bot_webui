@@ -263,7 +263,7 @@ export default {
           return false
         }
         const data = resp.data
-        if (friend) data.name = data.remark || data.nickname
+        if (friend) data.name = data.remark || data.nickname || String(data.user_id)
         else data.origin = { status: data.status, level: data.level }
         this.data = data
         this.detailType = type

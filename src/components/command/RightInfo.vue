@@ -1,13 +1,8 @@
 <template>
   <div class="right-info">
-    <dl class="base-info">
-      <div><dt>累计登录</dt><dd>{{ botInfo.connect_count ?? "—" }}</dd></div>
-      <div><dt>连接时长</dt><dd>{{ connectTime || "—" }}</dd></div>
-      <div><dt>连接日期</dt><dd>{{ botInfo.connect_date || "—" }}</dd></div>
-    </dl>
     <div class="chart-area">
       <section v-for="panel in rankings" :key="panel.url" :class="panel.name" class="chart-container">
-        <h2>{{ panel.title }}</h2>
+        <h2><palette-icon :name="panel.name === 'active-group' ? 'people' : 'box'" />{{ panel.title }}</h2>
         <div class="time-filters" role="group" :aria-label="panel.title + '时段'">
           <button
             v-for="(label, value) in periods" :key="value" type="button" class="time-filter"
@@ -33,7 +28,6 @@ export default {
   data() {
     return {
       botInfo: this.$store.state.botInfo || {},
-      connectTime: "",
       periods: { all: "全部", day: "今日", week: "近7天", month: "近30天", year: "近一年" },
       rankings: [
         { name: "active-group", title: "活跃群组", url: "get_active_group", axis: "群组", count: "chat_num" },
@@ -50,14 +44,9 @@ export default {
     this.$refs.canvases.forEach(element => this._observer.observe(element))
     this._stopView = observeViewActivity(this.$el, (active, refresh) => {
       this._active = active
-      clearInterval(this._clock)
       clearInterval(this._timer)
       if (!active) return
       if (refresh) ++this._epoch
-      if (this.botInfo.connect_time) {
-        this.updateConnectTime()
-        this._clock = setInterval(this.updateConnectTime, 1000)
-      }
       for (const panel of this.rankings) {
         if (refresh || Date.now() - panel.loadedAt >= REFRESH_MS) this.loadRanking(panel)
       }
@@ -70,18 +59,12 @@ export default {
     this._active = false
     this._stopView?.()
     clearInterval(this._timer)
-    clearInterval(this._clock)
     this._observer?.disconnect()
     cancelAnimationFrame(this._frame)
     EventBus.$off("change-theme", this.renderCharts)
     this._charts?.forEach(chart => chart.dispose())
   },
   methods: {
-    updateConnectTime() {
-      const seconds = Math.max(0, Math.floor(Date.now() / 1000) - this.botInfo.connect_time)
-      this.connectTime = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-        .map(value => String(value).padStart(2, "0")).join(":")
-    },
     selectPeriod(panel, period) {
       if (panel.period === period && !panel.note) return
       panel.period = period
@@ -164,19 +147,15 @@ export default {
 .right-info {
   display:flex;
   flex-direction:column;
-  min-height:100%;
   padding:clamp(12px,1.4cqi,24px);
   gap:16px;
   color:var(--text-color);
   container:rankings / inline-size;
 }
-.base-info { display:grid; gap:10px; }
-.base-info > div { display:flex; justify-content:space-between; align-items:center; gap:12px; }
-.base-info dt { flex:none; color:var(--text-color-secondary); font-size:13px; }
-.base-info dd { font-size:14px; font-weight:650; text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .chart-area { flex:1; display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
-.chart-container { display:flex; flex-direction:column; border-top:1px solid var(--border-color); padding-top:14px; }
-.chart-container h2 { font-size:16px; }
+.chart-container { display:flex; flex-direction:column; }
+.chart-container + .chart-container { border-top:1px solid var(--border-color); padding-top:14px; --wash:var(--gold); }
+.chart-container h2 { font-size:16px; display:flex; align-items:center; gap:8px; }
 .time-filters { display:flex; gap:4px; flex-wrap:wrap; margin:10px 0; }
 .time-filter {
   flex:1 0 auto; min-height:32px; padding:3px 4px; font-size:12px; border-radius:10px;
@@ -189,7 +168,9 @@ export default {
 @container rankings (min-width:560px) {
   .chart-area { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .chart-canvas { min-height:240px; }
+  .chart-container + .chart-container { border-top:0; padding-top:0; }
 }
+@media(max-height:720px) { .chart-area { gap:8px; } .chart-canvas { min-height:130px; } }
 @media (pointer:coarse), (max-width:699px) {
   .time-filter { min-height:44px; min-width:44px; }
 }

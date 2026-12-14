@@ -1,12 +1,14 @@
 <template>
-  <section class="history" v-loading="busy">
-    <header><el-button @click="refresh">刷新</el-button></header>
+  <section class="history" :aria-busy="String(busy)">
+    <header>
+      <h2>记录范围</h2>
+      <span v-if="state">{{ state.timezone }} · {{ state.recording ? "正在记录" : "已停止记录" }}</span>
+      <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="refresh">刷新</el-button>
+    </header>
     <el-alert v-if="error && !errorArea" :title="error" type="error" :closable="false" />
     <template v-if="state">
-      <h3>查询和清理范围</h3>
-      <p>时区：{{ state.timezone }}</p>
-      <el-form class="history-filters" label-position="top" size="small">
-        <el-form-item label="记录范围"><el-select v-model="form.scope"><el-option v-for="(v,k) in scopes" :key="k" :label="v" :value="k" /></el-select></el-form-item>
+      <el-form class="history-filters" label-position="top" size="small" :disabled="busy">
+        <el-form-item label="会话范围"><el-select v-model="form.scope"><el-option v-for="(v,k) in scopes" :key="k" :label="v" :value="k" /></el-select></el-form-item>
         <template v-if="form.scope !== 'all'">
           <el-form-item label="旧版记录"><el-checkbox v-model="form.legacy">仅未标记平台</el-checkbox></el-form-item>
           <el-form-item v-if="!form.legacy" label="记录平台"><el-input v-model.trim="form.platform" placeholder="使用列表中的平台值，如 qq" /></el-form-item>
@@ -20,48 +22,70 @@
           <el-date-picker v-else key="period" v-model="form.period" type="daterange" popper-class="history-range-calendar" value-format="yyyy-MM-dd" start-placeholder="开始日期" end-placeholder="结束日期" />
         </el-form-item>
       </el-form>
-      <el-button type="primary" size="small" :disabled="!dateFilter" @click="browse(false)">查询最近记录</el-button>
+      <div class="history-actions">
+        <el-button type="primary" size="small" :disabled="busy || !canQuery" icon="el-icon-search" @click="browse()">查询记录</el-button>
+        <el-button size="small" :disabled="busy" :aria-expanded="String(panel === 'manual')" @click="toggle('manual')">手动清理 <i class="el-icon-arrow-down" /></el-button>
+        <el-button size="small" :disabled="busy" :aria-expanded="String(panel === 'policy')" @click="toggle('policy')">保留策略 <i class="el-icon-arrow-down" /></el-button>
+      </div>
       <el-alert v-if="error && errorArea === 'browse'" :title="error" type="error" :closable="false" />
-      <div class="cleanup-zone">
-        <h3>手动清理</h3>
-        <el-radio-group v-model="form.action" aria-label="清理方式">
+      <section v-if="panel === 'manual'" class="cleanup-zone">
+        <el-radio-group v-model="form.action" :disabled="busy" aria-label="清理方式">
           <el-radio label="segments">清除消息段</el-radio>
           <el-radio label="rows">删除整行记录</el-radio>
         </el-radio-group>
         <p v-if="form.action === 'segments'">清除图片等结构化内容，保留正文。</p>
         <p v-else class="cleanup-warning">删除整行会减少发言排行和累计数，插件无法再读取相应正文，且不会立即释放磁盘空间。</p>
-        <el-button :disabled="!dateFilter" @click="preview">预览影响</el-button>
+        <el-button :disabled="busy || !canQuery" @click="preview">预览影响</el-button>
         <el-alert v-if="error && errorArea === 'cleanup'" :title="error" type="error" :closable="false" />
-        <div v-if="ticket" class="confirmation"><strong>{{ summary }}</strong><el-button type="danger" :disabled="!ticket.matched" @click="execute">{{ cleanupLabel }}</el-button></div>
-      </div>
-      <section v-if="searched" class="history-results" aria-label="查询结果">
-        <h3>查询结果</h3>
-        <p v-if="searched && !rows.length" class="history-empty"><img :src="recordsIcon" alt="">此范围内没有记录</p>
-        <el-table data-adaptive="" :cell-style="$tableLabel" v-if="searched && rows.length" :data="rows" size="mini" empty-text="此范围内没有记录">
-          <el-table-column prop="create_time" label="时间" min-width="175" /><el-table-column prop="platform" label="平台" /><el-table-column prop="bot_id" label="存储 Bot ID" /><el-table-column prop="group_id" label="群 ID" /><el-table-column prop="user_id" label="用户 ID" /><el-table-column prop="message_id" label="平台消息 ID" />
-          <el-table-column v-if="single" prop="plain_text" label="正文摘要" min-width="220" />
-        </el-table>
-        <el-alert v-if="error && errorArea === 'browse-more'" :title="error" type="error" :closable="false" class="browse-more-error" />
-        <el-button v-if="more" @click="browse(true)">查看更早记录</el-button>
+        <div v-if="ticket" class="confirmation">
+          <strong>{{ summary }}</strong>
+          <el-button type="danger" :disabled="busy || !ticket.matched" @click="execute">{{ cleanupLabel }}</el-button>
+        </div>
       </section>
-      <details class="history-policy">
-        <summary>自动维护 · 保留策略</summary>
-        <p>记录{{ state.recording ? "已开启" : "未开启" }} · {{ state.timezone }}。0 表示永久保留。保存后在定时维护时生效，不立即删除。</p>
-        <el-form inline label-position="top">
+      <section v-else-if="panel === 'policy'" class="history-policy">
+        <p>0 表示永久保留。保存后在定时维护时生效，不立即删除。</p>
+        <el-form inline label-position="top" :disabled="busy">
           <el-form-item label="完整消息保留天数"><el-input-number v-model="policy.rows" :min="0" :max="36500" /></el-form-item>
           <el-form-item label="结构化消息段保留天数"><el-input-number v-model="policy.segments" :min="0" :max="36500" /></el-form-item>
-          <el-form-item><el-button @click="save">保存策略</el-button></el-form-item>
+          <el-form-item><el-button type="primary" :disabled="!policyDirty" @click="save">保存策略</el-button></el-form-item>
           <span role="status">{{ policyNote }}</span>
           <el-alert v-if="error && errorArea === 'policy'" :title="error" type="error" :closable="false" />
         </el-form>
-      </details>
-      <h3>最近维护</h3>
-      <el-table data-adaptive="" :cell-style="$tableLabel" :data="state.jobs" size="mini" empty-text="尚无运行记录">
-        <el-table-column label="来源"><template slot-scope="{row}">{{ row.slot === "auto" ? "定时" : "手动" }} · {{ row.operator }}</template></el-table-column>
-        <el-table-column label="状态"><template slot-scope="{row}">{{ labels[row.status] || row.status }}</template></el-table-column>
-        <el-table-column prop="updated" label="最近更新" min-width="175" /><el-table-column prop="last_success" label="最近成功" min-width="175" /><el-table-column prop="scanned" label="处理候选" /><el-table-column prop="cleared" label="已清段" /><el-table-column prop="deleted" label="已删行" />
-        <el-table-column label="操作"><template slot-scope="{row}"><el-button v-if="row.slot === 'manual' && row.status === 'running'" type="text" @click="stop(row.run_id)">停止后续批次</el-button></template></el-table-column>
-      </el-table>
+      </section>
+      <section v-if="state.jobs.length" class="history-jobs">
+        <h3>最近维护</h3>
+        <div v-for="job in state.jobs" :key="job.slot" class="job-row">
+          <strong>{{ job.slot === "auto" ? "定时" : "手动" }} · {{ job.operator }}</strong>
+          <span>{{ labels[job.status] || job.status }}</span>
+          <span>候选 {{ job.scanned }} · 已清段 {{ job.cleared }} · 已删行 {{ job.deleted }}</span>
+          <span>最近更新 {{ timestamp(job.updated) }} · 最近成功 {{ timestamp(job.last_success) }}</span>
+          <el-button v-if="job.slot === 'manual' && job.status === 'running'" :disabled="busy" type="text" @click="stop(job.run_id)">停止后续批次</el-button>
+        </div>
+      </section>
+      <section v-if="searched" ref="results" class="history-results" aria-label="查询结果">
+        <header>
+          <h3>查询结果</h3>
+          <span aria-live="polite">第 {{ cursors.length + 1 }} 页 · {{ rows.length }} 条</span>
+          <nav v-if="more || cursors.length" aria-label="聊天记录翻页">
+            <el-button v-if="cursors.length > 1" size="small" :disabled="busy" @click="browse()">首页</el-button>
+            <el-button size="small" :disabled="!cursors.length || busy" @click="browse(cursors.slice(0,-1))">上一页</el-button>
+            <el-button size="small" :disabled="!more || busy" @click="nextPage">下一页</el-button>
+          </nav>
+        </header>
+        <el-alert v-if="error && errorArea === 'browse-more'" :title="error" type="error" :closable="false" />
+        <p v-if="!rows.length" class="history-empty"><img :src="recordsIcon" alt="">此页没有记录</p>
+        <div v-else class="result-grid">
+          <div class="result-row headings"><span>记录时间</span><span>平台 · 存储 Bot ID</span><span>群 ID</span><span>用户 ID</span><span>平台消息 ID</span></div>
+          <article v-for="row in rows" :key="row.id" class="result-row">
+            <time :datetime="row.create_time">{{ timestamp(row.create_time) }}</time>
+            <span>{{ row.platform || "未标记" }} · {{ row.bot_id || "—" }}</span>
+            <span><em>群 ID </em>{{ row.group_id || "私聊" }}</span>
+            <span><em>用户 ID </em>{{ row.user_id }}{{ row.is_bot ? " · Bot" : "" }}</span>
+            <span><em>消息 ID </em>{{ row.message_id || "—" }}</span>
+            <p v-if="single && row.plain_text">{{ row.plain_text }}</p>
+          </article>
+        </div>
+      </section>
     </template>
   </section>
 </template>
@@ -71,7 +95,7 @@ import { paletteAsset } from "@/utils/workspaces"
 export default {
   name: "HistoryMaintenance",
   data: () => ({
-    recordsIcon: paletteAsset("records.svg"),
+    recordsIcon: paletteAsset("records.svg"), panel: "", cursors: [],
     policyNote: "", errorArea: "", state: null, busy: false, error: "", ticket: null, rows: [], more: false, searched: false,
     policy: { rows: 0, segments: 30 },
     form: { scope: "all", legacy: false, bot: "", platform: "", target: "", sender: "all", range: "before", before: null, period: [], action: "segments" },
@@ -79,6 +103,17 @@ export default {
     labels: { running: "运行中", interrupted: "已中断", completed: "已完成", failed: "失败", budget: "达到时间预算，仍需检查", db_pressure: "数据库繁忙，已暂停" }
   }),
   computed: {
+    policyDirty() {
+      return Boolean(this.state) && (this.policy.rows !== this.state.policy.rows || this.policy.segments !== this.state.policy.segments)
+    },
+    canQuery() {
+      const { scope, platform, legacy, bot, target } = this.form
+      return Boolean(this.dateFilter && (scope === "all" || (bot && (legacy || platform) && (!this.single || target))))
+    },
+    queryKey() {
+      const { scope, legacy, bot, platform, target, sender, range } = this.form
+      return JSON.stringify([scope, legacy, bot, platform, target, sender, range, this.dateFilter])
+    },
     single() { return ["group", "private"].includes(this.form.scope) },
     dateFilter() {
       const { range, before, period } = this.form
@@ -97,11 +132,18 @@ export default {
     }
   },
   beforeDestroy() { clearDirtyState("history-policy") },
-  watch: { policy: { deep: true, handler() {
-    const dirty = Boolean(this.state) && (this.policy.rows !== this.state.policy.rows || this.policy.segments !== this.state.policy.segments)
-    setDirtyState("history-policy", dirty)
-    if (dirty) this.policyNote = ""
-  } }, form: { deep: true, handler() { this.ticket = null; this.rows = []; this.more = false; this.searched = false } } },
+  watch: {
+    policyDirty(dirty) {
+      setDirtyState("history-policy", dirty)
+      if (dirty) this.policyNote = ""
+    },
+    queryKey() {
+      this.ticket = null
+      this.resetRows()
+      if (this.errorArea !== "policy") this.error = ""
+    },
+    "form.action"() { this.ticket = null },
+  },
   mounted() { this.refresh() },
   methods: {
     async api(method, path, body) {
@@ -114,9 +156,29 @@ export default {
       this.busy = true; this.error = ""; this.errorArea = area
       try { await fn() } catch (e) { this.error = e.response?.data?.detail?.message || (typeof e.response?.data?.detail === "string" && e.response.data.detail) || e.message || "操作未确认，请刷新" } finally { this.busy = false }
     },
-    async load() { this.state = await this.api("get", "status"); this.policy = { ...this.state.policy } },
+    timestamp(value) { return value ? String(value).replace("T", " ").replace(/\.\d+(?=Z|[+-]|$)/, "") : "—" },
+    toggle(panel) {
+      this.panel = this.panel === panel ? "" : panel
+      this.ticket = null
+    },
+    async load() {
+      const state = await this.api("get", "status")
+      if (!this.policyDirty) this.policy = { ...state.policy }
+      this.state = state
+    },
     refresh() { return this.run(this.load) },
-    save() { return this.run(async () => { this.policyNote = ""; await this.api("put", "policy", this.policy); await this.load(); this.policyNote = "已保存；不会立即清理" }, "policy") },
+    save() { return this.run(async () => {
+      this.policyNote = ""
+      const saved = await this.api("put", "policy", { ...this.policy })
+      this.state.policy = saved
+      this.policyNote = "已保存；不会立即清理"
+    }, "policy") },
+    resetRows() {
+      this.rows = []
+      this.cursors = []
+      this.more = false
+      this.searched = false
+    },
     selection() {
       if (!this.dateFilter) throw new Error("请先选择截止日期或完整的起止日期")
       const f = this.form; const s = { scope: f.scope, sender: f.sender, ...this.dateFilter }
@@ -128,46 +190,106 @@ export default {
       if (this.single) s.target = f.target
       return s
     },
-    browse(next) { return this.run(async () => {
-      const s = this.selection()
-      if (next) { const last = this.rows[this.rows.length-1]; Object.assign(s,{ cursor_time: last.create_time, cursor_id: last.id }) }
-      const r = await this.api("post","browse",s); this.rows = next ? this.rows.concat(r.items) : r.items; this.more = r.more; this.searched = true
-    }, next ? "browse-more" : "browse") },
-    preview() { return this.run(async () => { this.ticket = null; this.ticket = await this.api("post","preview",{ ...this.selection(),action:this.form.action }) }, "cleanup") },
+    nextPage() {
+      if (!this.more || !this.rows.length) return
+      const last = this.rows[this.rows.length - 1]
+      return this.browse([...this.cursors, { cursor_time: last.create_time, cursor_id: last.id }])
+    },
+    browse(cursors = []) { return this.run(async () => {
+      const key = this.queryKey
+      const query = { ...this.selection(), ...cursors[cursors.length - 1] }
+      const result = await this.api("post", "browse", query)
+      if (key !== this.queryKey || this._isDestroyed) return
+      this.cursors = cursors
+      this.rows = result.items
+      this.more = result.more
+      this.searched = true
+      this.$nextTick(() => this.$refs.results?.scrollIntoView({ block: "start" }))
+    }, this.searched ? "browse-more" : "browse") },
+    preview() { return this.run(async () => {
+      this.ticket = null
+      const key = this.queryKey, action = this.form.action
+      const ticket = await this.api("post", "preview", { ...this.selection(), action })
+      if (this.panel === "manual" && key === this.queryKey && action === this.form.action) this.ticket = ticket
+    }, "cleanup") },
     execute() { return this.run(async () => {
       const t = this.ticket
       try { await this.$confirm(`${this.summary}。已提交的批次不可撤销。`, this.cleanupLabel, { type:"warning", confirmButtonText:this.cleanupLabel, cancelButtonText:"取消" }) } catch (_) { return }
       if (!t || this.ticket !== t || this._isDestroyed) return
       this.ticket = null
       await this.api("post","execute",{token:t.token,confirm_all:t.selection.scope === "all" && t.selection.action === "rows"})
-      this.rows=[]; this.more=false; this.searched=false; await this.load(); this.$message.success("已接纳清理任务，可刷新查看进度")
+      this.resetRows()
+      this.$message.success("已接纳清理任务，可刷新查看进度")
+      await this.load()
     }, "cleanup") },
     stop(id) { return this.run(async () => { await this.api("post","stop/"+id,{}); await this.load() }) }
   }
 }
 </script>
 <style scoped>
-.history { padding: 18px; border: 1px solid var(--border-color,#dce3eb); border-radius: 8px; }
-.history header { display:flex; gap:12px; align-items:center; justify-content:flex-end; flex-wrap:wrap; }
-.confirmation { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
-.history h3 { margin-top:24px; } .history p { color:var(--text-color-secondary); line-height:1.6; }
-.confirmation { padding:12px; background:var(--bg-color-hover); margin-top:12px; }
-.history-policy { margin-top:24px; border-block:1px solid var(--border-color); padding:12px 0; }
-.history-policy ::v-deep .el-form-item { vertical-align:bottom; }
-.history summary { cursor:pointer; font-weight:600; }.history-empty{display:flex;gap:8px;align-items:center}.history-empty img{width:36px}
-.history ::v-deep .el-date-editor,.history ::v-deep .el-form-item,.history ::v-deep .el-form-item__content {max-width:100%;box-sizing:border-box}
-.history h2, .history h3 { font-weight:650;color:var(--text-color) }
-.history-filters { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px 14px;margin:10px 0 12px; }
-.history-filters ::v-deep .el-form-item { margin:0;min-width:0 }.history-filters ::v-deep .el-form-item__label {padding-bottom:2px;line-height:20px}
-.history-filters ::v-deep .el-select,.history-filters ::v-deep .el-date-editor {width:100%}
-.cleanup-zone .el-radio-group { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.history { container:history / inline-size; padding:clamp(12px,1.5cqi,22px); }
+.history header,.history-actions,.confirmation,.history-results nav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.history header span,.history p,.job-row { color:var(--text-color-secondary); font-size:13px; line-height:1.6; }
+.history header > :last-child:not(span),.confirmation .el-button { margin-left:auto; }
+.history h2,.history h3 { font-size:16px; font-weight:650; margin:0; }
+.history-actions .el-button,.history-results nav .el-button { margin:0; }
+.history-actions [aria-expanded="true"] { background:var(--palette-tint); color:var(--primary-color); }
+.history-actions [aria-expanded="true"] i { transform:rotate(180deg); }
+.history .el-alert { margin-top:8px; }
+.history-filters { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:10px 12px; margin:12px 0 16px; }
+.history-filters .date-field,.history-filters .range-mode { grid-column:span 2; }
+.history-filters ::v-deep .el-form-item { margin:0; min-width:0; }
+.history-filters ::v-deep .el-form-item__label { padding-bottom:2px; line-height:22px; }
+.history-filters ::v-deep .el-select,.history-filters ::v-deep .el-date-editor { width:100%; }
+.history ::v-deep :is(.el-date-editor,.el-form-item,.el-form-item__content,.el-input-number) { max-width:100%; box-sizing:border-box; }
+.history-policy,.cleanup-zone,.history-jobs,.history-results { margin-top:16px; padding-top:14px; border-top:1px solid var(--border-color-light); }
+.history-policy ::v-deep .el-form-item { margin-bottom:0; vertical-align:bottom; }
+.cleanup-zone .el-radio-group { display:flex; flex-wrap:wrap; gap:6px; }
 .cleanup-zone .el-radio { display:flex; align-items:center; margin:0; padding:8px 12px; border:1px solid var(--border-color); border-radius:11px; }
 .cleanup-zone .el-radio:is(:focus-visible,:hover) { border-color:var(--primary-color); }
 .cleanup-zone .el-radio.is-checked { background:var(--palette-tint); border-color:var(--primary-color); }
-@media(pointer:coarse),(max-width:699px) {
-  .cleanup-zone .el-radio-group { display:grid; max-width:380px; }
-  .cleanup-zone .el-radio { min-height:44px; }
+.cleanup-zone p { margin:8px 0; }
+.cleanup-zone p.cleanup-warning { color:var(--warning-color); }
+.confirmation { padding:12px; border-radius:12px; background:var(--bg-color-hover); margin-top:12px; overflow-wrap:anywhere; }
+.job-row { display:flex; flex-wrap:wrap; align-items:center; gap:2px 14px; margin-top:8px; }
+.job-row strong { color:var(--text-color); }
+.history-results { padding-top:0; }
+.history-results header { padding:10px 0; position:sticky; top:0; z-index:1; background:var(--palette-paper); }
+.history-empty { display:flex; gap:8px; align-items:center; }
+.history-empty img { width:36px; }
+.result-row {
+  display:grid; grid-template-columns:1.22fr 1.25fr .85fr .95fr 1fr;
+  gap:5px 14px; padding:11px 12px; font-size:13px; overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums; border-bottom:1px solid var(--border-color-light);
 }
-.cleanup-zone {margin-top:16px;padding:12px 0;border-block:1px dashed var(--border-color)}.cleanup-zone h3 {margin:0}.cleanup-zone p {font-size:13px;margin:6px 0 10px}.cleanup-zone p.cleanup-warning {color:var(--warning-color)}.browse-more-error {margin:10px 0}
-@media(max-width:767px){.history{padding:12px}.history h3{margin-top:14px}.history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.history-filters :is(.range-mode,.date-field){grid-column:1/-1}.cleanup-zone h3{margin-top:0}.history header{align-items:start;gap:6px}.history header h2{font-size:16px}.history header p{font-size:13px}.history header>.el-button{padding:8px 10px}}
+.result-row.headings { font-weight:600; border-radius:10px; background:var(--bg-color); }
+.result-row em { display:none; }
+.result-row p { margin:0; grid-column:1/-1; white-space:pre-wrap; color:var(--text-color); }
+@container history (max-width:1080px) {
+  .history-filters { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@container history (max-width:860px) {
+  .result-row { grid-template-columns:1fr 1fr; padding-inline:0; }
+  .result-row time { font-weight:650; }
+  .result-row.headings { display:none; }
+  .result-row em { display:inline; font-style:normal; color:var(--text-color-secondary); }
+}
+@container history (max-width:615px) {
+  .history-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .history-filters :is(.range-mode,.date-field) { grid-column:1/-1; }
+  .result-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 8px; }
+  .result-row time { grid-column:1/-1; }
+  .history-results header > nav { flex:1 0 100%; }
+  .history-policy ::v-deep .el-form-item { display:block; margin:6px 0; }
+  .history-actions .el-button { flex:1 0 auto; }
+}
+@container history (max-width:340px) {
+  .history > header { display:grid; grid-template-columns:1fr auto; gap:2px 8px; }
+  .history > header span { grid-column:1; }
+  .history > header .el-button { grid-column:2; grid-row:1/3; }
+  .history-actions { gap:5px; }
+  .history-actions .el-button,.history-results nav .el-button { padding-inline:6px; }
+}
+@media(pointer:coarse),(max-width:699px) { .cleanup-zone .el-radio { min-height:44px; } }
+@media(max-height:440px) { .history-results header { position:static; } }
 </style>

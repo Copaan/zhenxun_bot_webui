@@ -18,8 +18,9 @@
       <div class="console-toolbar">
         <button ref="sessionsOpener" type="button" class="show-sessions" aria-label="会话列表" :aria-expanded="String(panel === 'sessions')" @click="panel = 'sessions'"><palette-icon name="msg" /></button>
         <el-switch :value="agent" aria-label="使用共享 Agent" active-text="共享 Agent" inactive-text="普通聊天" :disabled="historyLoading || running || changing || !!overlay" @change="toggleEntry" />
+        <slot v-if="!stacked" name="controls" :running="running" />
         <button ref="detailsOpener" type="button" class="console-options" aria-label="会话与运行" :aria-expanded="String(panel === 'details')" @click="panel = panel === 'details' ? '' : 'details'">
-          <palette-icon name="sys" :size="18" />{{ routeReady ? executor === 'dsh' ? 'DSH' : '内置' : '待确认' }}
+          <palette-icon name="sys" :size="18" />{{ shortLabel }}<i class="el-icon-arrow-down" />
         </button>
       </div>
       <p v-if="agent && routeReady" class="shared-note">群回复可能引用共享上下文。</p>
@@ -70,6 +71,7 @@
     </section>
     <aside v-if="panel === 'details'" class="console-details" :role="overlay ? 'dialog' : null" :aria-modal="overlay ? 'true' : null" aria-label="会话与运行" @keydown.tab="containFocus">
       <header><strong>会话与运行</strong><button ref="detailsClose" type="button" aria-label="关闭会话与运行" @click="panel = ''"><palette-icon name="close" /></button></header>
+      <slot v-if="stacked" name="controls" :running="running" />
       <el-select v-if="!agent" :value="personaId" size="small" placeholder="默认人设" clearable :disabled="running || historyLoading || changing" class="persona-select" @change="selectPersona">
         <el-option v-for="item in personas" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
@@ -80,7 +82,7 @@
         <el-button size="small" type="danger" plain icon="el-icon-delete" :disabled="running || changing || historyLoading || !resolvedSession || Boolean(historyError)" @click="resetHistory">{{ agent ? '重置当前对话' : '重置会话' }}</el-button>
       </div>
       <dl class="console-route" aria-label="本轮控制台路由">
-        <div><dt>执行器</dt><dd>{{ routeReady ? ({ local: '内置 Agent', dsh: 'DSH' }[executor] || '待确认') : '待确认' }}</dd></div>
+        <div><dt>执行器</dt><dd>{{ routeReady ? executorLabel : '待确认' }}</dd></div>
         <div><dt>目标会话</dt><dd>{{ routeReady ? (agent ? '全实例共享 Agent' : '普通控制台对话') : '待确认' }}</dd></div>
         <div><dt>回复位置</dt><dd>本控制台</dd></div>
       </dl>
@@ -122,6 +124,7 @@ import { apiErrorDetail } from "@/utils/api-error"
 import { getBaseUrl } from "@/utils/api"
 import { getAuthToken, hasValidAuthToken, decodeJwtPayload } from "@/utils/auth-token"
 import { cyclePanelFocus } from "@/utils/panel-focus"
+import { replyName } from "@/utils/reply-status"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 
 const QUIET = { suppressErrorToast: true }
@@ -131,6 +134,7 @@ const filePanel = (visible = false) => ({ visible, path: ".", items: [], error: 
 // 普通控制台没有场景修订号；共享 Agent 首次发送前可以没有会话 ID。
 function validTarget(target) {
   if (!target || !['local', 'dsh'].includes(target.executor)) return false
+  if (target.transport != null && (target.executor !== "dsh" || !["sdk", "desktop"].includes(target.transport))) return false
   const hasId = typeof target.session_id === 'string' && target.session_id.trim().length > 0
   if (target.agent === false) return hasId
   return target.agent === true && typeof target.scene_id === 'string' && target.scene_id.trim().length > 0 &&
@@ -157,7 +161,7 @@ export default {
       history: [], runs: [], running: false, stopping: false, controller: null,
       files: filePanel(),
       requestSeq: 0, disposed: false, stoppingChildren: [],
-      resolvedSession: null, resolvedRevision: null, resolvedScene: null, executor: '', historySeq: 0, historyLoading: false, historyError: '',
+      resolvedSession: null, resolvedRevision: null, resolvedScene: null, executor: '', transport: '', historySeq: 0, historyLoading: false, historyError: '',
     }
   },
   computed: {
@@ -165,10 +169,16 @@ export default {
     lastRun() { return this.runs[this.runs.length - 1] },
     lastTools() { return this.lastRun?.blocks.filter(item => item.type === 'tool') || [] },
     routeReady() { return Boolean(this.executor && !this.historyLoading && !this.historyError) },
+    executorLabel() { return replyName(this) },
+    shortLabel() {
+      if (!this.routeReady) return "待确认"
+      if (!this.stacked) return this.executorLabel
+      return this.executor === "local" ? "内置" : ({ desktop:"桌面端", sdk:"SDK" }[this.transport] || "DSH")
+    },
     overlay() { return this.stacked ? this.panel : '' },
     draftKey() {
       const context = this.agent ? ['agent', this.resolvedScene] : ['chat', this.personaId]
-      return JSON.stringify([this.owner, this.executor, ...context, this.resolvedSession ?? this.resolvedRevision])
+      return JSON.stringify([this.owner, this.executor, this.transport, ...context, this.resolvedSession ?? this.resolvedRevision])
     },
     input: {
       get() { return this.drafts[this.draftKey] || '' },
@@ -242,7 +252,7 @@ export default {
       this.historyError = ''
       this.recent = []
       this.executor = ''
-      this.$emit('executor', '')
+      this.transport = ''
       this.resolvedScene = this.resolvedSession = this.resolvedRevision = null
     },
     async listRecent() {
@@ -292,14 +302,14 @@ export default {
         if (!current()) return
         if (!target.suc) throw new Error(target.info)
         if (!validTarget(target.data)) throw new Error('控制台会话信息不完整，请重新读取。')
-        if (this.resolvedSession !== target.data.session_id || this.executor !== target.data.executor || this.agent !== target.data.agent) {
+        if (this.resolvedSession !== target.data.session_id || this.executor !== target.data.executor || this.agent !== target.data.agent || this.transport !== (target.data.transport || "")) {
           this.history = []
           this.files = filePanel()
         }
         this.runs = []
         this.agent = target.data.agent
+        this.transport = target.data.transport || ""
         this.resolvedSession = target.data.session_id; this.resolvedRevision = target.data.revision; this.resolvedScene = target.data.scene_id; this.executor = target.data.executor
-        this.$emit('executor', this.executor)
         if (!this.resolvedSession) { this.history = []; this.historyError = ''; return }
         const response = await this.getRequest(this.url("/chat/sessions/messages"), { session_id: this.resolvedSession }, QUIET)
         if (!current()) return
@@ -309,7 +319,6 @@ export default {
       } catch (error) {
         if (current()) {
           this.historyError = apiErrorDetail(error, '会话暂不可确认，请重新读取。')
-          this.$emit('executor', '')
         }
       }
       finally { if (current()) this.historyLoading = false }
@@ -376,7 +385,10 @@ export default {
         const response = await fetch(`${getBaseUrl()}${this.url("/console/run")}`, {
           method: "POST",
           headers: { Authorization: credential, "Content-Type": "application/json" },
-          body: JSON.stringify({ message, persona_id: this.agent ? null : this.personaId, agent: this.agent, revision: this.resolvedRevision, session_id: this.resolvedSession, executor: this.executor }),
+          body: JSON.stringify({
+            message, persona_id: this.agent ? null : this.personaId, agent: this.agent, revision: this.resolvedRevision,
+            session_id: this.resolvedSession, executor: this.executor, transport: this.transport || undefined,
+          }),
           signal: this.controller.signal,
         })
         if (!response.ok) {
@@ -424,6 +436,7 @@ export default {
         if (item.session_id) this.resolvedSession = item.session_id
         if (item.revision !== undefined) this.resolvedRevision = item.revision
         if (item.executor) this.executor = item.executor
+        if (item.transport) this.transport = item.transport
       } else if (item.type === "question") {
         this.panel = ''
         run.question = { id: item.question_id, text: item.question, kind: item.kind || 'text' }; run.answer = ''
@@ -444,7 +457,7 @@ export default {
         if (item.output) run.blocks.push({ type: "turn", text: item.output })
         run.done = item
         run.blocks.filter((block) => block.type === "tool" && !block.done).forEach((block) => Object.assign(block, { done: true, is_error: true, result: "执行已中断，未收到完成收据。" }))
-        if (!item.error && !item.stopped) this.$emit("done", item)
+        if (!item.error && !item.stopped) this.$emit("done", { ...item, executor: this.executor, transport: this.transport })
       }
       this.scroll()
     },
@@ -564,13 +577,13 @@ export default {
 </script>
 
 <style scoped>
-.agent-console { display:flex; width:100%; max-width:1480px; margin-inline:auto; min-width:0; position:relative; gap:14px; container:chat / size; }
+.agent-console { display:flex; width:100%; max-width:1840px; margin-inline:auto; min-width:0; position:relative; gap:14px; container:chat / size; }
 .panel-mask { position:absolute; inset:0; z-index:2; background:rgb(30 26 52 / 22%); border-radius:18px; }
 .session-rail, .conversation, .console-details { background:var(--palette-paper); border-radius:18px; border:1px solid var(--border-color-light); min-width:0; }
-.session-rail,.console-details { width:226px; padding:14px; overflow:auto; overflow-wrap:anywhere; }
-.console-details { width:288px; }
+.session-rail,.console-details { width:clamp(200px,17%,310px); padding:14px; overflow:auto; overflow-wrap:anywhere; }
+.console-details { width:clamp(264px,22%,370px); }
 .agent-console header,.console-toolbar { display:flex; justify-content:space-between; gap:8px; align-items:center; }
-.agent-console header { margin-bottom:12px; }
+.agent-console header { margin-bottom:12px; position:sticky; top:-14px; z-index:1; background:var(--palette-paper); }
 .agent-console button:not(.el-button) { min-height:44px; min-width:44px; border-radius:11px; padding:8px; }
 .agent-console button:not(.el-button):hover { background:var(--bg-color-hover); }
 .session-rail > button { width:100%; text-align:left; font-size:14px; overflow-wrap:anywhere; }
@@ -580,14 +593,14 @@ export default {
 .shared-note { padding:6px 14px 0; }
 .conversation { display:flex; flex:1; flex-direction:column; overflow:hidden; }
 .conversation > .el-alert { flex:none; max-height:36%; overflow:auto; }
-.console-toolbar { padding:6px 14px; border-bottom:1px solid var(--border-color-light); }
+.console-toolbar { padding:6px 14px; border-bottom:1px solid var(--border-color-light); flex-wrap:wrap; }
 .console-options { display:flex; align-items:center; gap:6px; font-size:13px; }
 .show-sessions,.rail-close { display:none; }
 .session-actions { display:flex; gap:8px; flex-wrap:wrap; margin-block:12px; }
 .session-actions .el-button { margin:0; }
 .console-route { border-radius:10px; display:grid; gap:8px; }
 .run-summary { font-size:13px; margin-top:12px; border-top:1px solid var(--border-color); padding-top:12px; }
-.console-log { min-height:0; flex:1; display:flex; flex-direction:column; gap:14px; padding:18px max(18px, (100% - 60rem) / 2); overflow-y:auto; overscroll-behavior:contain; }
+.console-log { min-height:0; flex:1; display:flex; flex-direction:column; gap:14px; padding:18px max(18px, (100% - 70rem) / 2); overflow-y:auto; overscroll-behavior:contain; }
 .console-log > * { flex-shrink:0; }
 .console-welcome { margin:auto; color:var(--text-color-secondary); text-align:center; font-size:13px; }
 .console-welcome strong { display:block; margin:12px 0 3px; color:var(--text-color); font-size:18px; }
@@ -598,7 +611,7 @@ export default {
 .bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-card { max-width: 85%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; }
 .tool-card.failed { border-color: var(--el-color-danger, #f56c6c); }
-.tool-head { display: flex; align-items: center; gap: 6px; }
+.tool-head { display: flex; align-items: center; gap: 6px; flex-wrap:wrap; overflow-wrap:anywhere; }
 .tool-card details summary { margin-top: 4px; color: var(--text-color-secondary); font-size: 12px; cursor: pointer; }
 .tool-card pre, .preview pre { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--bg-color-hover); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
 .run-footer { color: var(--text-color-secondary); font-size: 11px; }
@@ -610,11 +623,12 @@ export default {
 .question.is-approval { border-color: var(--warning-color); }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .approval-actions .el-button { margin: 0; }
-.console-input { display:flex; align-items:flex-end; gap:10px; margin:10px max(14px, (100% - 60rem) / 2) 14px; padding:8px; border:1px solid var(--border-color); border-radius:16px; }
+.console-input { display:flex; align-items:flex-end; gap:10px; margin:10px max(14px, (100% - 70rem) / 2) 14px; padding:8px; border:1px solid var(--border-color); border-radius:16px; }
 .console-input:focus-within { border-color:var(--primary-color); box-shadow:0 0 0 3px var(--palette-tint); }
 .console-input ::v-deep .el-textarea__inner { border:none !important; outline:none; padding:8px; min-height:44px !important; max-height:18dvh; box-shadow:none; transition:none; }
 .console-input ::v-deep .el-textarea__inner:placeholder-shown { height:44px !important; }
 @container chat (max-width:1050px) {
+  .console-details ::v-deep .console-controls { margin-bottom:12px; }
   .session-rail { display:none; }
   .show-sessions,.rail-close { display:block; }
   .session-rail.opened,.console-details { display:block; position:absolute; inset:0 auto 0 0; width:min(320px,100%); z-index:3; box-shadow:var(--card-shadow); }
@@ -628,6 +642,14 @@ export default {
   .console-input { margin-inline:7px; padding:5px; gap:4px; }
   .console-log { padding:12px; }
   .console-details,.session-rail.opened { width:100%; }
+}
+@container chat (max-width:355px) {
+  .console-options .palette-icon { display:none; }
+  .console-toolbar { padding-inline:2px; }
+}
+@container chat (min-width:1500px) {
+  .console-log { font-size:17px; }
+  .console-welcome img { width:160px; height:146px; }
 }
 @container chat (max-height:410px) {
   .console-welcome img { display:none; }

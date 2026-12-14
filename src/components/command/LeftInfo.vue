@@ -1,226 +1,104 @@
 <template>
-  <div
-    class="left-info-container p-4 h-full overflow-y-auto"
-    :style="{ backgroundColor: 'var(--bg-color)' }"
-    ref="leftInfoContainer"
-  >
-    <!-- 头像和信息区域 -->
-    <div
-      class="avatar-section command-surface p-5"
-      :style="{ backgroundColor: 'var(--bg-color-secondary)' }"
-    >
-      <div class="flex flex-col items-center">
-        <!-- 头像 -->
-        <el-image
-          :src="botInfo.ava_url"
-          class="w-24 h-24 rounded-full border-2"
-          :style="{ borderColor: 'var(--border-color)' }"
-          fit="cover"
-        >
-          <div
-            slot="error"
-            class="w-full h-full flex items-center justify-center rounded-full"
-            :style="{ backgroundColor: 'var(--el-fill-color)' }"
-          >
-            <i
-              class="el-icon-picture-outline text-3xl"
-              :style="{ color: 'var(--primary-color)' }"
-            ></i>
-          </div>
+  <div class="left-info-container">
+    <section class="bot-profile">
+      <div class="identity">
+        <el-image class="portrait" :src="botInfo.ava_url" fit="cover">
+          <palette-icon slot="error" name="bot" :size="34" />
         </el-image>
-
-        <!-- 昵称 -->
-        <h2
-          class="mt-4 text-xl font-bold anime-font"
-          :style="{ color: 'var(--primary-color)' }"
-        >
-          {{ botInfo.nickname }}
-        </h2>
-
-        <!-- ID -->
-        <div
-          class="bot-id mt-2 px-3 py-1 text-xs font-medium"
-          :style="{
-            color: 'var(--primary-color)',
-            background: 'var(--bg-color-hover)',
-          }"
-        >
-          ID: {{ botInfo.self_id }}
-        </div>
-
-        <!-- 统计信息 -->
-        <div
-          class="w-full mt-6 grid grid-cols-3 divide-x"
-          :style="{ borderColor: 'var(--border-color-light)' }"
-        >
-          <!-- 好友数量 -->
-          <div class="text-center">
-            <p
-              class="text-xl font-bold"
-              :style="{ color: 'var(--info-color)' }"
-            >
-              {{ botInfo.friend_count }}
-            </p>
-            <p
-              class="text-xxs mt-1"
-              :style="{ color: 'var(--text-color-secondary)' }"
-            >
-              好友数量
-            </p>
-          </div>
-
-          <!-- 开关 -->
-          <button
-            type="button"
-            class="switch-border text-center cursor-pointer"
-            :disabled="statusBusy"
-            :aria-label="botInfo.status ? '关闭 Bot 全局开关' : '开启 Bot 全局开关'"
-            @click="handleBotStatus"
-            @keydown.enter.prevent="handleBotStatus"
-          >
-            <svg-icon
-              icon-class="switch"
-              class="text-lg"
-              :color="
-                botInfo.status ? 'var(--success-color)' : 'var(--danger-color)'
-              "
-            />
-            <p
-              class="text-xxs mt-2"
-              :style="{ color: 'var(--text-color-secondary)' }"
-            >
-              全局开关
-            </p>
-          </button>
-
-          <!-- 群组数量 -->
-          <div class="text-center">
-            <p
-              class="text-xl font-bold"
-              :style="{ color: 'var(--success-color)' }"
-            >
-              {{ botInfo.group_count }}
-            </p>
-            <p
-              class="text-xxs mt-1"
-              :style="{ color: 'var(--text-color-secondary)' }"
-            >
-              群组数量
-            </p>
-          </div>
-        </div>
+        <div><h2>{{ botInfo.nickname || "机器人" }}</h2><small>ID {{ botInfo.self_id }}</small></div>
       </div>
-    </div>
-
-    <!-- 插件策略摘要 -->
-    <div
-      class="plugin-section"
-      :style="{
-        height: compact ? 'auto' : pluginSectionHeight + 'px',
-        backgroundColor: 'var(--bg-color-secondary)',
-      }"
-    >
-      <h3
-        class="text-md font-bold mb-4 flex items-center"
-        :style="{ color: 'var(--primary-color)' }"
-      >
-        <svg-icon
-          icon-class="plugin"
-          class="mr-2"
-          color="var(--primary-color-light)"
-        />
-        插件策略
-      </h3>
-
-      <div class="policy-summary">
-        <div class="summary-row">
-          <span>当前模式</span>
-          <strong>{{ policySummary.modeLabel }}</strong>
-        </div>
-        <div class="summary-row">
-          <span>禁用插件</span>
-          <strong>{{ policySummary.pluginCount }}</strong>
-        </div>
-        <div class="summary-row">
-          <span>禁用被动技能</span>
-          <strong>{{ policySummary.taskCount }}</strong>
-        </div>
-        <el-button
-          type="primary"
-          icon="el-icon-setting"
-          class="w-full"
-          @click="openPluginPolicy"
-        >
-          进入插件策略
-        </el-button>
+      <div class="bot-numbers">
+        <span><b>{{ botInfo.friend_count ?? "—" }}</b>好友</span>
+        <span><b>{{ botInfo.group_count ?? "—" }}</b>群组</span>
+        <button class="switch-border" type="button" role="switch" :aria-checked="String(Boolean(botInfo.status))"
+          :disabled="statusBusy || botInfo.status == null"
+          :aria-label="botInfo.status ? '关闭 Bot 全局开关' : '开启 Bot 全局开关'" @click="handleBotStatus">
+          <i :class="statusBusy ? 'el-icon-loading' : 'el-icon-switch-button'" />
+          {{ botInfo.status == null ? "状态未知" : botInfo.status ? "全局开启" : "全局关闭" }}
+        </button>
       </div>
-    </div>
+      <dl>
+        <div><dt>累计登录</dt><dd>{{ botInfo.connect_count ?? "—" }}</dd></div>
+        <div><dt>连接时长</dt><dd>{{ connectTime || "—" }}</dd></div>
+        <div><dt>连接日期</dt><dd>{{ botInfo.connect_date || "—" }}</dd></div>
+      </dl>
+    </section>
+    <section v-if="showPolicy" class="plugin-section">
+      <h2><palette-icon name="box" /> 插件策略</h2>
+      <dl v-if="policySummary">
+        <div><dt>当前模式</dt><dd>{{ policySummary.modeLabel }}</dd></div>
+        <div><dt>禁用插件</dt><dd>{{ policySummary.pluginCount }}</dd></div>
+        <div><dt>禁用被动技能</dt><dd>{{ policySummary.taskCount }}</dd></div>
+      </dl>
+      <small v-else>{{ policyLoading ? '读取中…' : '策略未读取' }}</small>
+      <el-button type="primary" plain icon="el-icon-setting" @click="openPluginPolicy">进入插件策略</el-button>
+    </section>
   </div>
 </template>
 
 <script>
-import SvgIcon from "../SvgIcon/SvgIcon.vue"
+import { observeViewActivity } from "@/utils/view-activity"
 
 export default {
   name: "LeftInfo",
-  components: { SvgIcon },
+  inject: { menuAvailable: { default: () => () => true } },
   data() {
     return {
-      policySummary: {
-        modeLabel: "独立设置",
-        pluginCount: 0,
-        taskCount: 0,
-      },
-      botInfo: {},
-      pluginSectionHeight: 0,
-      compact: window.innerWidth < 768,
+      policySummary: null,
+      policyLoading: false,
+      botInfo: this.$store.state.botInfo || {},
+      connectTime: "",
       statusBusy: false,
     }
   },
-  created() {
-    this.botInfo = this.$store.state.botInfo || {}
+  computed: {
+    showPolicy() { return Boolean(this.botInfo.self_id && this.menuAvailable("/plugin-policy")) },
+  },
+  watch: {
+    showPolicy: {
+      immediate: true,
+      handler(visible) {
+        if (visible) this.getBotModuleData()
+        else this.policySummary = null
+      },
+    },
   },
   mounted() {
-    if (this.botInfo.self_id) this.getBotModuleData()
-    this.calculateHeights()
-    window.addEventListener("resize", this.calculateHeights)
+    if (!this.botInfo.self_id) return
+    if (this.botInfo.connect_time) {
+      this._stopView = observeViewActivity(this.$el, active => {
+        clearInterval(this._clock)
+        if (!active) return
+        this.updateConnectTime()
+        this._clock = setInterval(this.updateConnectTime, 1000)
+      })
+    }
   },
   beforeDestroy() {
-    window.removeEventListener("resize", this.calculateHeights)
+    this._stopView?.()
+    clearInterval(this._clock)
   },
   methods: {
-    /**
-     * 计算插件策略卡片高度，移动端改为随内容自适应
-     */
-    calculateHeights() {
-      this.compact = window.innerWidth < 768
-      if (this.compact) return
-      this.$nextTick(() => {
-        const container = this.$refs.leftInfoContainer
-        if (container) {
-          const containerHeight = container.clientHeight
-          const avatarSection = container.querySelector(".avatar-section")
-          const avatarHeight = avatarSection ? avatarSection.clientHeight : 0
-          const padding = 16 // 根据实际padding调整
-
-          this.pluginSectionHeight = containerHeight - avatarHeight - padding
-        }
-      })
+    updateConnectTime() {
+      const seconds = Math.max(0, Math.floor(Date.now() / 1000) - this.botInfo.connect_time)
+      this.connectTime = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+        .map(value => String(value).padStart(2, "0")).join(":")
     },
     handleBotStatus() {
       if (!this.botInfo.self_id || this.statusBusy) return
       this.statusBusy = true
-      const loading = this.getLoading(".left-info-container")
+      const status = !this.botInfo.status
       this.postRequest(`${this.$root.prefix}/main/change_bot_status`, {
         bot_id: this.botInfo.storage_bot_id || this.botInfo.self_id,
-        status: !this.botInfo.status,
+        status,
       }).then((resp) => {
+        if (this._isDestroyed) return
         if (resp.suc) {
           if (resp.warning) {
             this.$message.warning(resp.warning)
           } else {
             this.$message.success(resp.info)
-            this.botInfo.status = !this.botInfo.status
+            this.botInfo.status = status
           }
         } else {
           this.$message.error(resp.info)
@@ -229,16 +107,16 @@ export default {
         this.$message.error(error.response?.data?.detail || error.message || "Bot 状态切换失败")
       }).finally(() => {
         this.statusBusy = false
-        loading.close()
       })
     },
     getBotModuleData() {
-      if (!this.botInfo.self_id) return
-      var loading = this.getLoading(".left-info-container")
+      if (this.policyLoading || !this.showPolicy) return
+      this.policyLoading = true
 
       this.getRequest(`${this.$root.prefix}/main/get_bot_block_module`, {
         bot_id: this.botInfo.storage_bot_id || this.botInfo.self_id,
       }).then((resp) => {
+        if (this._isDestroyed || !this.showPolicy) return
         if (resp.suc) {
           if (resp.warning) {
             this.$message.warning(resp.warning)
@@ -256,9 +134,9 @@ export default {
           this.$message.error(resp.info)
         }
       }).catch((error) => {
-        this.$message.error(error.response?.data?.detail || error.message || "插件策略状态加载失败")
+        if (!this._isDestroyed && this.showPolicy) this.$message.error(error.response?.data?.detail || error.message || "插件策略状态加载失败")
       }).finally(() => {
-        loading.close()
+        this.policyLoading = false
       })
     },
     openPluginPolicy() {
@@ -270,77 +148,46 @@ export default {
 </script>
 
 <style scoped>
-/* 自定义字体 */
-
-.switch-border {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.left-info-container { display:flex; flex-direction:column; min-width:0; gap:14px; overflow-wrap:anywhere; }
+.left-info-container section {
+  display:grid; gap:16px; padding:clamp(14px,1.5cqi,24px); border-radius:var(--palette-radius);
+  background:var(--palette-paper); border:1px solid var(--border-color-light);
 }
-
-.left-info-container {
-  @apply flex flex-col h-full p-4 overflow-hidden;
-  gap: 12px;
+.left-info-container .bot-profile {
+  background:linear-gradient(158deg,color-mix(in srgb,var(--mint) 30%,transparent),transparent 56%),var(--palette-paper);
 }
-
-.command-surface,
-.plugin-section {
-  border: 1px solid var(--border-color-light);
-  border-radius: 8px;
-  background: var(--bg-color-secondary);
+.identity { display:flex; align-items:center; gap:14px; }
+.identity .portrait {
+  display:grid; place-items:center; flex:none; border:3px solid var(--palette-paper);
+  border-radius:50%; width:68px; height:68px; box-shadow:var(--palette-shadow); background:var(--bg-color);
 }
-
-.policy-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.identity h2 { font-size:19px; line-height:1.38; }
+.identity small,.plugin-section small { color:var(--text-color-secondary); font-size:13px; }
+.bot-numbers { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
+.bot-numbers > * { display:grid; justify-items:center; gap:4px; font-size:13px; color:var(--text-color-secondary); padding:6px 0; }
+.bot-numbers b,.switch-border i { color:var(--text-color); font-size:20px; line-height:1.25; }
+.switch-border { border-radius:13px; background:var(--palette-tint); }
+.switch-border i { color:inherit; }
+.switch-border[aria-checked=true] { color:var(--success-color); background:color-mix(in srgb,var(--mint) 24%,var(--palette-paper)); }
+.switch-border:hover { box-shadow:inset 0 0 0 1px currentColor; }
+dl { display:grid; gap:12px; font-size:13px; }
+dl div { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+dt { flex:none; color:var(--text-color-secondary); }
+dd { font-weight:650; text-align:right; font-variant-numeric:tabular-nums; }
+.plugin-section h2 { display:flex; align-items:center; gap:8px; font-size:16px; --wash:var(--gold); }
+@container workspace (min-width:1021px) {
+  .left-info-container { align-self:start; }
 }
-
-.summary-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border-color-light);
-  color: var(--text-color-secondary);
-  font-size: 13px;
+@container workspace (min-width:480px) and (max-width:690px) {
+  .bot-profile { grid-template-columns:1fr 1fr; }
+  .bot-profile dl { grid-column:1/-1; display:flex; flex-wrap:wrap; justify-content:space-between; }
+  .plugin-section { grid-template-columns:1fr auto; align-items:center; }
+  .plugin-section dl { grid-area:2 / 1 / 3 / -1; display:flex; justify-content:space-between; }
 }
-
-.summary-row strong {
-  color: var(--text-color);
-  font-weight: 600;
-}
-
-.avatar-section {
-  flex-shrink: 0;
-}
-
-.plugin-section {
-  @apply p-5 overflow-y-auto;
-  flex-grow: 1;
-  min-height: 300px;
-}
-
-.bot-id {
-  border-radius: 6px;
-}
-
-@media (max-width: 767px) {
-  .left-info-container {
-    padding: 0;
-    overflow: visible;
-  }
-
-  .plugin-section {
-    flex-grow: 0;
-    min-height: 0;
-    overflow: visible;
-  }
-}
-
-.anime-font {
-  font-family: "Mochiy Pop P One", sans-serif;
-  font-size: var(--font-size-xl);
-  line-height: var(--line-height-dense);
+@media(max-height:720px) {
+  .identity .portrait { width:50px; height:50px; }
+  .left-info-container,.left-info-container section,dl { gap:9px; }
+  .left-info-container section { padding:12px; }
+  .bot-numbers > * { gap:1px; }
 }
 </style>

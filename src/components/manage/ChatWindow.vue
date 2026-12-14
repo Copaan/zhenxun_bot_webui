@@ -19,14 +19,14 @@
         </div>
       </header>
 
-      <div id="chat" class="chat-body">
+      <div id="chat" ref="messages" class="chat-body" @scroll.passive="checkPosition">
         <p v-if="historyError" class="history-error">{{ historyError }} <el-button type="text" size="mini" :loading="historyLoading" @click="loadHistory(true)">重试</el-button></p>
         <p v-if="historyNote" class="history-note">{{ historyNote }}</p>
         <p v-if="historyLoading" class="chat-placeholder">正在读取最近消息…</p>
         <p v-if="!msgList.length && !historyLoading" class="chat-placeholder">{{ chatInfo.group_id ? "暂无历史消息" : "私聊仅显示打开本页后的实时消息" }}</p>
         <div
           v-for="(data, index) in msgList"
-          :key="index"
+          :key="data.message_id || data.history_id || 'live-' + index"
           class="message-row"
           :class="{ 'is-self': data.isSelf }"
         >
@@ -40,6 +40,7 @@
                   :src="msg.msg"
                   referrerpolicy="no-referrer"
                   class="message-image"
+                  @load="followLatest"
                 />
                 <span v-else class="message-text">{{ msg.msg }}</span>
               </div>
@@ -50,6 +51,9 @@
       </div>
 
       <footer class="chat-input">
+        <button v-if="!following" class="go-latest" type="button" @click="scrollToBottom">
+          {{ unread ? unread + " 条新消息" : "回到底部" }} <i class="el-icon-bottom" />
+        </button>
         <el-input
           v-model="message"
           :key="chatId"
@@ -81,7 +85,7 @@ export default {
   name: "ChatWindow",
   data() {
     return {
-      emptyChatUrl, sending: false,
+      emptyChatUrl, sending: false, following: true,
       drafts: {},
       isStartChat: false,
       botInfo: this.$store.state.botInfo || {},
@@ -98,10 +102,11 @@ export default {
     msgList() {
       return this.$store.state.chatObj[this.chatId]?.msgList || []
     },
+    unread() { return this.$store.state.chatObj[this.chatId]?.unreadCount || 0 },
   },
   watch: {
     msgList() {
-      this.$nextTick(this.scrollToBottom)
+      this.$nextTick(this.followLatest)
     },
   },
   created() {
@@ -109,13 +114,20 @@ export default {
     window.addEventListener("zhenxun-websocket-state", this._chatSocketState)
     this._historyTimes = new Map()
     this._invalidateHistory = () => { this.historyRequest++; this.historyLoading = false }
-    this._historyVisibility = () => { if (document.hidden) this._invalidateHistory(); else if (this.isStartChat) this.loadHistory() }
+    this._historyVisibility = () => {
+      this.syncReadTarget()
+      if (document.hidden) this._invalidateHistory()
+      else if (this.isStartChat && this.$el.offsetWidth) this.loadHistory()
+    }
     document.addEventListener("visibilitychange", this._historyVisibility)
     window.addEventListener("zhenxun-auth-expired", this._invalidateHistory)
     this._offHistoryNetwork = onBusinessNetworkChange(frozen => { this._invalidateHistory(); if (!frozen && this.isStartChat) this.loadHistory() })
   },
   mounted() {
-    this._visibility = new ResizeObserver(this.syncReadTarget)
+    this._visibility = new ResizeObserver(() => {
+      this.syncReadTarget()
+      this.followLatest()
+    })
     this._visibility.observe(this.$el)
     if (this.botInfo.self_id) this.$store.dispatch("initChatSocket")
   },
@@ -172,6 +184,7 @@ export default {
         ).catch(() => null)
         if (!resp?.suc || resp.warning) return
         if (!this.disposed && this.drafts[recipient] === submitted) this.setDraft(recipient, "")
+        if (this.chatId === recipient) this.scrollToBottom()
       } finally {
         this.sending = false
         loading.close()
@@ -188,17 +201,27 @@ export default {
       this.sendMessage()
     },
 
+    checkPosition() {
+      const element = this.$refs.messages
+      if (!element?.clientHeight) return
+      this.following = element.scrollHeight - element.scrollTop - element.clientHeight < 26
+      this.syncReadTarget()
+    },
+    followLatest() {
+      if (this.following) this.scrollToBottom()
+    },
     scrollToBottom() {
-      const chatElement = this.$el.querySelector(".chat-body")
-      if (chatElement) {
-        chatElement.scrollTop = chatElement.scrollHeight
-      }
+      const element = this.$refs.messages
+      if (!element?.clientHeight || this.disposed) return
+      element.scrollTop = element.scrollHeight
+      this.following = true
+      this.syncReadTarget()
     },
 
     /** 单列返回列表或切至详情时，隐藏的聊天不再消费未读数。 */
     syncReadTarget() {
       if (this.disposed || !this.chatId) return
-      const current = this.$el.offsetWidth ? this.chatId : null
+      const current = this.$el.offsetWidth && !document.hidden && this.following ? this.chatId : null
       if (current === this.$store.state._chatId) return
       this.$store.commit("SET_CHAT_ID", current)
       if (current) this.$store.commit("READ_CHAT", current)
@@ -208,6 +231,7 @@ export default {
       this.chatInfo = data
       const chatId = contactKey(this.botInfo, data.group_id ? "group" : "private", data.group_id || data.user_id)
       this.chatId = chatId
+      this.following = true
       this.$store.commit("ADD_CHAT_MSG", { chatId })
       this.isStartChat = true
       this.$nextTick(this.syncReadTarget)
@@ -227,6 +251,7 @@ export default {
         this._invalidateHistory()
         this._historyTimes.set(chatId, Date.now())
         this.$store.commit("CLEAR_CHAT", this.chatId)
+        this.$nextTick(this.scrollToBottom)
         this.$message.success("本地消息已清空")
       }
     },
@@ -341,6 +366,7 @@ export default {
 }
 
 .message-sender {
+  overflow-wrap:anywhere;
   margin: 0 0 4px;
   color: var(--text-color-secondary);
   font-size: 12px;
@@ -394,10 +420,17 @@ export default {
 }
 
 .chat-input {
+  position:relative;
   flex-shrink: 0;
   padding: 12px 16px;
   border-top: 1px solid var(--border-color);
 }
+.go-latest {
+  position:absolute; inset:auto 10px calc(100% + 8px) auto;
+  min-height:40px; padding:0 13px; border-radius:22px; color:var(--primary-color);
+  background:var(--palette-paper); border:1px solid var(--border-color); box-shadow:var(--palette-shadow);
+}
+@media(pointer:coarse) { .go-latest { min-height:44px; } }
 
 .chat-input-actions {
   display: flex;

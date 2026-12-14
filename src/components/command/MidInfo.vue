@@ -25,7 +25,7 @@ import EventBus from "@/utils/event-bus"
 import { abbreviateNumber, getCssVar } from "@/utils/template"
 import { debounce } from "lodash"
 
-const lineSeries = (name, data, yAxisIndex, color, areaFrom, areaTo) => ({
+const lineSeries = (name, data, yAxisIndex, color) => ({
   name,
   type: "line",
   smooth: true,
@@ -34,6 +34,7 @@ const lineSeries = (name, data, yAxisIndex, color, areaFrom, areaTo) => ({
   lineStyle: { width: 3, color: getCssVar(color) },
   itemStyle: { color: getCssVar(color) },
   areaStyle: {
+    opacity:0.18,
     color: {
       type: "linear",
       x: 0,
@@ -41,8 +42,8 @@ const lineSeries = (name, data, yAxisIndex, color, areaFrom, areaTo) => ({
       x2: 0,
       y2: 1,
       colorStops: [
-        { offset: 0, color: getCssVar(areaFrom) },
-        { offset: 1, color: getCssVar(areaTo) },
+        { offset: 0, color: getCssVar(color) },
+        { offset: 1, color: getCssVar("--bg-color-secondary") },
       ],
     },
   },
@@ -52,6 +53,7 @@ const valueAxis = (name, position) => ({
   type: "value",
   name,
   position,
+  nameTextStyle: { color: getCssVar("--text-color-secondary") },
   axisLine: { lineStyle: { color: getCssVar("--border-color") } },
   axisLabel: { color: getCssVar("--text-color-secondary"), fontSize: 12 },
   splitLine: { lineStyle: { color: getCssVar("--border-color-light") } },
@@ -240,9 +242,10 @@ export default {
       const textStyle = { color: getCssVar("--text-color"), fontSize: 14 }
       const option = {
         animation: chartAnimation(),
-        title: { text: "近30天消息/调用统计", textStyle: { color: getCssVar("--primary-color"), fontSize: 16 } },
+        title: { text: "近 30 天趋势", textStyle: { color: getCssVar("--text-color"), fontSize: 16 } },
         tooltip: {
           trigger: "axis",
+          confine: true,
           backgroundColor: getCssVar("--el-bg-color-overlay"),
           borderColor: getCssVar("--border-color-light"),
           borderWidth: 1,
@@ -263,8 +266,8 @@ export default {
         },
         yAxis: [valueAxis("消息统计"), valueAxis("调用统计", "right")],
         series: [
-          lineSeries("消息统计", this.chatAndCallMonth.chat || [], 0, "--primary-color", "--primary-color-light", "--el-fill-color-light"),
-          lineSeries("调用统计", this.chatAndCallMonth.call || [], 1, "--primary-color-light", "--el-fill-color", "--el-fill-color-lighter"),
+          lineSeries("消息统计", this.chatAndCallMonth.chat || [], 0, "--primary-color"),
+          lineSeries("调用统计", this.chatAndCallMonth.call || [], 1, "--success-color"),
         ],
       }
       return this.compact ? this.compactChartOption(option) : option
@@ -306,7 +309,6 @@ export default {
   display:flex;
   flex-direction:column;
   gap:16px;
-  min-height:100%;
   padding:clamp(12px,1.4cqi,24px);
   color:var(--text-color);
 }
@@ -334,7 +336,12 @@ export default {
 .today td:last-child { border-radius:0 12px 12px 0; }
 .mid-info small { color:var(--warning-color); }
 .chart-area { flex:1 1 auto; min-height:250px; position:relative; }
-.chart-canvas { position:absolute; inset:0; }
+.chart-canvas { position:absolute; inset:0; overflow:hidden; }
+@media (max-height:720px) {
+  .mid-info { padding:12px; gap:8px; }
+  .stat-grid th,.stat-grid td { padding-block:6px; }
+  .chart-area { min-height:210px; }
+}
 @container workspace (max-width:1020px) {
   .mid-info { height:auto; }
   .chart-area { height:clamp(250px,38cqi,340px); }

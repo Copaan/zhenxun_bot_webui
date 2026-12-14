@@ -1,48 +1,45 @@
 <template>
   <div class="analytics-wrap">
-    <div v-if="error" class="feedback is-error">
-      <span>{{ error }}</span><el-button type="text" @click="load">重新加载</el-button>
-    </div>
-    <template v-else-if="loaded">
-      <section class="trend-panel">
-        <div class="panel-title">
-          <strong>消息与调用趋势</strong>
-          <span><i class="legend chat"></i>消息<i class="legend call"></i>调用</span>
-        </div>
-        <div v-if="trendRows.length" class="trend-bars">
-          <el-tooltip v-for="row in trendRows" :key="row.date" placement="top" :open-delay="80" :enterable="false">
-            <div slot="content" class="trend-tip">
-              <strong>{{ row.date }}</strong>
-              <span><i class="legend chat"></i>消息 {{ row.chat }}</span>
-              <span><i class="legend call"></i>调用 {{ row.call }}</span>
-            </div>
-            <div class="trend-day">
-              <div class="bar-stack">
-                <span class="bar chat" :style="{ height: `${row.chatHeight}%` }"></span>
-                <span class="bar call" :style="{ height: `${row.callHeight}%` }"></span>
-              </div>
-              <small>{{ row.label.slice(-5) }}</small>
-            </div>
-          </el-tooltip>
-        </div>
-        <div v-else class="feedback">近30天暂无统计记录</div>
-      </section>
-
-      <div class="ranking-grid">
-        <section v-for="panel in rankings" :key="panel.title" class="ranking-panel">
-          <div class="panel-title"><strong>{{ panel.title }}</strong></div>
-          <div v-if="panel.rows.length" class="ranking-list">
-            <div v-for="row in panel.rows" :key="row.key" class="ranking-row">
-              <span>{{ row.name }}</span>
-              <div><i :style="{ width: row.width + '%' }"></i></div>
-              <strong>{{ row.value }}</strong>
-            </div>
-          </div>
-          <div v-else class="feedback">暂无统计数据</div>
-        </section>
+    <section class="summary-card trend-panel">
+      <header>
+        <h2><palette-icon name="chart" />近 30 天统计</h2>
+        <span class="muted">全部机器人</span>
+      </header>
+      <div v-if="error" class="feedback is-error">
+        <span>{{ error }}</span><el-button type="text" @click="load">重试</el-button>
       </div>
-    </template>
-    <div v-else class="feedback"><i class="el-icon-loading"></i>正在加载统计</div>
+      <template v-else-if="loaded && trendRows.length">
+        <div class="panel-title">
+          <strong>{{ current.date }}</strong>
+          <span><i class="legend chat" />消息 {{ current.chat }}<i class="legend call" />调用 {{ current.call }}</span>
+        </div>
+        <div class="trend-bars" :style="{ '--days': trendRows.length }" @pointermove="pointDay">
+          <div v-for="(row, i) in trendRows" :key="row.date" class="trend-day" :class="{ active: i === selected }" aria-hidden="true">
+            <div class="bar-stack">
+              <span class="bar chat" :style="{ height: row.chatHeight + '%' }" />
+              <span class="bar call" :style="{ height: row.callHeight + '%' }" />
+            </div>
+            <small :style="{ '--tick': (i + .5) * 100 / trendRows.length + '%' }">{{ row.label.slice(-5) }}</small>
+          </div>
+          <input v-model.number="selected" type="range" aria-label="查看每日消息与调用" :aria-valuetext="current.date + ' 消息 ' + current.chat + ' 调用 ' + current.call" min="0" :max="trendRows.length - 1">
+        </div>
+      </template>
+      <div v-else-if="loaded" class="feedback">近 30 天暂无统计记录</div>
+      <div v-else class="feedback"><i class="el-icon-loading" />正在加载统计</div>
+    </section>
+    <div v-if="loaded" class="ranking-grid">
+      <section v-for="panel in rankings" :key="panel.title" class="summary-card ranking-panel">
+        <h2>{{ panel.title }}</h2>
+        <div v-if="panel.rows.length" class="ranking-list">
+          <div v-for="row in panel.rows" :key="row.key" class="ranking-row">
+            <span>{{ row.name }}</span>
+            <div><i :style="{ width: row.width + '%' }" /></div>
+            <strong>{{ row.value }}</strong>
+          </div>
+        </div>
+        <div v-else class="feedback">暂无统计数据</div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -54,20 +51,21 @@ const rankingRows = (items, valueKey, identityKey) => {
     key: item[identityKey],
     name: item.name || item[identityKey],
     value: item[valueKey],
-    width: Math.max(3, Math.round(((Number(item[valueKey]) || 0) / maximum) * 100)),
+    width: item[valueKey] ? Math.max(3, Math.round(Number(item[valueKey]) / maximum * 100)) : 0,
   }))
 }
 
 export default {
   name: "DashboardAnalytics",
   data: () => ({
-    loaded: false,
+    loaded: false, selected: 0,
     error: "",
     trend: { chat: [], call: [], date: [] },
     groups: [],
     plugins: [],
   }),
   computed: {
+    current() { return this.trendRows[this.selected] },
     rankings() {
       return [
         { title: "活跃群组", rows: rankingRows(this.groups, "chat_num", "group_id") },
@@ -82,36 +80,48 @@ export default {
         label: index % 5 === 0 || index === dates.length - 1 ? date : "",
         chat: chat[index] || 0,
         call: call[index] || 0,
-        chatHeight: Math.max(2, Math.round(((chat[index] || 0) / maximum) * 100)),
-        callHeight: Math.max(2, Math.round(((call[index] || 0) / maximum) * 100)),
+        chatHeight: chat[index] ? Math.max(2, Math.round(chat[index] / maximum * 100)) : 0,
+        callHeight: call[index] ? Math.max(2, Math.round(call[index] / maximum * 100)) : 0,
       }))
     },
   },
   mounted() {
+    this.$emit("visible")
     this.load()
   },
+  beforeDestroy() { this.controller?.abort() },
   methods: {
+    pointDay(event) {
+      if (event.pointerType !== "mouse" || event.buttons) return
+      const rect = event.currentTarget.getBoundingClientRect()
+      const index = Math.floor((event.clientX - rect.left) * this.trendRows.length / rect.width)
+      this.selected = Math.max(0, Math.min(index, this.trendRows.length - 1))
+    },
     async load() {
+      this.controller?.abort()
+      const controller = new AbortController()
+      this.controller = controller
       this.loaded = false
       this.error = ""
       try {
-        const quiet = { suppressErrorToast: true }
+        const quiet = { suppressErrorToast: true, signal: controller.signal }
         const monthly = { date_type: "month" }
         const [trend, groups, plugins] = await Promise.all([
           this.getRequest(`${this.$root.prefix}/dashboard/get_chat_and_call_month`, null, quiet),
           this.getRequest(`${this.$root.prefix}/main/get_active_group`, monthly, quiet),
           this.getRequest(`${this.$root.prefix}/main/get_hot_plugin`, monthly, quiet),
         ])
-        if (!trend.suc || !groups.suc || !plugins.suc) {
-          throw new Error(trend.info || groups.info || plugins.info || "统计数据加载失败")
-        }
-        this.trend = Array.isArray(trend.data?.date)
-          ? trend.data
-          : { chat: [], call: [], date: [] }
+        if (controller.signal.aborted) return
+        const failed = [trend, groups, plugins].find(result => !result.suc)
+        if (failed) throw new Error(failed.info || "统计数据加载失败")
+        if (!["date", "chat", "call"].every(key => Array.isArray(trend.data?.[key]) && trend.data[key].length === trend.data.date.length)) throw new Error("趋势数据不完整")
+        this.trend = trend.data
+        this.selected = Math.max(0, this.trend.date.length - 1)
         this.groups = Array.isArray(groups.data) ? groups.data : []
         this.plugins = Array.isArray(plugins.data) ? plugins.data : []
         this.loaded = true
       } catch (error) {
+        if (controller.signal.aborted) return
         this.error = error?.response?.data?.detail || error.message || "统计数据加载失败"
       }
     },
@@ -120,34 +130,45 @@ export default {
 </script>
 
 <style scoped>
-.analytics-wrap { min-height: 210px; }
-.trend-panel, .ranking-panel { padding: 18px; border: 1px solid var(--border-color); background: var(--bg-color); }
-.panel-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-.panel-title span { color: var(--text-color-secondary); font-size: 12px; }
-.legend { display: inline-block; width: 8px; height: 8px; margin: 0 5px 0 12px; }
-.legend.chat, .bar.chat { background: var(--primary-color); }
-.legend.call, .bar.call { background: var(--el-color-info); }
-.trend-bars { display: grid; height: 190px; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 4px; align-items: end; }
-.trend-day { display: flex; height: 100%; min-width: 0; flex-direction: column; justify-content: flex-end; text-align: center; }
-.bar-stack { display: flex; height: 150px; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.bar { display: block; width: 35%; min-height: 2px; }
-.trend-day:hover .bar-stack { background: var(--el-fill-color-light); }
-.trend-tip { display: flex; flex-direction: column; gap: 4px; line-height: 1.4; }
-.trend-tip .legend { margin: 0 6px 0 0; }
-.trend-day small { height: 20px; overflow: visible; white-space: nowrap; margin-top: 6px; color: var(--text-color-secondary); font-size: 10px; }
-.trend-day:last-child small { align-self: flex-end; }
-.ranking-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
-.ranking-list { display: flex; flex-direction: column; gap: 11px; }
-.ranking-row { display: grid; grid-template-columns: minmax(80px, 1fr) 2fr 42px; gap: 10px; align-items: center; font-size: 13px; }
-.ranking-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ranking-row > div { height: 6px; overflow: hidden; background: var(--el-fill-color-light); }
-.ranking-row > div i { display: block; height: 100%; background: var(--primary-color); }
-.ranking-row strong { text-align: right; }
-.feedback { display: flex; min-height: 150px; align-items: center; justify-content: center; gap: 10px; color: var(--text-color-secondary); }
-.feedback.is-error { min-height: 100px; color: var(--el-color-danger); }
-@media (max-width: 800px) { .ranking-grid { grid-template-columns: 1fr; } .trend-bars { gap: 1px; } }
-@media (max-width: 600px) {
-  .trend-day:not(:first-child):not(:nth-child(16)):not(:last-child) small { visibility: hidden; }
-  .trend-day:nth-child(16) small { align-self: center; }
+.analytics-wrap { display:contents; }
+.trend-panel,.ranking-grid { grid-column:1 / -1; }
+.trend-panel { --wash:var(--sky); order:-1; container:trend / inline-size; }
+.trend-panel,.ranking-panel { padding:var(--pad); }
+header,h2,.panel-title,.feedback { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+header,.panel-title { justify-content:space-between; }
+h2 { font-size:1.12em; font-weight:700; margin:0; }
+.panel-title,.muted { color:var(--muted); font-size:max(12px,.88em); }
+.panel-title { margin:16px 0; }
+.legend { display:inline-block; width:8px; height:8px; margin:0 5px 0 12px; }
+.legend.chat,.bar.chat { background:var(--rose); }
+.legend.call,.bar.call { background:var(--sky); }
+.trend-bars { position:relative; display:grid; height:clamp(184px,34cqi,245px); grid-template-columns:repeat(var(--days),minmax(0,1fr)); gap:clamp(1px,.55cqi,4px); }
+.trend-bars input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:crosshair; }
+.trend-bars:focus-within { outline:2px solid var(--palette-focus); outline-offset:3px; }
+.trend-day { display:flex; height:100%; min-width:0; flex-direction:column; }
+.bar-stack { display:flex; height:calc(100% - 32px); align-items:flex-end; justify-content:center; gap:clamp(1px,.25cqi,2px); border-bottom:1px solid var(--edge); }
+.bar { display:block; width:38%; border-radius:5px 5px 1px 1px; max-width:16px; }
+.trend-day.active .bar-stack { background:var(--palette-tint); border-bottom:3px solid var(--primary-color); }
+.trend-day small { position:absolute; inset:auto auto 0 var(--tick); translate:-50% 0; white-space:nowrap; font-size:max(11px,.73em); color:var(--muted); }
+.trend-day:first-child small { left:0; translate:0 0; }
+.trend-day:last-of-type small { left:auto; right:0; translate:0 0; }
+.ranking-grid { order:3; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap); }
+.ranking-list { display:flex; flex-direction:column; gap:16px; margin-top:18px; }
+.ranking-row { display:grid; grid-template-columns:minmax(0,1fr) 1.5fr minmax(50px,auto); gap:10px; align-items:center; font-size:.94em; }
+.ranking-row>div { height:6px; overflow:hidden; background:var(--bg-color); border-radius:4px; }
+.ranking-row i { display:block; height:100%; background:var(--mint); }
+.ranking-panel:last-child .ranking-row i { background:var(--gold); }
+.ranking-row strong { text-align:right; font-variant-numeric:tabular-nums; }
+.feedback { min-height:120px; justify-content:center; color:var(--muted); }
+.feedback.is-error { color:var(--danger-color); }
+@container workspace (min-width:1560px) {
+  .has-bots .trend-panel { grid-column:auto; }
+}
+@container workspace (max-width:680px) {
+  .ranking-grid { grid-template-columns:minmax(0,1fr); }
+  .ranking-row { grid-template-columns:minmax(0,1.35fr) 1fr auto; }
+}
+@container trend (max-width:438px) {
+  .trend-day:not(:first-child):not(:nth-child(16)):not(:last-of-type) small { display:none; }
 }
 </style>

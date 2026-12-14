@@ -1,6 +1,6 @@
 <template>
-  <div class="plugin-list-container">
-    <div class="plugin-grid">
+  <div class="plugin-list-container" v-loading="loading">
+    <div class="plugin-grid" ref="grid">
       <article
         v-for="data in visiblePlugins"
         :key="data.module"
@@ -75,7 +75,12 @@
         </div>
       </article>
     </div>
-    <el-empty v-if="loaded && !visiblePlugins.length" :description="keyword ? '没有匹配的插件' : '当前分类下没有插件'" :image-size="90" />
+    <el-empty v-if="!loading && !visiblePlugins.length" :description="keyword ? '没有匹配的插件' : '当前分类下没有插件'" :image-size="90" />
+    <nav v-if="pages > 1" class="plugin-pages" aria-label="插件翻页">
+      <el-button size="small" icon="el-icon-arrow-left" aria-label="上一页" :disabled="page === 1" @click="goPage(page - 1)" />
+      <span aria-live="polite">{{ page }} / {{ pages }} · 共 {{ matches.length }} 个插件</span>
+      <el-button size="small" icon="el-icon-arrow-right" aria-label="下一页" :disabled="page === pages" @click="goPage(page + 1)" />
+    </nav>
 
     <UpdateDialog
       v-if="dialogVisible"
@@ -114,6 +119,7 @@ const PLUGIN_TYPE_GROUPS = {
   SUPERUSER: ["SUPERUSER", "ADMIN_SUPER"],
   HIDDEN: ["HIDDEN", "DEPENDANT"],
 }
+const PAGE_SIZE = 24
 
 export default {
   name: "PluginListTemplate",
@@ -127,51 +133,70 @@ export default {
       selectedPlugins: [],
       usageVisible: false,
       usagePlugin: null,
-      loaded: false,
+      page: 1,
+      loading: false,
+      listRequest: 0,
     }
   },
   computed: {
-    visiblePlugins() {
+    matches() {
       const term = this.keyword?.trim().toLowerCase()
-      if (!term) return this.dataList
-      return this.dataList.filter(plugin =>
-        [plugin.plugin_name, plugin.module, plugin.author].some(value =>
-          String(value || '').toLowerCase().includes(term)
-        )
-      )
+      return this.dataList.filter(plugin => {
+        if (this.menuType && this.menuType !== plugin.menu_type) return false
+        return !term || [plugin.plugin_name, plugin.module, plugin.author].some(value =>
+          String(value || "").toLowerCase().includes(term))
+      })
     },
+    pages() { return Math.ceil(this.matches.length / PAGE_SIZE) },
+    visiblePlugins() {
+      const start = (this.page - 1) * PAGE_SIZE
+      return this.matches.slice(start, start + PAGE_SIZE)
+    },
+  },
+  watch: {
+    keyword: "resetFilter",
+    menuType: "resetFilter",
   },
   mounted() {
     this.getPluginList()
   },
   methods: {
-    getPluginList() {
+    resetFilter() {
       this.clearSelection()
-      const loading = this.getLoading(".plugin-list-container")
-
-      this.getRequest(`${this.$root.prefix}/plugin/get_plugin_list`, {
-        plugin_type: PLUGIN_TYPE_GROUPS[this.pluginType] || [this.pluginType],
-        menu_type: this.menuType,
+      this.page = 1
+      this.$refs.grid.scrollTop = 0
+    },
+    goPage(page) {
+      this.page = page
+      this.$nextTick(() => {
+        const grid = this.$refs.grid
+        if (!grid) return
+        grid.scrollTop = 0
+        if (grid.scrollHeight <= grid.clientHeight) grid.scrollIntoView({ block: "start" })
+        grid.querySelector(".plugin-card")?.focus({ preventScroll: true })
       })
-        .then((resp) => {
-          if (resp?.suc) {
-            this.dataList = Array.isArray(resp.data) ? resp.data : []
-            if (resp.warning) {
-              this.$message.warning(resp.warning)
-            }
-          } else {
-            this.$message.error(resp?.info || "获取插件列表失败")
-            this.dataList = []
-          }
+    },
+    async getPluginList() {
+      if (this._isDestroyed) return
+      this.clearSelection()
+      this.loading = true
+      const request = ++this.listRequest
+      try {
+        const resp = await this.getRequest(`${this.$root.prefix}/plugin/get_plugin_list`, {
+          plugin_type: PLUGIN_TYPE_GROUPS[this.pluginType] || [this.pluginType],
         })
-        .catch((error) => {
-          this.$message.error("请求插件列表失败: " + error)
-          this.dataList = []
-        })
-        .finally(() => {
-          this.loaded = true
-          loading.close()
-        })
+        if (request !== this.listRequest || this._isDestroyed) return
+        if (!resp?.suc) throw new Error(resp?.info || "获取插件列表失败")
+        this.dataList = Array.isArray(resp.data) ? resp.data : []
+        this.page = Math.min(this.page, this.pages || 1)
+        if (resp.warning) this.$message.warning(resp.warning)
+      } catch (error) {
+        if (request !== this.listRequest || this._isDestroyed) return
+        this.$message.error(error.message || "获取插件列表失败")
+        this.dataList = []
+      } finally {
+        if (request === this.listRequest) this.loading = false
+      }
     },
     runState(data) {
       if (data.parked) return "unloaded"
@@ -329,12 +354,22 @@ export default {
 
 <style scoped>
 .plugin-list-container {
-  height: 100%;
-  overflow: auto;
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  flex:1;
 }
+.plugin-pages { display:flex; justify-content:center; align-items:center; gap:14px; padding:6px; border-top:1px solid var(--border-color-light); font-size:13px; color:var(--text-color-secondary); }
+.plugin-pages .el-button { min-width:44px; }
+.plugin-list-container .el-empty { margin:auto; }
+.plugin-grid:empty { display:none; }
 
 .plugin-grid {
   display: grid;
+  align-content:start;
+  overflow:auto;
+  flex:1;
+  min-height:0;
   grid-template-columns: repeat(auto-fill, minmax(min(100%,286px), 1fr));
   gap: 12px;
   padding: 16px;
@@ -393,6 +428,7 @@ export default {
 .card-title {
   flex:1;
   display: flex;
+  flex-wrap:wrap;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -400,12 +436,10 @@ export default {
 
 .card-title h3 {
   margin: 0;
-  overflow: hidden;
   color: var(--text-color);
   font-size: 15px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap:anywhere;
 }
 
 .plugin-card.is-off .card-title h3 {
@@ -413,7 +447,7 @@ export default {
 }
 
 .version {
-  flex-shrink: 0;
+  overflow-wrap:anywhere;
   color: var(--text-color-secondary);
   font-size: 12px;
 }
@@ -421,9 +455,6 @@ export default {
 .plugin-switch {
   flex-shrink: 0;
   cursor: default;
-}
-
-.plugin-switch {
   display: flex;
   align-items: center;
   height: 22px;
@@ -431,22 +462,19 @@ export default {
 
 .card-module {
   display: flex;
+  flex-wrap:wrap;
   gap: 6px;
   margin: 4px 0 10px;
-  overflow: hidden;
   color: var(--text-color-secondary);
   font-size: 12px;
-  white-space: nowrap;
+  overflow-wrap:anywhere;
 }
 
 .card-module span {
-  overflow: hidden;
   font-family: Consolas, "SFMono-Regular", monospace;
-  text-overflow: ellipsis;
 }
 
 .card-module em {
-  flex-shrink: 0;
   color: var(--primary-color);
   font-style: normal;
 }
@@ -459,6 +487,7 @@ export default {
 }
 
 .tag {
+  overflow-wrap:anywhere;
   padding: 2px 8px;
   border-radius: 4px;
   color: var(--text-color-secondary);
@@ -539,14 +568,14 @@ export default {
   white-space: pre-wrap;
 }
 
-@media (max-width: 760px) {
-  .plugin-list-container {
-    height: auto;
-    overflow: visible;
-  }
+@container workspace (max-width: 800px) {
+  .plugin-grid { overflow:visible; flex:none; scroll-margin-top:var(--bulk-offset,0); }
+  .plugin-pages { position:sticky; bottom:0; background:var(--palette-paper); z-index:2; border-radius:0 0 var(--palette-radius) var(--palette-radius); }
+  .plugin-card { scroll-margin-block:var(--bulk-offset,0) 64px; }
 }
+@media(max-height:570px) { .plugin-pages { position:static; } }
 
-@media (max-width: 520px) {
+@container workspace (max-width: 520px) {
   .plugin-grid {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -554,15 +583,18 @@ export default {
   }
 
   .card-actions .el-button {
-    padding: 8px 10px;
+    padding: 8px 5px;
   }
+}
+@container workspace (max-width: 360px) {
+  .card-actions { justify-content:space-between; }
+  .card-actions .el-button { padding-inline:3px; min-width:44px; }
 }
 @container workspace (min-width:1080px) {
   .plugin-grid { grid-template-columns:1fr; gap:3px; padding:8px; }
   .plugin-card { display:grid; grid-template-columns:minmax(230px,1fr) minmax(145px,.65fr) minmax(300px,1fr); align-items:center; gap:3px 18px; padding:12px 16px; border-color:transparent; border-bottom-color:var(--border-color-light); }
   .card-head { align-items:center; }
   .card-module { grid-area:2/1; margin:-6px 54px 0 46px; }
-  .card-title h3 { white-space:normal; overflow-wrap:anywhere; }
   .card-tags { grid-area:1/2/3/3; margin:0; }
   .card-actions { grid-area:1/3/3/4; margin:0; padding:0; border:none; justify-content:flex-end; }
 }

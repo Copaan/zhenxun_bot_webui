@@ -1,25 +1,16 @@
 <template>
-  <main class="zx-page ai-chat-page" :class="{ 'console-page': tab === 'console', 'persona-page': tab === 'persona' }" v-loading="loading">
-    <header class="zx-page-header">
+  <main class="zx-page ai-chat-page" :class="{ 'console-page': tab === 'console', 'persona-page': tab === 'persona', 'records-page': tab === 'runs', 'dsh-page': tab === 'dsh', 'start-page': tab === 'start' }" v-loading="loading">
+    <header v-if="tab !== 'dsh'" class="zx-page-header">
       <div>
         <div class="title-row">
           <h1>{{ pageTitle }}</h1>
-          <div v-if="tab === 'console'" class="global-switch" :class="{ enabled: chatEnabled }">
-            <el-switch
-              :value="chatEnabled"
-              aria-label="AI 总开关"
-              :disabled="busy === 'switch' || !switchRevision"
-              @change="toggleChatSwitch"
-            />
-            <span class="switch-state">AI 总开关：{{ !switchRevision ? "未确认" : chatEnabled ? "开" : "关" }}</span>
-          </div>
         </div>
       </div>
       <div class="zx-page-actions">
         <el-tag v-if="personaDirty" type="warning" size="small">人设未保存</el-tag>
-        <el-button v-if="['start','console'].includes(tab)" size="small" icon="el-icon-sort" @click="openTask('dsh')">回复执行器{{ chatExecutor ? '：' + runnerNames[chatExecutor] : '' }}</el-button>
+        <el-button v-if="tab === 'start'" size="small" icon="el-icon-sort" @click="openTask('dsh')">当前回复：{{ replyLabel }}</el-button>
         <el-button v-if="tab === 'start'" size="small" icon="el-icon-setting" @click="configModule = 'ai_chat'">聊天设置</el-button>
-        <el-button v-if="error || ['start','groups','persona','agent'].includes(tab)" size="small" icon="el-icon-refresh" @click="reload">重新加载</el-button>
+        <el-button v-if="error || ['start','groups','persona','agent'].includes(tab)" size="small" icon="el-icon-refresh" aria-label="重新加载" title="重新加载" @click="reload">重新加载</el-button>
       </div>
     </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
@@ -151,7 +142,17 @@
 
       <template v-if="tab === 'console'">
         <section class="console-frame">
-          <AgentConsole @sessions="openTask('sessions')" @inspect="viewSession" :personas="personas" :initial-persona="consolePersona" :ai-enabled="chatEnabled" @done="onConsoleDone" @executor="chatExecutor = $event" />
+          <AgentConsole @sessions="openTask('sessions')" @inspect="viewSession" :personas="personas" :initial-persona="consolePersona" :ai-enabled="chatEnabled" @done="onConsoleDone">
+            <template #controls="{ running }">
+              <div class="console-controls">
+                <div class="global-switch" :class="{ enabled: chatEnabled }">
+                  <el-switch :value="chatEnabled" aria-label="AI 总开关" :disabled="busy === 'switch' || !switchRevision" @change="toggleChatSwitch" />
+                  <span class="switch-state">AI 总开关：{{ !switchRevision ? "未确认" : chatEnabled ? "开" : "关" }}</span>
+                </div>
+                <el-button size="small" icon="el-icon-sort" :disabled="running" @click="openTask('dsh')">回复设置</el-button>
+              </div>
+            </template>
+          </AgentConsole>
         </section>
       </template>
 
@@ -206,76 +207,7 @@
         </section>
       </template>
       <template v-if="tab === 'mcp'"><AIMcp /></template>
-      <template v-if="tab === 'runs'">
-        <section class="zx-panel run-workspace">
-          <div class="zx-section-heading"><div><h2>近 30 天</h2></div><div class="heading-actions"><el-select v-model="runQuery.source" size="small" clearable placeholder="全部来源" class="run-filter" @change="loadAgent()"><el-option label="聊天" value="qq" /><el-option label="控制台" value="webui" /><el-option v-for="(label, value) in proactiveSources" :key="value" :label="label" :value="value" /></el-select><el-select v-model="runQuery.status" size="small" clearable placeholder="全部状态" class="run-filter" @change="loadAgent()"><el-option v-for="(label, value) in statusNames" :key="value" :label="label" :value="value" /></el-select><el-button size="small" icon="el-icon-refresh" @click="loadAgent()">刷新</el-button></div></div>
-          <div class="run-split" :class="{ inspecting: selectedRun }" @keydown.esc.stop="closeRun">
-            <div class="run-list">
-              <p v-if="!agent.runs.length" class="muted no-runs"><img src="/palette/records.svg" alt="">暂无运行记录</p>
-              <div v-else class="run-row headings"><span>时间</span><span>来源</span><span>输入</span><span class="model">模型</span><span>状态</span></div>
-              <button v-for="row in agent.runs" :key="row.run_id" type="button" class="run-row" :data-run-id="row.run_id" :aria-pressed="selectedId === row.run_id" @click="loadRun(row, $event)">
-                <span class="run-meta">
-                  <time>{{ formatTime(row.created_at) }}</time>
-                  <span class="source">{{ runSource(row) }}<small v-if="proactiveSources[row.source]"> · {{ proactiveSources[row.source] }}</small></span>
-                </span>
-                <strong class="ellipsis">{{ row.input || '无文本输入' }}</strong>
-                <span class="model ellipsis">{{ row.model || '—' }}</span>
-                <el-tag size="small" :type="statusTypes[row.status]">{{ runStatusLabel(row) }}</el-tag>
-              </button>
-            </div>
-            <aside v-for="row in selectedRun ? [selectedRun] : []" :key="row.run_id" class="call-detail" aria-label="运行详情">
-              <header><strong>运行详情</strong><button type="button" aria-label="关闭详情" @click="closeRun"><palette-icon name="close" /></button></header>
-              <p>{{ formatTime(row.created_at) }} · {{ runSource(row) }} · {{ row.user_id }} {{ row.persona }}</p>
-              <p>{{ runStatusLabel(row) }} · {{ row.model }} · {{ row.tools }} 次工具 · {{ row.tokens }} tokens · {{ (row.duration / 1000).toFixed(1) }}s</p>
-              <strong>输入</strong><pre>{{ row.input }}</pre><strong>输出</strong><pre>{{ row.output || "无" }}</pre>
-              <template v-if="row.error"><strong>运行说明</strong><pre>{{ row.error }}</pre></template>
-              <template v-if="row.details && row.details.delivery">
-                <p v-if="row.details.delivery.reply_kind">回复：{{ row.details.delivery.reply_issue === 'silent_marker' ? '模型选择沉默' : replyKinds[row.details.delivery.reply_kind] || row.details.delivery.reply_kind }}</p>
-                <p v-if="['unknown', 'desktop_continues'].includes(row.details.external_stop_guarantee)" class="error-text">外部执行器是否已停止尚未确认；真寻已结束本地等待，但远端任务可能仍在运行。</p>
-                <p>投递：{{ deliveryLabel(row.details.delivery) }}<span v-if="row.details.delivery.uncertain">（结果未知，不自动补发）</span></p>
-                <pre v-if="row.details.delivery.text">确认送达内容：{{ row.details.delivery.text }}</pre>
-                <p v-if="row.details.delivery.error" class="error-text">{{ row.details.delivery.error }}</p>
-                <p v-if="row.details.delivery.deduplicated">已避免重复发送 {{ row.details.delivery.deduplicated }} 个片段。</p>
-                <p v-if="row.details.delivery.reused_operations">复用了 {{ row.details.delivery.reused_operations }} 次已完成操作，没有再次执行。</p>
-                <p v-if="row.details.delivery.permission_reason" class="error-text">权限检查：{{ row.details.delivery.permission_reason }}</p>
-                <p v-if="row.details.delivery.operation_uncertain" class="error-text">外部操作结果待核查，不自动重试。</p>
-                <p v-if="row.details.delivery.tool_conflicts && row.details.delivery.tool_conflicts.length" class="error-text">同名工具冲突：{{ row.details.delivery.tool_conflicts.join('、') }}</p>
-                <p v-if="row.details.delivery.receipts && row.details.delivery.receipts.length" class="muted">平台确认仅表示请求已被接受，不表示对方已阅读。</p>
-              </template>
-              <template v-if="row.details.dsh">
-                <p v-if="row.details.dsh.compaction">原生压缩：{{ compactionLabel(row.details.dsh.compaction) }}</p>
-                <p v-if="row.details.dsh.pruned_results">原生工具结果裁剪：已替换 {{ row.details.dsh.pruned_results }} 条</p>
-                <p v-if="row.details.dsh.pressure" class="muted">会话开始前的记录：<span v-if="row.details.dsh.pressure.pressureTokens != null">上次输入 {{ row.details.dsh.pressure.pressureTokens }} tokens；</span><span v-if="row.details.dsh.pressure.projectedTokens != null">预计输入 {{ row.details.dsh.pressure.projectedTokens }} tokens；</span><span v-if="row.details.dsh.pressure.contextWindow">窗口 {{ row.details.dsh.pressure.contextWindow }} tokens</span></p>
-                <p v-if="row.details.dsh.recovered === 'context_overflow'">上一轮上下文已满，本次已自动换用新的远端会话。</p>
-              </template>
-              <p v-if="row.details.dsh && row.details.dsh.model_error" class="error-text">模型请求失败：{{ row.details.dsh.model_error.code || '原因未报告' }}<span v-if="row.details.dsh.model_error.window"> · 上下文窗口 {{ row.details.dsh.model_error.window }}</span><span v-if="row.details.dsh.model_error.input"> · 单次输入 {{ row.details.dsh.model_error.input }}</span><span v-if="row.details.dsh.model_error.output"> · 预留输出 {{ row.details.dsh.model_error.output }}</span></p>
-              <strong>本轮准备与注入</strong>
-              <p>准备：{{ preparationLabel(row.details) }}</p>
-              <p v-if="row.details && row.details.configuration">执行器：{{ runnerNames[row.details.configuration.executor] || row.details.configuration.executor }} · 人设：{{ row.persona || '内置默认' }} · 模型：{{ row.details.configuration.model || '未记录' }}</p>
-              <p v-else class="muted">配置快照：未记录</p>
-              <template v-if="row.details && row.details.injections">
-                <p>{{ row.details.dsh ? '拟提供工具' : '可用工具' }}：{{ (row.details.injections.tools || []).join('、') || '无' }}</p>
-                <p v-if="row.details.dsh && row.details.dsh.bridge_registered">守卫确认的真寻工具：{{ Object.keys(row.details.dsh.bridge_registered).join('、') || '无' }} · 联网搜索：{{ { native: '执行端原生', api: '真寻搜索服务', off: '未启用' }[row.details.dsh.search_source] }}</p>
-                <p v-if="row.details.dsh && row.details.dsh.model_tools">模型实际工具：{{ row.details.dsh.model_tools.join('、') || '无' }}</p>
-                <p v-if="row.details.injections.dynamic" class="muted">运行期提醒 · {{ row.details.injections.dynamic.count }} 项 / {{ row.details.injections.dynamic.characters }} 字符 · 仅本轮请求</p>
-                <p v-for="(source, index) in row.details.injections.sources || []" :key="`injection-${index}`" class="muted">{{ injectionSource(source.source) }} · {{ source.role }} · {{ source.count }} 项 / {{ source.characters }} 字符 · {{ source.temporary ? '仅本轮请求' : '随回复保存' }}</p>
-              </template>
-              <p v-else class="muted">注入摘要：未记录</p>
-              <p v-if="row.details && row.details.background">背景：已使用 {{ row.details.background.confirmed }} / {{ row.details.background.read }} 段<span v-if="row.details.background.reason"> · {{ backgroundReason(row.details.background.reason) }}</span><span v-if="row.details.background.truncated"> · 背景消息过多，只使用了部分</span></p>
-              <p v-else class="muted">背景确认：未记录或本轮未使用</p>
-              <strong>工具调用</strong>
-              <p v-for="(tool, callId) in row.details.dsh_tools || {}" :key="callId">DSH · {{ tool.name }} · {{ tool.status === 'completed' ? '已完成' : tool.status === 'unknown' ? '结果待核验' : tool.status === 'failed' ? '未完成' : '执行中' }}</p>
-              <p v-if="loadingRunCalls[row.run_id]" class="muted">加载中…</p>
-              <el-button v-else-if="!runCalls[row.run_id]" type="text" @click="loadRun(row)">重试加载工具调用</el-button>
-              <p v-else-if="!runCalls[row.run_id].length && !Object.keys(row.details.dsh_tools || {}).length" class="muted">本次没有调用工具。</p>
-              <div v-for="call in runCalls[row.run_id] || []" :key="call.id" class="run-call">
-                <div><strong>{{ call.tool }}</strong> <el-tag size="mini" :type="decisionTypes[call.decision]">{{ decisionNames[call.decision] || call.decision }}</el-tag><small v-if="call.approver" class="muted"> {{ call.approver }}</small><template v-if="call.decision === 'auto' || call.decision === 'approved' || call.decision === 'dsh'"> <el-tag size="mini" :type="call.is_error ? 'danger' : 'success'">{{ call.is_error ? "失败" : "成功" }}</el-tag><small class="muted"> {{ call.duration }}ms</small></template></div>
-                <pre>{{ call.arguments }}</pre><pre v-if="call.result">{{ call.result }}</pre>
-              </div>
-            </aside>
-          </div>
-        </section>
-      </template>
+      <RunRecords v-if="tab === 'runs'" />
 
       <template v-if="tab === 'sessions'">
         <section class="zx-panel usage">
@@ -293,7 +225,7 @@
       <template v-if="tab === 'stats'">
         <section class="zx-panel"><AIStats /></section>
       </template>
-      <template v-if="tab === 'dsh'"><DSHStatus v-if="tab === 'dsh'" ref="dshPanel" @manage="openTask('sessions')" @configure="configModule = 'ai_chat'" @status="dshConnected = Boolean($event.connected)" @executor="chatExecutor = $event" /></template>
+      <DSHStatus v-if="tab === 'dsh'" ref="dshPanel" @manage="openTask('sessions')" @configure="configModule = 'ai_chat'" />
     </div>
 
     <el-dialog :title="detail ? `会话 ${detail.session_id}` : ''" :visible.sync="detailVisible" width="min(760px, 94vw)" append-to-body>
@@ -310,6 +242,7 @@
 
 <script>
 import UpdateDialog from "@/components/plugin/UpdateDialog.vue"
+import RunRecords from "./RunRecords.vue"
 import AgentConsole from "./AgentConsole.vue"
 import SessionList from "./SessionList.vue"
 import DSHStatus from "./DSHStatus.vue"
@@ -324,12 +257,14 @@ import AICharacters from "./AICharacters.vue"
 import AIMcp from "./AIMcp.vue"
 import { apiErrorDetail } from "@/utils/api-error"
 import { modelProfile } from "@/utils/ai-models"
-import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
+import { getAuthToken, hasValidAuthToken, decodeJwtPayload } from "@/utils/auth-token"
+import { capability, checkLabel, dshReply, replyName } from "@/utils/reply-status"
 import { businessNetworkEpoch, isBusinessNetworkFrozen } from "@/utils/restart-network"
 import { taskKey, taskTitle } from "@/utils/workspaces"
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 
 const BUILTIN = "ai_chat"
+const trialKey = reply => "palette-trial:" + JSON.stringify([decodeJwtPayload(getAuthToken())?.sub, reply.executor, reply.transport || ""])
 const QUIET = { suppressErrorToast: true }
 const lines = (text) => text.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)
 const blocks = (text) => text.split(/(?:\r?\n){2,}/).map((item) => item.trim()).filter(Boolean)
@@ -338,37 +273,31 @@ const emptyDraft = () => ({ id: null, name: "", enabled: true, prompt: "", style
 export default {
   name: "AIChat",
   inject: { menuAvailable: { default: () => () => true } },
-  components: { UpdateDialog, AgentConsole, SessionList, DSHStatus, SceneSettings, AIStats, AIProactive, AISocial, AISkills, AIKnowledge, AIMemory, AICharacters, AIMcp },
+  components: { RunRecords, UpdateDialog, AgentConsole, SessionList, DSHStatus, SceneSettings, AIStats, AIProactive, AISocial, AISkills, AIKnowledge, AIMemory, AICharacters, AIMcp },
   data() {
     return {
       pageTitle: taskTitle(this.$route), mobilePersona: false, groupOriginal: {}, changedGroups: {},
       tab: taskKey(this.$route).split("tab=")[1],
       loading: false, error: "", busy: "", configModule: "",
       sectionLoading: {}, sectionErrors: {}, loadedSections: {}, dataGeneration: 0, dataRequests: {}, disposed: false,
-      providers: [], defaultChat: "", chatEnabled: false, switchRevision: "", chatExecutor: '', dshConnected: false,
+      providers: [], chatEnabled: false, switchRevision: "", reply: {}, checkingDSH: false,
       personas: [], tools: [], skillList: [], knowledgeBases: [], groups: [], groupSearch: "", groupFeedback: {}, groupPage: 1,
-      draft: emptyDraft(), original: emptyDraft(), tested: sessionStorage.getItem("journal-console-tested") === "1",
+      draft: emptyDraft(), original: emptyDraft(),
       sessions: { total: 0, items: [] }, sessionQuery: { keyword: "", page: 1, page_size: 20 }, sessionLoading: false, summarizing: "", sessionBusy: "",
       usage: { day: "", total: 0, users: 0, top: [] }, detail: null, detailVisible: false,
       consolePersona: Number(this.$route.query.persona) || null, sceneDialog: false, selectedScene: "",
-      agent: { enabled: false, sandbox: { ready: false, reason: "" }, runs: [] },
-      runQuery: { source: "", status: "" }, runCalls: {}, loadingRunCalls: {}, selectedId: null,
+      agent: { enabled: false, sandbox: { ready: false, reason: "" } },
       sandbox: { ready: false, reason: "", docker: { ok: false, version: "", error: "" }, image: { name: "", installed: false }, pull: { status: "idle" }, sessions: [], settings: {} },
       sandboxDraft: {}, sandboxSaved: "", sandboxTest: null,
       agentDraft: { restricted: [] }, agentSaved: "", agentTimer: null,
-      decisionNames: { auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时", dsh: "DSH 执行" }, decisionTypes: { auto: "info", approved: "success", rejected: "danger", timeout: "warning", dsh: "info" },
-      deliveryNames: { sent: "全部送达", partial: "部分送达", failed: "未送达", unknown: "结果未知", skipped: "已跳过发送", pending: "尚未结算" },
-      replyKinds: { answer: "生成了回答", tool_reply: "工具已代答", silent: "主动未发言", failure: "没有有效回答", skipped: "已跳过" },
-      statusNames: { completed: "执行完成", queued: "排队中", running: "执行中", delivering: "投递中", settling: "收尾中", stopping: "停止中", interrupted: "已中断", cancelled: "已取消", timeout: "已超时", exhausted: "预算耗尽", skipped: "已跳过", ok: "完成", silent: "未发言", partial: "部分送达", failed: "未送达", unknown: "结果待核验", error: "出错", stopped: "已停止" }, statusTypes: { completed: "success", queued: "info", running: "info", delivering: "info", settling: "info", stopping: "info", interrupted: "warning", cancelled: "info", timeout: "warning", exhausted: "warning", skipped: "info", ok: "success", silent: "info", partial: "warning", failed: "danger", unknown: "warning", error: "danger", stopped: "info" },
-      proactiveSources: { interject: "插话", task: "任务", listen: "接话判断", steal: "偷表情", memory: "记忆整理" },
       voiceNames: { off: "关闭", voice: "语音提问时", always: "总是" },
-      runnerNames: { local: "内置 Agent", dsh: "DeepSeek Harness" },
     }
   },
   computed: {
-    selectedRun() {
-      const row = this.agent.runs.find(item => item.run_id === this.selectedId)
-      return row && { ...row, details: row.details || {} }
+    replyLabel() { return replyName(this.reply) },
+    legacySetup() {
+      return this.tab === "start" && this.reply.executor === "local" &&
+        this.reply.provider_count === undefined && this.menuAvailable("/ai") ? this.reply : null
     },
     /**
      * 可选的对话模型，格式为 服务商/模型
@@ -382,16 +311,23 @@ export default {
      * @returns {object[]} 步骤
      */
     steps() {
-      const ready = this.providers.filter((item) => (item.api_keys || []).length)
+      const count = this.reply.provider_count
+      const model = this.reply.default_chat
+      const pending = this.legacySetup || this.loading ? "正在读取…" : "状态待确认"
       const persona = this.personas.find((item) => item.is_default)
       const steps = [
-        { key: "provider", title: "配置模型服务商", done: ready.length > 0, description: ready.length ? `已配置 ${ready.length} 个服务商` : "未配置", label: "配置服务商", run: () => this.$router.push({ path: "/ai", query: { section: "providers" } }) },
-        { key: "model", title: "设置默认对话模型", done: Boolean(this.defaultChat), description: this.defaultChat || "未设置；人设也可以单独指定模型", label: "设置模型", run: () => this.$router.push({ path: "/ai", query: { section: "routing" } }) },
+        { key: "provider", title: "配置模型服务商", done: count > 0, description: count == null ? pending : count ? `已配置 ${count} 个服务商` : "未配置", label: "配置服务商", run: () => this.$router.push({ path: "/ai", query: { section: "providers" } }) },
+        { key: "model", title: "设置默认对话模型", done: this.reply.chat ? this.reply.chat === "configured" : Boolean(model), description: this.reply.reason || model || (count == null ? pending : "未设置；人设也可以单独指定模型"), label: "设置模型", run: () => this.$router.push({ path: "/ai", query: { section: "routing" } }) },
         { key: "switch", title: "AI 总开关", done: Boolean(this.switchRevision && this.chatEnabled), description: !this.switchRevision ? "状态未确认" : this.chatEnabled ? "已开启" : "开启后允许聊天、主动任务和控制台试聊" },
         { key: "persona", title: "设置人设", done: this.personas.length > 0, description: persona ? `${this.personas.length} 个人设，默认「${persona.name}」` : "未设置时使用内置默认人设", label: "管理人设", run: () => { this.openTask("persona") } },
-        { key: "test", title: "试聊", done: this.tested, label: "开始试聊", run: () => this.openConsole(persona ? persona.id : null) },
+        { key: "test", title: "试聊", done: sessionStorage.getItem(trialKey(this.reply)) === "1", label: "开始试聊", run: () => this.openConsole(persona ? persona.id : null) },
       ]
-      if (this.chatExecutor === "dsh") steps.splice(0, 2, { key: "desktop", title: "连接所选 DSH 后端", done: this.dshConnected, description: "桌面端与 SDK 不会自动互相回退。", label: "打开 DSH 设置", run: () => { this.openTask("dsh") } })
+      if (this.reply.executor && this.reply.executor !== "local") {
+        const description = this.checkingDSH ? "正在检查连接…" : [
+          "普通聊天 · " + capability(this.reply.chat), "共享 Agent · " + capability(this.reply.agent), this.reply.reason, checkLabel(this.reply),
+        ].filter(Boolean).join("　")
+        steps.splice(0, 2, { key: "desktop", title: this.replyLabel + " 连接", done: !this.checkingDSH && this.reply.chat === "ready", description, label: "回复设置", run: () => this.openTask("dsh") })
+      }
       return steps.filter(step => !["provider", "model"].includes(step.key) || this.menuAvailable("/ai"))
     },
     agentDirty() { return Boolean(this.agentSaved) && JSON.stringify(this.agentPayload()) !== this.agentSaved },
@@ -409,6 +345,7 @@ export default {
     pagedGroups() { return this.filteredGroups.slice((this.groupPage - 1) * 20, this.groupPage * 20) },
   },
   watch: {
+    legacySetup(reply) { if (reply) this.loadLegacySetup(reply) },
     groupSearch() { this.groupPage = 1 },
     personaDirty(value) { setDirtyState("ai-chat", value) },
     agentDirty(value) { setDirtyState("agent-tools", value) },
@@ -417,25 +354,10 @@ export default {
   mounted() {
     if (this.$route.query.settings === BUILTIN) this.configModule = BUILTIN
     this.reload()
-    if (["agent", "runs"].includes(this.tab)) this.agentTimer = setInterval(this.refreshAgent, 5000)
+    if (this.tab === "agent") this.agentTimer = setInterval(this.refreshAgent, 5000)
   },
   beforeDestroy() { this.disposed = true; this.dataGeneration++; clearDirtyState("ai-chat"); clearDirtyState("ai-groups"); clearDirtyState("agent-tools"); clearDirtyState("agent-sandbox"); clearInterval(this.agentTimer) },
   methods: {
-    deliveryLabel(delivery) {
-      if (delivery.status === "failed") {
-        if (delivery.uncertain) return this.deliveryNames.unknown
-        if (delivery.attempted === true) return "发送失败"
-        if (delivery.operation_uncertain) return "结果待核验"
-        if (delivery.attempted === false) return "未尝试发送"
-      }
-      return this.deliveryNames[delivery.status] || delivery.status
-    },
-    runStatusLabel(row) {
-      const delivery = row.details?.delivery
-      if (row.status === "error" && delivery?.reply_issue === "silent_marker") return "模型未作答"
-      if (row.status === "failed" && delivery?.status === "failed") return this.deliveryLabel(delivery)
-      return this.statusNames[row.status] || row.status
-    },
     async closeConfig() {
       this.configModule = ''
       if (this.$refs.dshPanel) return this.$refs.dshPanel.refreshAll()
@@ -443,21 +365,7 @@ export default {
       try {
         const state = await this.request("get", "/chat/switch")
         if (!this.disposed && generation === this.dataGeneration) this.applySwitch(state.data)
-      } catch (_) { if (!this.disposed && generation === this.dataGeneration) this.chatExecutor = '' }
-    },
-    compactionLabel({ attempts, last, reduced }) {
-      const labels = { started: '未收到结束记录', replaced: '已替换，未收到结束记录', reduced: '已缩小', not_smaller: '摘要没有缩小上下文', failed: '失败', unconfirmed: '已结束，缩减未核实' }
-      return `${attempts} 次，确认缩小 ${reduced} 次；最近一次：${labels[last] || '未知'}`
-    },
-    preparationLabel(details) {
-      const prep = details && details.preparation
-      return prep ? ({ running: '准备中', completed: '已完成', cancelled: '已取消', failed: '准备失败', unknown: '未确认结束' }[prep.status] || '待核验') : '未记录'
-    },
-    injectionSource(source) {
-      return { persona_and_capabilities: '人设与能力约束', filtered_tool_instructions: '最终工具说明', current_input_with_background: '当前问题与群背景', follow_up_with_background: '追加问题与群背景', _time_prompt: '本轮时间', _background_prompt: '任务临时背景', MemoryToolkit: '长期记忆', KnowledgeToolkit: '知识库', SkillToolkit: '技能', StickerToolkit: '表情候选' }[source] || source
-    },
-    backgroundReason(reason) {
-      return { no_effective_delivery: '回复未送达，背景消息留待下次使用', stale_revision: '会话已重置，旧结果未写回', history_unconfirmed: '输入保存未确认，背景消息留待下次使用' }[reason] || '结果待核验'
+      } catch (_) { if (!this.disposed && generation === this.dataGeneration) this.reply = { executor: "unknown" } }
     },
     /** 为同一数据源保留当前代际的最新请求。 */
     beginDataRead(key) {
@@ -480,20 +388,16 @@ export default {
       this.sectionLoading = {}; this.sectionErrors = {}; this.loadedSections = {}
       this.loading = true; this.error = ""
       try {
-        const [config, chatSwitch] = await Promise.all([
-          ["start", "groups", "persona", "knowledge"].includes(this.tab) && this.request("get", "/configuration"),
-          ["start", "console"].includes(this.tab) && this.request("get", "/chat/switch"),
+        await Promise.all([
+          this.loadChatConfig(generation),
+          ["start", "persona", "groups", "console"].includes(this.tab) && this.loadPersonas(),
         ])
-        if (this.disposed || generation !== this.dataGeneration) return
-        if (config) { this.providers = config.data.providers || []; this.defaultChat = config.data.sections?.default_models?.chat || "" }
-        if (chatSwitch) this.applySwitch(chatSwitch.data)
-        if (["start", "persona", "groups", "console"].includes(this.tab)) await this.loadPersonas()
       } catch (error) { if (!this.disposed && generation === this.dataGeneration) this.error = apiErrorDetail(error, "AI 聊天配置加载失败。") }
       finally { if (!this.disposed && generation === this.dataGeneration) this.loading = false }
       if (!this.disposed && generation === this.dataGeneration && !this.error) await this.loadSection(this.tab, true)
     },
     async loadSection(section, force = false) {
-      if (this.disposed || !["persona", "groups", "sessions", "agent", "console", "runs"].includes(section)) return
+      if (this.disposed || !["persona", "groups", "sessions", "agent", "console"].includes(section)) return
       if (this.sectionLoading[section] || (this.loadedSections[section] && !force)) return
       const generation = this.dataGeneration
       this.$set(this.sectionLoading, section, true); this.$set(this.sectionErrors, section, "")
@@ -502,24 +406,53 @@ export default {
         if (section === "groups") await Promise.all([this.loadGroups(), this.loadKnowledgeBases()])
         if (section === "sessions") await this.refreshSessions(true)
         if (section === "agent") await Promise.all([this.loadAgent(false, true), this.loadSandbox(false, true)])
-        if (section === "runs") await this.loadAgent(false, true)
         if (!this.disposed && generation === this.dataGeneration) this.$set(this.loadedSections, section, true)
       } catch (error) {
         if (!this.disposed && generation === this.dataGeneration) this.$set(this.sectionErrors, section, apiErrorDetail(error, "当前页数据加载失败。"))
       } finally { if (!this.disposed && generation === this.dataGeneration) this.$set(this.sectionLoading, section, false) }
     },
+    /** 快速开始只读取当前执行器需要的配置。 */
+    async loadChatConfig(generation) {
+      if (["start", "console"].includes(this.tab)) {
+        const { data } = await this.request("get", "/chat/switch")
+        if (this.disposed || generation !== this.dataGeneration) return
+        this.applySwitch(data)
+        return
+      } else if (!["groups", "persona", "knowledge"].includes(this.tab)) return
+      const config = await this.request("get", "/configuration")
+      if (this.disposed || generation !== this.dataGeneration) return
+      this.providers = config.data.providers || []
+    },
+    /** 旧版开关没有模型摘要，等菜单与执行器均确认后再读配置。 */
+    async loadLegacySetup(reply) {
+      const current = this.beginDataRead("legacySetup")
+      try {
+        const { data } = await this.request("get", "/configuration")
+        if (!current() || this.legacySetup !== reply) return
+        const provider_count = data.providers.filter(provider => provider.api_keys?.length).length
+        this.reply = { ...reply, provider_count, default_chat: data.sections?.default_models?.chat }
+      } catch (_) {
+        if (current() && this.legacySetup === reply) this.reply = { ...reply, provider_count: null, reason: "配置读取失败，请重新加载" }
+      }
+    },
     applySwitch(data) {
       this.chatEnabled = data.enabled; this.switchRevision = data.revision
-      if (data.executor && this.tab !== "console") this.chatExecutor = data.executor
-      if (this.tab === "start" && this.chatExecutor === "dsh") this.loadDshStatus()
+      this.reply = data.reply || (data.executor ? { executor: data.executor } : this.reply)
+      if (this.tab === "start" && this.reply.executor === "dsh") this.loadDshStatus()
     },
-    /** 读取 DSH 桌面是否已连接，用于快速开始清单。 */
+    /** 快速开始仅核对已选传输，不加载远端会话列表。 */
     async loadDshStatus() {
-      const generation = this.dataGeneration
+      const current = this.beginDataRead("dsh")
+      this.checkingDSH = true
       try {
-        const response = await this.request("get", "/dsh/status")
-        if (!this.disposed && generation === this.dataGeneration) this.dshConnected = Boolean(response.data.connected)
-      } catch (_) { if (!this.disposed && generation === this.dataGeneration) this.dshConnected = false }
+        const { data } = await this.request("get", "/dsh/status", { summary: true })
+        if (!current() || this.reply.executor !== "dsh") return
+        this.reply = (data.executor && data.executor !== "dsh") || (this.reply.transport && this.reply.transport !== data.transport)
+          ? { executor: "unknown", reason: "执行器已变化，请重新加载" }
+          : dshReply(data)
+      } catch (_) {
+        if (current() && this.reply.executor === "dsh") this.reply = { executor: "dsh", transport: this.reply.transport, reason: "连接读取失败" }
+      } finally { if (current()) this.checkingDSH = false }
     },
     async confirm(message, title) {
       try { await this.$confirm(message, title, { type: "warning" }); return true } catch (_) { return false }
@@ -639,18 +572,16 @@ export default {
       finally { this.busy = "" }
     },
     /**
-     * 加载 Agent 设置与运行记录（按来源与状态筛选）
+     * 加载 Agent 权限设置
      * @param {boolean} quiet 是否为定时刷新，定时刷新时不覆盖未保存的设置、不提示错误
      */
     async loadAgent(quiet = false, propagate = false) {
       const isCurrent = this.beginDataRead("agent")
       try {
-        const query = Object.fromEntries(Object.entries(this.runQuery).filter(([, value]) => value))
+        const query = { view: "settings" }
         const data = (await this.request("get", "/chat/agent", query)).data
         if (!isCurrent()) return
         const dirty = this.agentSaved && this.agentDirty
-        if (!Array.isArray(data.runs)) throw new Error("运行记录格式错误")
-        if (this.selectedId && !data.runs.some(row => row.run_id === this.selectedId)) this.closeRun()
         this.agent = data
         if (quiet && dirty) return
         this.agentDraft = { restricted: [...(data.restricted || [])] }
@@ -660,39 +591,6 @@ export default {
         if (propagate) throw error
         if (!quiet) this.fail(error, "Agent 设置加载失败。")
       }
-    },
-    runSource(row) {
-      return row.source === "webui" ? "控制台" : row.group_id ? `群 ${row.group_id}` : "私聊"
-    },
-    closeRun() {
-      if (this.selectedId == null) return
-      const id = String(this.selectedId)
-      this.selectedId = null
-      this.$nextTick(() => {
-        if (this.disposed || this.selectedId != null) return
-        const row = Array.from(this.$el.querySelectorAll("[data-run-id]")).find(item => item.dataset.runId === id)
-        if (!row) return
-        const offset = Math.max(0, Math.min(this._runOffset || 0, this.$el.clientHeight - row.offsetHeight))
-        this.$el.scrollTop += row.getBoundingClientRect().top - this.$el.getBoundingClientRect().top - offset
-        row.focus({ preventScroll: true })
-        row.scrollIntoView({ block: "nearest", inline: "nearest" })
-      })
-    },
-    async loadRun(row, event) {
-      const trigger = event?.currentTarget
-      if (trigger) this._runOffset = trigger.getBoundingClientRect().top - this.$el.getBoundingClientRect().top
-      this.selectedId = row.run_id
-      this.$nextTick(() => {
-        if (!trigger || this.selectedId !== row.run_id) return
-        if (!trigger.offsetWidth) this.$el.scrollTop = 0
-        this.$el.querySelector('.call-detail button')?.focus()
-      })
-      if (this.loadingRunCalls[row.run_id]) return
-      this.$delete(this.runCalls, row.run_id)
-      this.$set(this.loadingRunCalls, row.run_id, true)
-      try { this.$set(this.runCalls, row.run_id, (await this.request("get", `/chat/agent/runs/${row.run_id}`)).data.calls) }
-      catch (error) { this.fail(error, "运行记录加载失败。") }
-      finally { this.$delete(this.loadingRunCalls, row.run_id) }
     },
     agentPayload() { return { restricted: this.agentDraft.restricted } },
     async saveAgent() {
@@ -704,11 +602,10 @@ export default {
       finally { this.busy = "" }
     },
     /**
-     * 定时刷新 Agent 页的运行记录；安装镜像或有运行中的沙箱时同时刷新沙箱状态
+     * 安装镜像或有运行中的沙箱时刷新沙箱状态
      */
     refreshAgent() {
       if (this.disposed || this.loading || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
-      if (this.tab === "runs") this.loadAgent(true)
       if (this.tab === "agent" && (this.pulling || this.sandbox.sessions.length)) this.loadSandbox(true)
     },
     /**
@@ -869,7 +766,9 @@ export default {
      */
     openTask(tab, query = {}) { if (this.tab !== tab) this.$router.push({ path: "/ai/chat", query: {tab, ...query} }, () => {}, () => {}) },
     openConsole(personaId) { this.openTask("console", personaId ? {persona: personaId} : {}) },
-    onConsoleDone() { this.tested = true; sessionStorage.setItem("journal-console-tested", "1") },
+    onConsoleDone(result) {
+      if (result.output && result.executor) sessionStorage.setItem(trialKey(result), "1")
+    },
     roleName(item) { return item.is_summary ? "摘要" : { user: "用户", assistant: "真寻", tool: "工具", system: "系统" }[item.role] || item.role },
     formatTime(value) { return value ? new Date(value).toLocaleString() : "" },
   },
@@ -883,6 +782,13 @@ export default {
 .global-switch.enabled { border-color: var(--primary-color); }
 .switch-state { font-size: 12px; color: var(--text-color-secondary); min-width: 36px; }
 .global-switch.enabled .switch-state { color: var(--primary-color); font-weight: 600; }
+.console-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.start-page .chat-tabs,.start-page .zx-page-header { max-width:1140px; margin-inline:auto; }
+@container workspace (max-width:590px) {
+  .start-page .zx-page-actions .el-button { min-width:44px; padding-inline:8px; margin:0; }
+  .start-page .zx-page-actions ::v-deep [aria-label="重新加载"] span { display:none; }
+}
+.console-page .zx-page-header { max-width:1840px; margin-inline:auto; width:100%; }
 .tool-identifiers { width: min(100%, 36rem); }
 .tool-identifiers ::v-deep .el-select__input { background: transparent; max-width: calc(100% - 2rem); }
 .ai-chat-page > .el-alert, .chat-tabs .el-alert { margin-bottom: 14px; }
@@ -921,8 +827,6 @@ export default {
 .chat-line.error { color: var(--el-color-danger, #f56c6c); }
 .chat-line p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-line small { color: var(--text-color-secondary); font-size: 11px; }
-.call-detail pre { margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px; background: var(--bg-color-hover); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
-.call-detail p { white-space: normal; overflow-wrap: anywhere; }
 .agent-form { max-width: 720px; }
 .tools-hint { display: block; line-height: 1.6; }
 .heading-actions { display: flex; gap: 8px; }
@@ -938,83 +842,26 @@ export default {
 .add-rule { display: flex; gap: 8px; margin-top: 10px; }
 .add-rule .el-input { max-width: 420px; }
 
-.run-filter { width: 130px; }
-
-.run-call { padding: 6px 0; border-top: 1px dashed var(--border-color); }
-.ellipsis { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 @container workspace (max-width:820px) {
   .persona-layout, .form-row { grid-template-columns: 1fr; }
   .persona-layout:not(.editing-persona) .persona-editor, .persona-layout.editing-persona .persona-list { display:none; }
   .persona-list .persona-item {min-height:44px;}
 }
-.console-page { display:flex; flex-direction:column; }
+.records-page, .console-page { display:flex; flex-direction:column; }
+.records-page > .zx-page-header, .records-page .chat-tabs { width:100%; max-width:2500px; margin-inline:auto; }
+.records-page .chat-tabs { display:flex; min-height:0; flex:1; }
+@container workspace (max-height:445px) { .records-page > .zx-page-header { display:none; } }
 .console-page .chat-tabs, .console-frame { display:flex; flex:1; min-height:0; }
 .console-page .zx-page-header { flex:none; }
 .console-page > .el-alert { flex:none; }
-.run-workspace { container: runs / inline-size; }
-.run-workspace .heading-actions { flex-wrap:wrap; }
-.run-split { display:flex; gap:18px; margin-top:12px; align-items:flex-start; }
-.run-list { flex:1; min-width:0; container: records / inline-size; }
-.run-row { display:grid; width:100%; align-items:center; gap:14px; grid-template-columns:135px minmax(100px,.52fr) minmax(0,1fr) minmax(88px,.52fr) 104px; border-top:1px solid var(--border-color-light); text-align:left; padding:16px 14px; font-size:14px; overflow-wrap:anywhere; }
-.run-row strong { font-weight:550; }
-.run-meta { display:contents; }
-.run-row time,.headings,.model { font-size:13px; color:var(--text-color-secondary); }
-.run-row .el-tag { justify-self:start; height:auto; white-space:normal; }
-.run-row[aria-pressed=true],button.run-row:hover { background:var(--palette-tint); }
-.run-row[aria-pressed=true] { box-shadow:inset 3px 0 var(--primary-color); }
-.headings { padding-block:10px; background:var(--bg-color); }
-.no-runs { display:grid; gap:12px; justify-items:center; padding:42px 0; }
-.no-runs img { width:56px; }
-.call-detail { position:sticky; top:0; width:clamp(330px,34%,510px); min-width:0; max-height:calc(100dvh - 180px); overflow:auto; border:1px solid var(--border-color-light); border-radius:16px; padding:0 16px 16px; font-size:14px; line-height:1.65; }
-.call-detail header { position:sticky; top:0; background:var(--palette-paper); display:flex; align-items:center; justify-content:space-between; padding:5px 0; font-size:17px; }
-.call-detail header button { width:44px; height:44px; display:grid; place-items:center; }
-.call-detail > strong { display:block; margin-top:16px; }
-@container records (max-width:815px) {
-  .run-row {grid-template-columns:100px 118px minmax(0,1fr) 100px; gap:10px; padding-inline:10px;}
-  .model {display:none;}
-}
-@container records (max-width:560px) {
-  .run-row {grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; padding:12px 6px;}
-  .headings {display:none;}
-  .run-row strong {grid-row:1;grid-column:1;}
-  .run-meta { grid-row:2; grid-column:1; display:flex; flex-wrap:wrap; gap:2px 10px; font-size:12px; color:var(--text-color-secondary); }
-  .run-meta .source { order:-1; }
-  .run-meta time { font-size:inherit; }
-  .run-row .el-tag {grid-row:1 / 3;grid-column:2;max-width:95px;}
-}
-@container runs (min-width:561px) and (max-width:940px) {
-  .inspecting { gap:10px; }
-  .call-detail { width:55%; background:var(--palette-paper); max-height:max(260px, calc(100dvh - 170px)); animation:slide-in .16s ease-out; }
-}
-@keyframes slide-in { from { transform:translateX(20px); opacity:0; } }
-@container runs (max-width:560px) {
-  .inspecting .run-list { display:none; }
-  .run-workspace:has(.inspecting) > .zx-section-heading { display:none; }
-  .call-detail { position:static; width:100%; max-height:none; overflow:visible; padding-inline:10px; }
-  .call-detail header { z-index:1; top:0; }
-}
-@container workspace (max-width:720px) {
-  .run-workspace .heading-actions {width:100%; gap:6px;}
-  .run-filter {flex:1;min-width:90px;}
-  .console-page .zx-page-header { margin-bottom:8px; gap:6px; }
-  .console-page .title-row h1 {display:none;}
-  .console-page .global-switch {padding:0 8px;border:none;background:none;}
-  .console-page .zx-page-actions .el-button {padding-inline:6px;}
-}
-@media(max-height:480px) {
-  .run-workspace .zx-section-heading { flex-direction:row; align-items:center; flex-wrap:wrap; gap:8px; }
-  .run-workspace .heading-actions { width:auto; flex:1; }
-  .run-workspace .run-filter { flex:1; min-width:108px; }
-  .run-split { margin-top:4px; }
-  .run-row { padding-block:8px; }
+@container workspace (max-width:720px) or (max-height:425px) {
+  .console-page .zx-page-header:not(:has(.el-button)) { display:none; }
+  .console-controls { margin-bottom:12px; }
 }
 @container workspace (max-height: 425px) {
-  .console-page .title-row h1 { display:none; }
-  .console-page .global-switch { padding:0; border:0; background:none; }
-  .console-page .zx-page-header { margin-bottom:3px; align-items:center; }
-  .console-page.zx-page { padding-block:4px; }
-  .console-page .zx-page-header { flex-direction:row; justify-content:space-between; }
-  .console-page .zx-page-actions { width:auto; }
-  .keyboard-open .console-page .zx-page-header { display:none; }
+  .console-page.zx-page, .records-page.zx-page { padding-block:4px; }
+}
+@container workspace (max-height:580px) {
+  .dsh-page.zx-page { padding-block:8px; }
 }
 </style>

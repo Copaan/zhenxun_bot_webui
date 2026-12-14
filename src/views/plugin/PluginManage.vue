@@ -9,9 +9,11 @@
       </div>
     </header>
 
-    <section class="zx-panel plugin-toolbar">
+    <section class="zx-panel plugin-toolbar" :class="{ expanded: filtersOpen }">
       <div class="type-search">
-        <el-input v-model="pluginSearch" clearable prefix-icon="el-icon-search" size="small" placeholder="搜索名称、模块或作者" @input="cancelSelection" />
+        <el-input v-model="pluginSearch" clearable prefix-icon="el-icon-search" size="small" label="搜索名称、模块或作者" placeholder="名称 / 模块 / 作者" />
+        <el-button size="small" class="toggle-filters" icon="el-icon-s-operation" :aria-expanded="String(filtersOpen)" @click="filtersOpen = !filtersOpen">筛选</el-button>
+        <span class="active-filter">{{ filterName }}</span>
         <el-radio-group v-model="activeBtn" size="small" class="type-tabs" @change="clickPluginType">
           <el-radio-button v-for="type in pluginTypes" :key="type.value" :label="type.value">
             {{ type.label }}<span class="type-count">{{ pluginCount[type.countKey] }}</span>
@@ -20,18 +22,10 @@
       </div>
 
       <div class="menu-row">
-        <span class="menu-label">菜单分类</span>
-        <div class="menu-chips">
-          <button type="button" class="zx-chip" :class="{ 'is-active': !searchMenuType }" @click="selectMenuType('')" :aria-pressed="String(!searchMenuType)">全部</button>
-          <button type="button"
-            v-for="tag in sortedMenuTypeList"
-            :key="tag"
-            class="zx-chip"
-            :class="{ 'is-active': searchMenuType === tag }"
-            :aria-pressed="String(searchMenuType === tag)"
-            @click="selectMenuType(tag)"
-          >{{ tag }}</button>
-        </div>
+        <el-select v-model="searchMenuType" size="small" clearable filterable placeholder="全部菜单分类" aria-label="菜单分类">
+          <el-option label="全部菜单分类" value="" />
+          <el-option v-for="tag in sortedMenuTypeList" :key="tag" :label="tag" :value="tag" />
+        </el-select>
         <div class="menu-actions">
           <el-button size="mini" icon="el-icon-plus" @click="showAddDialogFlag = true">新增分类</el-button>
           <el-button size="mini" icon="el-icon-setting" @click="manageTypesDialogVisible = true">管理分类</el-button>
@@ -41,10 +35,10 @@
 
     <transition name="el-fade-in-linear">
       <section v-if="selectedPluginModules.length > 0" class="zx-panel bulk-actions">
-        <span class="bulk-count"><i class="el-icon-circle-check"></i>已选择 {{ selectedPluginModules.length }} 个插件</span>
+        <span class="bulk-count" aria-live="polite"><i class="el-icon-circle-check"></i>已选 {{ selectedPluginModules.length }} 项</span>
         <el-button size="mini" type="success" plain icon="el-icon-open" @click="bulkToggleSwitch(true)">启用</el-button>
         <el-button size="mini" type="danger" plain icon="el-icon-turn-off" @click="bulkToggleSwitch(false)">禁用</el-button>
-        <el-select v-model="targetMenuTypeBulk" size="mini" placeholder="选择菜单分类" class="bulk-select" clearable>
+        <el-select v-model="targetMenuTypeBulk" size="mini" placeholder="选择菜单分类" class="bulk-select" aria-label="批量设置菜单分类" clearable>
           <el-option v-for="item in sortedMenuTypeList" :key="item" :label="item" :value="item" />
         </el-select>
         <el-button size="mini" type="primary" :disabled="!targetMenuTypeBulk" @click="bulkUpdateMenuType">应用分类</el-button>
@@ -117,7 +111,7 @@ export default {
       activeBtn: "NORMAL",
       pltKey: 0,
       menuTypeList: [],
-      searchMenuType: null, pluginSearch: "",
+      searchMenuType: null, pluginSearch: "", filtersOpen: false,
       selectedPluginModules: [],
       targetMenuTypeBulk: null,
       manageTypesDialogVisible: false,
@@ -130,6 +124,10 @@ export default {
     }
   },
   computed: {
+    filterName() {
+      const type = this.pluginTypes.find(item => item.value === this.activeBtn)
+      return type.label + (this.searchMenuType ? " · " + this.searchMenuType : " · " + this.pluginCount[type.countKey] + " 个")
+    },
     sortedMenuTypeList() {
       return [...this.menuTypeList].sort((a, b) => a.localeCompare(b))
     },
@@ -140,6 +138,7 @@ export default {
   },
   methods: {
     clickPluginType(pluginType) {
+      this.cancelSelection()
       this.activeBtn = pluginType
       this.searchMenuType = null
       this.pltKey++
@@ -187,10 +186,6 @@ export default {
         .catch((error) => {
           this.$message.error("请求菜单类型失败: " + error)
         })
-    },
-    selectMenuType(menuType) {
-      this.searchMenuType = this.searchMenuType === menuType ? "" : menuType
-      this.pltKey++
     },
     handleSelectionUpdate(selectedModules) {
       this.selectedPluginModules = selectedModules || []
@@ -317,6 +312,7 @@ export default {
             if (this.searchMenuType === this.oldRenameMenuTypeName) {
               this.searchMenuType = newName
             }
+            this.cancelSelection()
             this.pltKey++
             this.manageTypesDialogVisible = false
             this.showRenameDialogFlag = false
@@ -349,6 +345,7 @@ export default {
 
 .type-search { display:flex; align-items:center; gap:12px; justify-content:space-between; flex-wrap:wrap; }
 .type-search .el-input { max-width:300px; order:1; }
+.toggle-filters,.active-filter { display:none; }
 @container workspace (max-width:860px) {
   .type-search .el-input { max-width:none; order:0; }
   .type-search .type-tabs { width:100%; }
@@ -364,27 +361,14 @@ export default {
   font-size: 12px;
 }
 
-.menu-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+.menu-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.menu-row .el-select { min-width:0; width:210px; }
+@container workspace (min-width:1240px) {
+  .plugin-toolbar { flex-direction:row; justify-content:space-between; }
+  .type-search { flex:1; }
+  .type-search .el-input { flex:1; }
+  .menu-row .el-select { width:168px; }
 }
-
-.menu-label {
-  flex-shrink: 0;
-  line-height: 28px;
-  color: var(--text-color-secondary);
-  font-size: 13px;
-}
-
-.menu-chips {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
 .menu-actions {
   display: flex;
   flex-shrink: 0;
@@ -428,7 +412,7 @@ export default {
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 420px;
+  min-height:min(320px,60dvh);
   margin-bottom: 0;
   padding: 0;
   overflow: hidden;
@@ -461,19 +445,26 @@ export default {
   font-size: 12px;
 }
 
-@media (max-width: 760px) {
+@container workspace (max-width:800px) {
+  .has-selection { --bulk-offset:122px; }
   .plugin-page {
     display: block;
     padding: 14px 12px 24px;
   }
 
   .plugin-toolbar {
-    gap: 12px;
+    gap: 8px;
     padding: 12px;
   }
+  .type-search { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+  .toggle-filters { display:block; min-height:44px; }
+  .active-filter { grid-column:1/-1; font-size:13px; color:var(--text-color-secondary); overflow-wrap:anywhere; }
+  .plugin-toolbar:not(.expanded) .active-filter { display:block; }
+  .plugin-toolbar:not(.expanded) :is(.menu-row,.type-tabs) { display:none; }
 
   .type-tabs {
     display:grid;
+    grid-column:1/-1;
     grid-template-columns:repeat(2,minmax(0,1fr));
     gap:5px;
   }
@@ -490,32 +481,8 @@ export default {
     gap: 8px;
   }
 
-  .menu-label {
-    line-height: 20px;
-  }
-
-  .menu-chips {
-    flex-basis: 100%;
-    flex-wrap: nowrap;
-    order: 3;
-    margin: 0;
-    padding: 0 12px 2px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .menu-chips .zx-chip {
-    flex-shrink: 0;
-  }
-
-  .menu-actions {
-    margin-left: auto;
-  }
-
-  .menu-chips::-webkit-scrollbar {
-    display: none;
-  }
-
+  .menu-row .el-select { flex:1 1 146px; }
+  .menu-actions { margin-left:auto; }
   .bulk-actions {
     position: sticky;
     top: 0;
@@ -524,22 +491,27 @@ export default {
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
   }
 
-  .bulk-count {
-    flex-basis: 100%;
-  }
-
-  .bulk-select {
-    flex: 1;
-    width: auto;
-  }
-
-  .bulk-actions .bulk-cancel {
-    margin-left: 0;
-  }
+  .bulk-actions { padding:9px; gap:6px; }
+  .bulk-select { flex:1 0 150px; width:auto; }
 
   .plugin-list-panel {
     min-height: 0;
     overflow: visible;
   }
+}
+@container workspace (max-width:640px) {
+  .bulk-actions { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; }
+  .bulk-count { margin-right:0; }
+  .bulk-select { grid-column:span 3; min-width:0; }
+  .bulk-actions .bulk-cancel { grid-column:4; grid-row:1; margin:0; }
+  .bulk-actions .el-button { min-width:44px; padding-inline:8px; }
+}
+@container workspace (max-width:374px) {
+  .bulk-count i,.bulk-actions ::v-deep .el-button i { display:none; }
+  .bulk-actions ::v-deep .el-button span { margin:0; }
+}
+@media (max-height:520px) {
+  .bulk-actions { position:static; padding:8px; }
+  .plugin-page { --bulk-offset:0; }
 }
 </style>

@@ -93,7 +93,7 @@ export default {
     },
     closeRequest() {
       this.requestDialogVisible = false
-      this.$refs.dataList.refresh()
+      this.$refs.dataList.refresh(true)
       this.getRequestCount()
       this.$nextTick(() => this.$refs.requestButton?.$el.focus())
     },
@@ -124,7 +124,7 @@ export default {
     showMobileView(view) {
       this.mobileView = view
       this.$nextTick(() => {
-        if (view === "chat") this.$refs.chatWindow.scrollToBottom()
+        if (view === "chat") this.$refs.chatWindow.syncReadTarget()
         if (view === "list") this.$el.querySelector(".contact-open[aria-pressed=true]")?.focus()
         else if (view === "detail") this.$el.querySelector(".detail-container .mobile-bar button")?.focus({ preventScroll: true })
         else if (!this.$refs.dataList.$el.offsetWidth) this.$el.querySelector(".back-to-list")?.focus({ preventScroll: true })
@@ -151,6 +151,7 @@ export default {
   gap:12px;
 }
 .workspace-panel { display:flex; flex-direction:column; overflow:hidden; }
+.data-list-container { container:contacts / inline-size; }
 .panel-body { flex:1; min-height:0; }
 .chat-container { container:contact-chat / size; }
 .mobile-bar,.back-to-list,.show-detail { display:none; }
