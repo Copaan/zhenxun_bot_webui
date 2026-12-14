@@ -1,6 +1,4 @@
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
-// import router from "@/router/routers" //引入router, 作页面跳转
-// import store from "@/store" //引入store, 作聊天消息存储
 import vue from "@/main"
 import {
   bindSocketActivity,
@@ -19,6 +17,11 @@ const hiddenMessages = new Map()
 let flushing = false
 let hiddenEvicted = 0
 let connectionLimited = false
+
+/** 联系人窗口的本地键；平台消息和请求仍使用原始群号或用户号。 */
+export function contactKey(bot, type, id) {
+  return JSON.stringify([bot.bot_key || bot.self_id, type, String(id)])
+}
 
 function startHeartbeat() {
   heartbeatInterval = setInterval(() => {
@@ -57,14 +60,15 @@ async function chatWebsocketOnmessage(event) {
   const botInfo = vue.$store.state.botInfo
   if (!botInfo?.self_id || !Array.isArray(data.message)) return
   if (data.bot_id && data.bot_id != botInfo.self_id) return
+  const type = data.group_id ? "group" : "private"
+  const chatId = contactKey(botInfo, type, data.object_id)
 
   if (document.hidden) {
-    const key = String(data.bot_id || botInfo.self_id) + ":" + data.object_id
-    const items = hiddenMessages.get(key) || []
+    const items = hiddenMessages.get(chatId) || []
     items.push(data)
     if (items.length > 50) { items.shift(); hiddenEvicted += 1 }
-    hiddenMessages.delete(key)
-    hiddenMessages.set(key, items)
+    hiddenMessages.delete(chatId)
+    hiddenMessages.set(chatId, items)
     if (hiddenMessages.size > 100) {
       const oldest = hiddenMessages.keys().next().value
       hiddenEvicted += hiddenMessages.get(oldest).length
@@ -78,19 +82,10 @@ async function chatWebsocketOnmessage(event) {
   }
   const bot_id = botInfo.self_id
   if (data.user_id != bot_id) {
-    vue.$store.commit("ADD_CHAT_MSG", { chatId: data.object_id, obj: data })
-    const type = data.group_id ? "group" : "private"
+    vue.$store.commit("ADD_CHAT_MSG", { chatId, obj: data })
 
     if (!flushing && typeof window.sortFriendGroupList === "function") {
       window.sortFriendGroupList(type)
-    }
-    if (!flushing && data.object_id == vue.$store.state._chatId) {
-      vue.$nextTick(() => {
-        var divElement = document.getElementById("chat")
-        if (divElement) {
-          divElement.scrollTop = divElement.scrollHeight
-        }
-      })
     }
   }
 }
@@ -117,7 +112,7 @@ const chatWebSocket = {
     } else {
       vue.$message.success(resp.info)
       vue.$store.commit("ADD_CHAT_MSG", {
-        chatId: groupId || userId,
+        chatId: contactKey(botInfo, groupId ? "group" : "private", groupId || userId),
         obj: {
           message_id: resp.data?.message_id,
           bot_id: botInfo.self_id,
@@ -129,12 +124,6 @@ const chatWebSocket = {
           ava_url: botInfo.ava_url,
           isSelf: true,
         },
-      })
-      vue.$nextTick(() => {
-        var divElement = document.getElementById("chat")
-        if (divElement) {
-          divElement.scrollTop = divElement.scrollHeight
-        }
       })
     }
     return resp
@@ -217,8 +206,13 @@ const chatWebSocket = {
 function flushHiddenMessages() {
   if (document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
   flushing = true
-  for (const items of hiddenMessages.values()) {
-    for (const data of items) chatWebsocketOnmessage({ data: JSON.stringify(data) })
+  const bot = vue.$store.state.botInfo
+  for (const [chatId, items] of hiddenMessages) {
+    for (const data of items) {
+      if (bot && chatId === contactKey(bot, data.group_id ? "group" : "private", data.object_id)) {
+        chatWebsocketOnmessage({ data: JSON.stringify(data) })
+      }
+    }
   }
   hiddenMessages.clear()
   flushing = false

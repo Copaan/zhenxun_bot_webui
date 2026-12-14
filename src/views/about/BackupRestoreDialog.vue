@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :title="`从备份恢复 · ${item ? item.name : ''}`" :visible="visible" custom-class="backup-dialog" top="5vh" width="min(600px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
+  <el-dialog :title="`从备份恢复 · ${item ? item.name : ''}`" :visible="visible" custom-class="backup-dialog" append-to-body width="min(600px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
     <template v-if="item && item.encrypted && !summary">
       <p class="backup-hint">请输入该备份的加密密码。</p>
       <el-input v-model="password" type="password" show-password autocomplete="off" placeholder="备份密码" @keyup.enter.native="load" />
@@ -155,12 +155,12 @@ export default {
 
 <style scoped>
 .backup-summary { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; margin: 0 0 12px; }
-.backup-summary dt { color: #64717c; }
+.backup-summary dt { color: var(--text-color-secondary); }
 .backup-summary dd { margin: 0; overflow-wrap: anywhere; }
 .el-alert { margin-bottom: 8px; }
 h3 { font-size: 15px; margin: 18px 0 6px; }
-.backup-hint { color: #64717c; font-size: 13px; margin: 6px 0 10px; line-height: 1.6; }
-.backup-warning { color: #a8662a; font-size: 13px; margin-top: 12px; line-height: 1.6; }
+.backup-hint { color: var(--text-color-secondary); font-size: 13px; margin: 6px 0 10px; line-height: 1.6; }
+.backup-warning { color: var(--warning-color); font-size: 13px; margin-top: 12px; line-height: 1.6; }
 .restore-modes { display: flex; flex-wrap: wrap; gap: 12px; }
 .restore-modes .el-radio { margin-right: 0; white-space: normal; }
 .backup-categories { display: flex; flex-wrap: wrap; gap: 8px 16px; }

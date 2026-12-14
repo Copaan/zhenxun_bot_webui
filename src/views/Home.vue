@@ -1,18 +1,23 @@
 <template>
-  <div class="min-h-screen" :style="{ background: 'var(--bg-color)' }">
+  <div class="palette-shell" @keydown.esc="closeNavigation" :style="{ background: 'var(--bg-color)' }">
     <div class="flex">
       <div
-        v-if="isMobile && asideShow"
-        class="mobile-sidebar-mask md:hidden"
+        v-if="drawerOpen"
+        class="mobile-sidebar-mask"
         aria-hidden="true"
-        @click="toggleMenu"
+        @click="closeNavigation"
       ></div>
       <!-- 侧边栏 -->
       <aside
         class="app-sidebar z-50 h-screen flex flex-col"
-        :class="{ 'is-mobile': isMobile }" :inert="isMobile && !asideShow ? '' : null"
+        :role="drawerOpen ? 'dialog' : null"
+        :aria-modal="drawerOpen ? 'true' : null"
+        aria-label="主导航"
+        @keydown.tab="drawerOpen && cyclePanelFocus($event)"
+        :class="{ 'is-mobile': isMobile || drawerOpen, 'compact': isCollapsed }" :inert="isMobile && !asideShow ? '' : null"
         :style="{
           width: getMenuWidth(),
+          height: windowHeight + 'px',
           transform: getTransform(),
           backgroundColor: 'var(--bg-color-secondary)',
         }"
@@ -24,29 +29,29 @@
               class="brand-area flex"
               :class="{ 'is-collapsed': isCollapsed }"
             >
-              <div class="journal-brand" :class="{ compact: isCollapsed }" aria-label="真寻值班手账">
-                <span class="journal-seal" aria-hidden="true">真</span>
-                <span v-if="!isCollapsed"><b>真寻值班手账</b><small>MAHIRO / DUTY LOG</small></span>
+              <div class="palette-brand" aria-label="真寻 Bot">
+                <img src="/palette/bow.svg" width="40" height="40" alt="">
+                <span v-if="!isCollapsed">真寻 Bot<small>MAHIRO</small></span>
               </div>
               <button
-                v-if="isMobile"
+                v-if="drawerOpen"
                 type="button"
                 class="mobile-sidebar-close"
                 aria-label="关闭导航菜单"
-                @click="toggleMenu"
+                @click="closeNavigation"
               >
                 <i class="el-icon-close"></i>
               </button>
             </div>
 
-            <div class="px-2 pb-4">
+            <div class="sidebar-directory">
+              <el-autocomplete v-if="drawerOpen" v-model="menuSearch" value-key="name" prefix-icon="el-icon-search" aria-label="搜索全部功能" placeholder="搜索全部功能" :fetch-suggestions="queryMenuSearch" @select="selectSearchResult" />
               <nav class="task-index" aria-label="工作区与任务">
-                <el-autocomplete v-if="isMobile" v-model="menuSearch" value-key="name" prefix-icon="el-icon-search" aria-label="搜索全部功能" placeholder="搜索全部功能" :fetch-suggestions="queryMenuSearch" @select="selectSearchResult" />
-                <section v-for="space in spaces" :key="space.id">
+                <section v-for="space in spaces" :key="space.id" :class="{ expanded: !isCollapsed && space === currentSpace }">
                   <button class="space-title" :data-workspace="space.id" type="button" :class="{ current: space === currentSpace, 'is-collapsed': isCollapsed }" :aria-label="space.name" :title="space.name" @click="enterSpace(space)">
-                    <i aria-hidden="true" :class="'el-icon-' + space.icon"/><b v-if="!isCollapsed">{{ space.name }}</b><small v-if="!isCollapsed">{{ space.number }}</small>
+                    <palette-icon :name="space.icon" /><b>{{ space.name }}</b>
                   </button>
-                  <div v-if="!isCollapsed && space === currentSpace" class="task-list">
+                  <div v-if="!isCollapsed && space === currentSpace && space.items.length > 1" class="task-list">
                     <template v-for="(task, n) in space.items">
                       <small v-if="space.grouped && (!n || task.group !== space.items[n-1].group)" :key="task.router + ':group'">{{ task.group }}</small>
                       <button :key="task.router" type="button" :aria-current="activeMenu === task.router ? 'page' : null" @click="handleSelect(task.router)">{{ task.name }}</button>
@@ -62,6 +67,8 @@
       <!-- 主内容区 -->
       <div
         class="app-content flex-1 flex flex-col"
+        :class="{ 'rail-free': isMobile, 'keyboard-open': keyboardOpen, 'short-keyboard': keyboardOpen && windowHeight < 350 }"
+        :inert="drawerOpen ? '' : null"
         :style="{
           width: contentWidth,
           height: windowHeight + 'px',
@@ -71,7 +78,6 @@
         <!-- 顶部导航 -->
         <header
           class="app-header flex items-center justify-between sticky top-0 z-30"
-          :style="{ backgroundColor: 'var(--bg-color-secondary)' }"
         >
           <!-- 左侧功能区 -->
           <div class="header-group header-primary">
@@ -82,7 +88,7 @@
               aria-label="打开导航菜单"
               @click="toggleMenu"
             >
-              <i class="el-icon-s-unfold"></i>
+              <img src="/palette/bow.svg" alt="" width="30" height="30">
             </button>
             <!-- 桌面端菜单展开/收起按钮 -->
             <button
@@ -95,7 +101,7 @@
               <i :class="isCollapsed ? 'el-icon-s-unfold' : 'el-icon-s-fold'"></i>
             </button>
             <transition name="title-slide" mode="out-in">
-              <span :key="currentMenuName" class="header-title" aria-live="polite">{{ currentMenuName }}</span>
+              <span :key="currentMenuName" class="header-title" aria-live="polite">{{ !currentSpace || currentSpace.id === 'desk' || (isMobile && activeMenu === '/ai/chat?tab=console') ? currentMenuName : currentSpace.name }}</span>
             </transition>
 
             <el-autocomplete
@@ -104,7 +110,7 @@
               class="global-search" aria-label="搜索全部功能"
               value-key="name"
               prefix-icon="el-icon-search"
-              placeholder="搜索全部功能"
+              placeholder="搜索功能"
               :fetch-suggestions="queryMenuSearch"
               @select="selectSearchResult"
             />
@@ -117,7 +123,7 @@
                   aria-label="重启真寻"
                   @click="restartWorker"
                 >
-                  <i :class="restartLoading ? 'el-icon-loading' : 'el-icon-refresh-right'"></i>
+                  <i v-if="restartLoading" class="el-icon-loading"></i><palette-icon v-else name="refresh" :size="18" />
                 </button>
               </el-badge>
             </el-tooltip>
@@ -148,11 +154,11 @@
               trigger="click"
             >
               <button type="button" class="header-icon-button" aria-label="切换主题">
-                <i class="el-icon-magic-stick"></i>
+                <palette-icon name="ai" :size="19" />
               </button>
               <el-dropdown-menu
                 slot="dropdown"
-                  class="shadow-lg overflow-hidden"
+                class="shadow-lg overflow-hidden"
               >
                 <el-dropdown-item
                   v-for="theme in appThemes"
@@ -180,7 +186,7 @@
               class="bot-switch-dropdown"
               @command="selectBot"
             >
-              <div class="bot-switch flex items-center cursor-pointer group">
+              <button type="button" class="bot-switch flex items-center cursor-pointer group" aria-label="切换 Bot">
                 <span class="mr-2 hidden md:inline" :style="{ color: 'var(--text-color)' }">切换 Bot</span>
                 <el-image
                   :src="botInfo.ava_url || logoUrl"
@@ -190,7 +196,7 @@
                   <img slot="error" class="w-full h-full object-cover" :src="logoUrl" alt="当前机器人头像" />
                 </el-image>
                 <i class="el-icon-arrow-down ml-1 hidden md:inline"></i>
-              </div>
+              </button>
               <el-dropdown-menu slot="dropdown" class="bot-switch-menu">
                 <el-dropdown-item
                   v-for="bot in botList"
@@ -229,7 +235,7 @@
               trigger="click"
               popper-class="account-dropdown-menu"
             >
-              <button type="button" class="header-icon-button" aria-label="账户菜单">
+              <button type="button" class="header-icon-button account-switch" aria-label="账户菜单">
                 <i class="el-icon-user"></i>
                 <span class="hidden md:inline">管理员</span>
                 <i class="el-icon-arrow-down hidden md:inline"></i>
@@ -268,9 +274,10 @@
 
         <!-- 主内容 -->
         <main
-          class="app-main" :data-workspace="currentSpace && currentSpace.id" @focusin="trackField" @focusout="editingField = false"
+          class="app-main" :data-workspace="currentSpace && currentSpace.id"
           :style="{ backgroundColor: 'var(--bg-color)' }"
           @click="handleMainClick"
+          @focusin="revealField"
         >
           <transition name="route-fade" mode="out-in">
             <bot-required-state
@@ -286,13 +293,12 @@
               v-else
               ref="routeSurface"
               class="route-surface"
-              :style="{ backgroundColor: 'var(--bg-color-secondary)' }"
               :key="pageKey"
             />
           </transition>
         </main>
-        <nav v-if="isMobile && !asideShow && !editingField && activeMenu !== '/ai/chat?tab=console'" class="pocket-spaces" aria-label="切换工作区">
-          <button v-for="space in spaces" :key="space.id" type="button" :data-workspace="space.id" :aria-label="space.name" :aria-current="space === currentSpace ? 'true' : null" @click="enterSpace(space)"><i aria-hidden="true" :class="'el-icon-' + space.icon"/>{{ space.name }}</button>
+        <nav v-if="isMobile && !asideShow && !keyboardOpen && activeMenu !== '/ai/chat?tab=console'" class="pocket-spaces" aria-label="切换工作区">
+          <button v-for="space in spaces" :key="space.id" type="button" :data-workspace="space.id" :aria-label="space.name" :aria-current="space === currentSpace ? 'true' : null" @click="enterSpace(space)"><palette-icon :name="space.icon" />{{ space.name }}</button>
         </nav>
       </div>
     </div>
@@ -303,6 +309,7 @@
     <plugin-operation-dialog />
     <el-drawer
       title="启动事务"
+      append-to-body
       :visible.sync="startupDrawerVisible"
       :size="isMobile ? '100%' : '460px'"
       custom-class="startup-drawer"
@@ -451,18 +458,19 @@ import PluginOperationDialog from "@/components/store/PluginOperationDialog"
 import EventBus from "@/utils/event-bus"
 import { clearAuthenticationState } from "@/utils/auth-session"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
-import { availableSpaces, journalAsset, taskKey, surfaceKey } from "@/utils/workspaces"
+import { availableSpaces, paletteAsset, taskKey, surfaceKey } from "@/utils/workspaces"
 import { clearAllDirtyStates, hasDirtyState } from "@/utils/dirty-state"
 import { requestRestartWithRecovery } from "@/utils/restart-flow"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 import { pluginOperationResult } from "@/utils/plugin-operation"
+import { cyclePanelFocus, revealField } from "@/utils/panel-focus"
 export default {
   name: "MainHome",
   components: { AccountSecurityDialog, BotRequiredState, PluginOperationDialog, NetworkStatus },
   data() {
     return {
       accountSecurityVisible: false,
-      logoUrl: journalAsset("bot-mark.svg"),
+      logoUrl: paletteAsset("bot-mark.svg"),
       menuSearch: "",
       socketStates: { status: "connecting", log: "idle", chat: "idle" },
       startupStatus: { state: "starting", stages: {}, errors: [] },
@@ -474,13 +482,14 @@ export default {
       },
       startupDrawerVisible: false,
       startupReportLoading: false,
-      startupPollTimer: null, startupReadSequence: 0, startupController: null,
+      startupPollTimer: null,
       pluginOperationTimer: null, pluginOperationController: null, pluginReadSequence: 0,
       asideShow: false,
       isCollapsed: false,
       isMobile: false,
+      compact: false,
       collapsePreference: null,
-      menus: [], editingField: false,
+      menus: [], keyboardOpen: false,
       botList: [],
       botState: "loading",
       botInitialized: false,
@@ -490,15 +499,11 @@ export default {
     }
   },
   watch: {
-    "$route.fullPath"() {
-      this.editingField = false
-    },
-    activeMenu() {
-      this.editingField = false
-      if (this.currentSpace) sessionStorage.setItem('journal-task:' + this.currentSpace.id, this.activeMenu)
-    },
-    currentSpace: { immediate: true, handler() {
-      if (this.currentSpace) sessionStorage.setItem('journal-task:' + this.currentSpace.id, this.activeMenu)
+    currentTask: { immediate: true, handler(task) {
+      if (task) {
+        sessionStorage.setItem('journal-task:' + this.currentSpace.id, task.router)
+        this.revealMenuItem()
+      }
     } },
 
     '$store.state.pluginOperation.active'(active) {
@@ -506,6 +511,15 @@ export default {
       else if (this.$store.state.pluginOperation.applyMode === 'unknown') this.schedulePluginOperation()
       else this.pausePluginOperation()
     },
+    drawerOpen(open) {
+      if (open) {
+        this.$nextTick(() => {
+          if (this.drawerOpen) this.$el.querySelector('.mobile-sidebar-close')?.focus({ preventScroll: true })
+        })
+        this.revealMenuItem()
+      }
+    },
+    isCollapsed(collapsed) { if (!collapsed) this.revealMenuItem() },
     asideShow() {
       EventBus.$emit("sidebar-aside", {
         asideShow: this.asideShow,
@@ -518,7 +532,8 @@ export default {
     activeMenu() { return taskKey(this.$route) },
     pageKey() { return JSON.stringify([surfaceKey(this.$route), this.routeRequiresBot && this.botInfo.bot_key]) },
     currentSpace() { return this.spaces.find(space => space.items.some(item => item.router === this.activeMenu)) },
-    currentMenuName() { return this.currentSpace?.items.find(task => task.router === this.activeMenu)?.name || this.$route.name || "真寻" },
+    currentTask() { return this.currentSpace?.items.find(task => task.router === this.activeMenu) },
+    currentMenuName() { return this.currentTask?.name || this.$route.name || "真寻" },
     botInfo() {
       return this.$store.state.botInfo || {}
     },
@@ -547,9 +562,10 @@ export default {
       }
       return ""
     },
+    drawerOpen() { return this.isMobile ? this.asideShow : this.compact && !this.isCollapsed },
     contentWidth() {
       if (this.isMobile) return "100%"
-      return this.isCollapsed ? "calc(100% - 5.5rem)" : "calc(100% - 13.5rem)"
+      return this.drawerOpen ? "100%" : `calc(100% - ${this.getMenuWidth()})`
     },
     socketSummary() {
       const state = this.socketStates.status
@@ -631,7 +647,8 @@ export default {
     this.loadStartupStatus()
     this.restorePluginOperation()
     this.$store.dispatch("initStatusSocket")
-    window.visualViewport?.addEventListener("resize", this.fitViewport)
+    window.visualViewport?.addEventListener("resize", this.handleResize)
+    window.visualViewport?.addEventListener("scroll", this.fitViewport)
     window.addEventListener("resize", this.handleResize)
     window.addEventListener("zhenxun-websocket-state", this.handleSocketState)
     window.addEventListener("zhenxun-auth-expired", this.closeSockets)
@@ -648,7 +665,12 @@ export default {
     this.pausePluginOperation()
     document.removeEventListener("visibilitychange", this.pluginOperationVisibility)
     this._stopNetworkWatch?.()
-    window.visualViewport?.removeEventListener("resize", this.fitViewport)
+    window.visualViewport?.removeEventListener("resize", this.handleResize)
+    window.visualViewport?.removeEventListener("scroll", this.fitViewport)
+    document.body.style.removeProperty("--panel-height")
+    document.body.style.removeProperty("--panel-offset")
+    document.body.classList.remove("compact-calendar", "short-panel")
+    window.cancelAnimationFrame(this._menuFrame)
     window.removeEventListener("resize", this.handleResize)
     window.removeEventListener("zhenxun-websocket-state", this.handleSocketState)
     window.removeEventListener("zhenxun-auth-expired", this.closeSockets)
@@ -659,6 +681,15 @@ export default {
   inject: ["setAppTheme", "appThemes"],
   provide() { return { menuAvailable: path => this.spaces.some(space => space.items.some(task => task.path === path)) } },
   methods: {
+    cyclePanelFocus,
+    revealField,
+    revealMenuItem() {
+      window.cancelAnimationFrame(this._menuFrame)
+      this._menuFrame = window.requestAnimationFrame(() => {
+        if (this.isCollapsed || (this.isMobile && !this.asideShow)) return
+        this.$el.querySelector('.task-list [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      })
+    },
     runtimeApplyLabel(mode) {
       return { hot_reloaded: "插件已热重载", config_reloaded: "配置已应用", component_restarted: "组件已重建", webui_refresh: "页面资源已更新", restart_pending: "等待重启", restart_requested: "已请求重启", failed: "更新失败", rolled_back: "更新已回滚" }[mode] || "状态未确认"
     },
@@ -718,37 +749,42 @@ export default {
       this.$message.success("诊断ID已复制")
     },
     pauseStatusReads() {
-      this.startupReadSequence += 1
-      this.startupController?.abort()
-      this.startupController = null
+      this._startupRead?.controller.abort()
+      this._startupRead = null
       window.clearTimeout(this.startupPollTimer)
       this.startupPollTimer = null
       this.$store.dispatch("restartStatus/pause")
     },
-    async loadStartupStatus() {
-      window.clearTimeout(this.startupPollTimer)
-      this.startupPollTimer = null
+    loadStartupStatus() {
       if (document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken() || this._isDestroyed || this._isBeingDestroyed) return
-      this.startupController?.abort()
-      const controller = new AbortController()
-      this.startupController = controller
-      const request = ++this.startupReadSequence
       const epoch = businessNetworkEpoch()
       const token = getAuthToken()
-      const current = () => request === this.startupReadSequence && !document.hidden && !isBusinessNetworkFrozen() && hasValidAuthToken() && token === getAuthToken() && epoch === businessNetworkEpoch() && !this._isDestroyed && !this._isBeingDestroyed
+      const pending = this._startupRead
+      if (pending && pending.epoch === epoch && pending.token === token) return pending.promise
+      pending?.controller.abort()
+      window.clearTimeout(this.startupPollTimer)
+      this.startupPollTimer = null
+      const read = { epoch, token, controller: new AbortController() }
+      this._startupRead = read
+      read.promise = this.readStartupStatus(read).finally(() => {
+        if (this._startupRead === read) this._startupRead = null
+      })
+      return read.promise
+    },
+    async readStartupStatus(read) {
+      const { controller, token, epoch } = read
+      const current = () => this._startupRead === read && !document.hidden && !isBusinessNetworkFrozen() && hasValidAuthToken() && token === getAuthToken() && epoch === businessNetworkEpoch() && !this._isDestroyed && !this._isBeingDestroyed
       try {
         const response = await this.getRequest(this.$root.prefix + "/system/startup/status", {}, { signal: controller.signal, suppressErrorToast: true })
         if (!current()) return
-        if (response?.suc && response.data) {
+        if (response?.suc && response.data?.state) {
           if (this.startupStatus.boot_id !== response.data.boot_id) this.$store.dispatch("restartStatus/invalidate")
           this.startupStatus = response.data
           if (this.startupDrawerVisible) this.startupReport = { ...this.startupReport, ...response.data }
-        }
+        } else this.startupStatus = { ...this.startupStatus, state: "unknown", errors: [{ code: "status_unavailable" }] }
       } catch (error) {
         if (!current()) return
         this.startupStatus = { ...this.startupStatus, state: "unknown", errors: [{ code: "status_unavailable" }] }
-      } finally {
-        if (request === this.startupReadSequence) this.startupController = null
       }
       if (!current()) return
       await this.loadRestartStatus()
@@ -925,11 +961,10 @@ export default {
         this.restartLoading = false
       }
     },
-    trackField(event) { this.editingField = event.target.matches('textarea,input:not([readonly]),[contenteditable="true"]') },
     enterSpace(space) {
       if (this.isCollapsed && space === this.currentSpace) { this.toggleCollapse(); return }
       if (space === this.currentSpace) { if (this.isMobile && !this.asideShow) this.toggleMenu(); return }
-      if (this.isCollapsed && space.items.length > 1) this.toggleCollapse()
+      if (this.isCollapsed && space.items.length > 1 && !this.compact) this.toggleCollapse()
       const recent = sessionStorage.getItem('journal-task:' + space.id)
       const available = space.items.filter(task => {
         const capability = this.$router.resolve(task.router).route.meta.requiredCapability
@@ -1031,9 +1066,9 @@ export default {
     },
     getMenuWidth() {
       if (this.isCollapsed) {
-        return this.isMobile ? "0rem" : "5.5rem"
+        return "var(--rail-width)"
       }
-      return "13.5rem"
+      return "calc(216px + env(safe-area-inset-left))"
     },
     getTransform() {
       if (this.isMobile) {
@@ -1043,42 +1078,42 @@ export default {
     },
     fitViewport() {
       const viewport = window.visualViewport
-      this.windowHeight = window.innerWidth < 768 && viewport?.scale === 1 ? Math.round(viewport.height) : window.innerHeight
+      this.keyboardOpen = viewport?.scale === 1 && window.innerHeight - viewport.height > 100
+      this.windowHeight = viewport?.scale === 1 ? Math.round(viewport.height) : window.innerHeight
+      // Element 的浮层挂在 body 下，软键盘出现时与工作区共享可视高度。
+      const style = document.body.style
+      style.setProperty("--panel-height", this.keyboardOpen ? this.windowHeight + "px" : "")
+      style.setProperty("--panel-offset", this.keyboardOpen ? Math.round(viewport.offsetTop) + "px" : "")
+      document.body.classList.toggle("compact-calendar", this.keyboardOpen || this.windowHeight <= 550)
+      document.body.classList.toggle("short-panel", this.windowHeight < 250)
     },
     handleResize() {
       this.fitViewport()
       this.applyScreenState(false)
+      if (!this.isCollapsed && (!this.isMobile || this.asideShow)) this.revealMenuItem()
+      this.revealField({ target: document.activeElement })
     },
     applyScreenState(initial) {
       const wasMobile = this.isMobile
-      this.isMobile = window.innerWidth < 768
-      if (this.isMobile) {
-        if (initial || !wasMobile) this.asideShow = false
-        this.isCollapsed = false
-        return
-      }
+      const wasCompact = this.compact
+      const { clientWidth: width, clientHeight: height } = document.documentElement
+      this.isMobile = width < 520 || (width < 700 && height >= 480)
+      this.compact = !this.isMobile && width < 1360
+      if (!initial && wasMobile === this.isMobile && wasCompact === this.compact) return
       document.body.style.overflow = ""
-      this.isCollapsed =
-        this.collapsePreference == null
-          ? window.innerWidth <= 1280
-          : this.collapsePreference
-      this.asideShow = true
+      this.asideShow = !this.isMobile
+      this.isCollapsed = this.compact || (!this.isMobile && Boolean(this.collapsePreference))
     },
-    handleMainClick() {
-      if (this.isMobile) {
-        // 如果是移动端且菜单显示，点击主内容应该关闭菜单
-        if (this.asideShow) {
-          this.asideShow = false
-          document.body.style.overflow = ""
-        }
-      }
+    closeNavigation() {
+      if (!this.drawerOpen) return
+      if (this.isMobile) this.toggleMenu()
+      else this.isCollapsed = true
+      this.$nextTick(() => this.$el.querySelector('.header-primary button')?.focus())
     },
+    handleMainClick() { this.closeNavigation() },
     async handleSelect(index) {
       const navigated = await this.navigateTo(index)
-      if ((navigated || index === this.$route.fullPath) && this.isMobile) {
-        this.asideShow = false
-        document.body.style.overflow = ""
-      }
+      if (navigated || index === this.$route.fullPath) this.closeNavigation()
     },
     toggleMenu() {
       this.asideShow = !this.asideShow
@@ -1089,6 +1124,7 @@ export default {
     toggleCollapse() {
       if (!this.isMobile) {
         this.isCollapsed = !this.isCollapsed
+        if (this.compact) return
         this.collapsePreference = this.isCollapsed
         localStorage.setItem("menuCollapsed", this.isCollapsed)
         EventBus.$emit("sidebar-aside", {
@@ -1167,18 +1203,20 @@ export default {
 
 .app-sidebar {
   position: relative;
-  border-right: 1px solid var(--border-color);
+  border-right: 1px solid var(--border-color-light);
 }
 
 .app-sidebar.is-mobile {
   position: fixed;
+  transition-property:transform;
   top: 0;
   left: 0;
-  width: min(16rem, 82vw) !important;
+  width:min(290px,90vw) !important;
   border-right: 0;
   border-radius: 0 16px 16px 0;
-  box-shadow: 8px 0 28px rgba(15, 23, 42, 0.18);
+  box-shadow:none;
 }
+.app-sidebar.is-mobile[inert] { visibility:hidden; }
 
 .mobile-sidebar-mask {
   position: fixed;
@@ -1199,7 +1237,7 @@ export default {
 }
 
 .brand-area {
-  height: 88px;
+  height: 84px;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -1221,7 +1259,7 @@ export default {
   min-height: 64px;
   gap: 12px;
   padding: 12px 18px;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color-light);
 }
 
 .header-group {
@@ -1259,7 +1297,7 @@ export default {
   border: 1px solid var(--border-color);
   border-radius: 10px;
   color: var(--primary-color);
-  background: var(--bg-color);
+  background: var(--bg-color-secondary);
   font-size: 16px;
   cursor: pointer;
   white-space: nowrap;
@@ -1436,7 +1474,7 @@ export default {
 
 .startup-report-summary {
   padding: 4px 0 18px;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color-light);
 }
 
 .startup-current-operation {
@@ -1574,20 +1612,95 @@ export default {
   .startup-diagnostic-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
 
-.task-index { padding: 0 4px 20px; }
-.task-index section + section { margin-top: 5px; }
+.palette-shell { --rail-width:calc(84px + env(safe-area-inset-left)); padding-top:var(--panel-offset); }
+.palette-brand { display:flex; align-items:center; gap:10px; font-weight:750; font-size:21px; white-space:nowrap; }
+.palette-brand small { display:block; font:700 10px/1.35 var(--ui-font); color:var(--primary-color); letter-spacing:.25em; }
+.sidebar-directory { padding:0 8px; }
+.task-index { padding:0 5px 14px; }
+.task-index section + section { margin-top:5px; }
 .space-title, .task-list button, .pocket-spaces button { cursor:pointer; background:transparent; color:var(--text-color); border:0; }
-.space-title { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:8px 12px; border-radius:9px; text-align:left; }
-.space-title.is-collapsed { justify-content:center; padding:8px 0; }
-.space-title.current { background:var(--bg-color); color:var(--primary-color); }
-.space-title i { font-size:19px; }.space-title small { margin-left:auto; font-family:Georgia,serif; }
-.task-list { margin:0 0 8px 20px; padding-left:12px; border-left:1px solid var(--border-color); }
-@media(min-width:768px) { .task-list { max-height:max(200px, calc(100vh - 365px)); overflow:auto; scrollbar-width:thin; } }
-.task-list small { display:block; color:var(--text-color-secondary); margin:10px 0 2px 8px; font-size:11px; letter-spacing:.12em; }
-.task-list button { display:block; width:100%; padding:7px 8px; border-radius:5px; text-align:left; }.task-list button:hover,.task-list button[aria-current] { color:var(--primary-color); background:var(--bg-color); font-weight:600; }
-.pocket-spaces { display:flex; flex:none; border-top:1px solid var(--border-color); background:var(--bg-color-secondary); padding:3px 4px max(env(safe-area-inset-bottom),3px); z-index:2; }
-.pocket-spaces button { flex:1; min-height:46px; display:grid; gap:2px; place-content:center; font-size:11px; }.pocket-spaces i {font-size:18px}.pocket-spaces [aria-current] { color:var(--primary-color); font-weight:700; }
-@media(max-width:767px){.task-list button{min-height:44px}.task-index .el-autocomplete{width:100%;margin:10px 0}}
+.space-title { display:flex; align-items:center; gap:13px; width:100%; min-height:50px; padding:8px 15px; border-radius:14px; text-align:left; }
+.space-title.is-collapsed { flex-direction:column; gap:4px; justify-content:center; padding:7px 0; font-size:12px; min-height:60px; }
+.space-title:hover, .task-list button:hover { background:var(--bg-color-hover); }
+.space-title.current, .pocket-spaces button[aria-current] {
+  background:color-mix(in srgb,var(--wash) 18%,var(--palette-paper));
+  box-shadow:inset 4px 0 var(--wash);
+}
+.task-list { margin:6px 0 12px 23px; padding-left:10px; border-left:1px solid var(--border-color-light); }
+.task-list small { display:block; color:var(--text-color-secondary); margin:13px 0 4px 9px; font-size:12px; }
+.task-list button { display:block; width:100%; padding:8px 10px; border-radius:10px; text-align:left; font-size:14px; }
+.task-list button[aria-current] { color:var(--primary-color); background:var(--palette-tint); font-weight:650; }
+.pocket-spaces { display:flex; flex:none; border-top:1px solid var(--border-color-light); background:var(--palette-paper); padding:5px 6px; z-index:2; }
+.pocket-spaces button { flex:1; min-height:56px; display:grid; gap:3px; place-content:center; justify-items:center; font-size:12px; border-radius:14px; }
+.pocket-spaces button[aria-current] { box-shadow:none; font-weight:700; }
+.app-content { min-width:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
+.app-content.rail-free { padding-left:env(safe-area-inset-left); }
+.app-content.keyboard-open { padding-bottom:0; }
+.short-keyboard:has(.agent-console,.friend-manager-container.mobile-view-chat) .app-header { display:none; }
+.app-header { container: topbar / inline-size; padding-inline:clamp(12px,2vw,38px); background:var(--bg-color); }
+.header-title { font-size:clamp(15px,1.5vw,21px); font-weight:750; }
+@container topbar (max-width:820px) {
+  .account-switch :is(span,.el-icon-arrow-down) { display:none; }
+}
+@container topbar (max-width:670px) {
+  .bot-switch > :is(span,.el-icon-arrow-down) { display:none; }
+}
+@container topbar (max-width:460px) {
+  .header-primary:has(.global-search) .header-title { display:none; }
+  .global-search ::v-deep .el-input__inner { padding-right:5px; }
+}
+.sidebar-scroll,.task-list { scrollbar-width:thin; }
+.app-sidebar { padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.app-sidebar.is-mobile { top:var(--panel-offset); }
+.sidebar-directory .el-autocomplete { width:100%; margin:8px 0 12px; flex:none; }
+@media(min-height:610px) {
+  .sidebar-scroll,.sidebar-directory,.task-index,.task-index .expanded { display:flex; flex-direction:column; min-height:0; }
+  .sidebar-directory,.task-index { flex:1; }
+  .brand-area,.space-title,.task-index section:not(.expanded) { flex:none; }
+  .task-list { min-height:88px; overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:5px; }
+}
+/* 矮窗将目录放在主入口旁，菜单和查找框不随长目录滚走。 */
+@media(max-height:609px) {
+  .app-sidebar.is-mobile { width:min(360px,94vw) !important; }
+  .app-sidebar:not(.compact) .sidebar-scroll {
+    display:grid; grid-template-rows:52px minmax(220px,1fr); grid-template-columns:56px 1fr 56px;
+  }
+  .app-sidebar.is-mobile .brand-area,.sidebar-directory,.task-index section { display:contents; }
+  .app-sidebar:not(.is-mobile) .brand-area { grid-column:1/-1; height:52px; padding:6px; }
+  .is-mobile .palette-brand,.mobile-sidebar-close { place-self:center; }
+  .is-mobile .palette-brand span { display:none; }
+  .mobile-sidebar-close { grid-column:3; min-width:44px; min-height:44px; }
+  .sidebar-directory .el-autocomplete { grid-area:1/2; align-self:center; margin:0; min-width:0; }
+  .app-sidebar:not(.compact) .task-index {
+    grid-column:1/-1; display:grid; grid-template-rows:repeat(5,1fr); padding:0 6px;
+  }
+  .task-index:has(.task-list) { grid-template-columns:56px minmax(0,1fr); }
+  .task-index:has(.task-list) .space-title {
+    grid-column:1; flex-direction:column; justify-content:center; gap:0; padding:0; font-size:12px; min-height:44px;
+  }
+  .task-list { grid-area:1/2/-1/3; min-height:0; margin:0 0 0 6px; padding:0 0 0 6px; overflow-y:auto; overscroll-behavior:contain; }
+  .task-list button { padding-inline:6px; }
+}
+@media(pointer:coarse),(max-width:699px){
+  .task-list button,.mobile-sidebar-close,.startup-status,.bot-switch { min-height:44px; }
+  .mobile-sidebar-close,.startup-status,.bot-switch { min-width:44px; justify-content:center; }
+  .mobile-sidebar-close { flex-basis:44px; }
+  .header-primary > button:first-child { background:transparent; border:none; padding:0; }
+  .app-header { padding-block:6px; }
+}
+@media(max-width:410px){
+  .header-title { font-size:13px; max-height:2.4em; overflow:hidden; }
+  .header-primary { flex:auto; }
+}
+@media(max-width:370px){.header-title {display:none;}}
+@media(max-height:479px) and (min-width:520px){
+  .palette-shell { --rail-width:calc(70px + env(safe-area-inset-left)); }
+  .compact .brand-area { display:none; }
+  .compact .task-index { padding:4px 0; }
+  .compact section + section { margin-top:1px; }
+  .space-title.is-collapsed { min-height:50px; gap:1px; padding:4px 0; }
+  .app-header { min-height:48px; padding-block:2px; }
+}
 </style>
 
 <style>

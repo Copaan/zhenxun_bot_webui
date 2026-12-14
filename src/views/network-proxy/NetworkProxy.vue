@@ -1,7 +1,7 @@
 <template>
   <main class="zx-page proxy-page" v-loading="loading">
     <header class="zx-page-header">
-      <div><h1 data-journal-label="05 / NETWORK">网络代理</h1></div>
+      <div><h1>网络代理</h1></div>
       <div class="zx-page-actions">
         <el-tag v-if="dirty" type="warning" size="small">未保存修改</el-tag>
         <el-button icon="el-icon-refresh" size="small" :disabled="busy" @click="reload">重新加载</el-button>
@@ -45,7 +45,7 @@
         </div>
         <p class="scope-note">选中父插件同时包含子插件，新安装插件默认不走代理；仅覆盖受管网络请求。</p>
       </section>
-      <section class="zx-panel"><div class="zx-section-heading"><div><h2>直连排除地址</h2></div></div><el-form-item label="主机、域名后缀或 CIDR（每行一项）"><el-input v-model="draft.bypassText" type="textarea" :rows="5" spellcheck="false" /></el-form-item></section>
+      <section class="zx-panel"><div class="zx-section-heading"><div><h2>直连排除地址</h2></div></div><el-form-item label="主机、域名后缀或 CIDR（每行一项）"><el-input v-model="draft.bypassText" label="直连排除地址（每行一项）" type="textarea" :rows="5" spellcheck="false" /></el-form-item></section>
     </el-form>
     <div v-if="probeResult" class="probe-result" role="status"><el-tag :type="probeResult.ok ? 'success' : 'danger'">{{ probeResult.ok ? '测试成功' : '测试失败' }}</el-tag><span>{{ errorText(probeResult.code) }} · {{ probeResult.duration_ms }} ms<span v-if="probeResult.stage"> · {{ { authentication: '认证阶段', target: '目标响应阶段', connection: '连接阶段', cleanup: '资源清理阶段' }[probeResult.stage] || '未确认阶段' }}</span></span></div>
     <footer class="proxy-actions"><span>新请求立即生效；进行中的传输继续使用原策略。</span><div><el-button icon="el-icon-position" :loading="probing" :disabled="busy || !revision || !draft.url" @click="probe">测试代理</el-button><el-button type="primary" icon="el-icon-check" :loading="saving" :disabled="busy || !revision || !dirty" @click="save">保存策略</el-button></div></footer>

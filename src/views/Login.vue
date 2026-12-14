@@ -1,15 +1,10 @@
 <template>
-  <main class="duty-login">
-    <div class="journal-cover">
-      <aside class="cover-art" aria-label="真寻在桌前值班的手绘插画">
-        <div class="cover-label"><span>绪山真寻 · 值班室</span><span>Nº 01</span></div>
-        <picture><source media="(max-width: 720px)" :srcset="mahiroArt"><img :src="dutyDeskArt" alt="" width="640" height="500"></picture>
-        <div class="cover-caption"><span>MAHIRO'S DESK</span><span>当番日誌</span></div>
-      </aside>
+  <main class="login-page">
+    <div class="login-layout">
+      <aside class="cover-art" aria-hidden="true"><img :src="mahiroArt" alt=""></aside>
       <section class="login-card" aria-labelledby="login-heading">
-        <span class="journal-kicker">ACCESS RECORD / 01</span>
-        <h1 id="login-heading">真寻值班手账</h1>
-        <p class="login-intro">管理员登录</p>
+        <div class="brand"><img src="/palette/bow.svg" width="40" height="40" alt="">真寻 Bot</div>
+        <h1 id="login-heading">管理员登录</h1>
         <el-form @submit.native.prevent="submitLogin" v-loading="loading" element-loading-text="正在登录…" :rules="rules" ref="loginForm" :model="loginForm" label-position="top">
           <el-form-item prop="username" label="账号"><el-input v-model="loginForm.username" placeholder="请输入用户名" prefix-icon="el-icon-user" autocomplete="username" /></el-form-item>
           <el-form-item prop="password" label="密码"><el-input v-model="loginForm.password" placeholder="请输入密码" prefix-icon="el-icon-lock" type="password" show-password autocomplete="current-password" /></el-form-item>
@@ -28,7 +23,7 @@ import {
   establishSession,
   showTransportWarning,
 } from "@/utils/auth-session"
-import { journalAsset } from "@/utils/workspaces"
+import { paletteAsset } from "@/utils/workspaces"
 
 export default {
   name: "MainLogin",
@@ -48,8 +43,7 @@ export default {
       }
     }
     return {
-      mahiroArt: journalAsset("mahiro.svg"),
-      dutyDeskArt: journalAsset("duty-desk.svg"),
+      mahiroArt: paletteAsset("welcome.jpg"),
       loginForm: {
         username: "",
         password: "",
@@ -148,14 +142,26 @@ export default {
 </script>
 
 <style scoped>
-.duty-login { min-height:100%; display:grid; place-items:center; padding:clamp(20px,5vw,80px); color:var(--text-color); background-color:var(--bg-color); background-image:radial-gradient(var(--border-color) .8px,transparent .8px); background-size:10px 10px; }
-.journal-cover { width:min(100%,1010px); display:grid; grid-template-columns:1.25fr 1fr; border:1px solid var(--border-color); border-radius:7px; overflow:hidden; background:var(--bg-color-secondary); box-shadow:0 5px 0 -2px var(--bg-color),0 6px 0 -2px var(--border-color),0 18px 40px -26px var(--text-color-secondary); }
-.cover-art { display:flex; flex-direction:column; justify-content:space-between; min-width:0; background:var(--journal-cover-bg, #f6ecdb); color:var(--journal-cover-ink, #62454b); }
-.cover-label,.cover-caption { display:flex; justify-content:space-between; padding:16px 22px; font:600 12px/1.5 Georgia,serif; letter-spacing:.14em; }
-.cover-art img { display:block; width:100%; height:auto; }
-.login-card { padding:clamp(24px,4vw,60px); align-self:center; }
-.login-card h1 { margin:12px 0 5px; font:700 clamp(28px,3.5vw,44px)/1.2 var(--journal-display); }
-.login-intro { margin:0 0 24px; color:var(--text-color-secondary); }
-.login-submit { width:100%; margin-bottom:10px; }
-@media(max-width:720px){.duty-login{padding:14px}.journal-cover{max-width:420px;grid-template-columns:minmax(0,1fr)}.cover-art{position:relative;min-height:64px;justify-content:center;overflow:hidden}.cover-art img{position:absolute;width:76px;height:auto;right:18px;top:3px}.cover-caption,.cover-label span+span{display:none}.login-card{padding:24px}.login-intro{margin-bottom:16px}}
+.login-page { display:grid; min-height:100dvh; place-items:center; background:radial-gradient(ellipse at 0 0, color-mix(in srgb,var(--rose) 17%,transparent),transparent 58%),radial-gradient(ellipse at 100% 100%,color-mix(in srgb,var(--gold) 19%,transparent),transparent 60%),var(--bg-color); }
+.login-layout { display:grid; width:min(960px,100%); grid-template-columns:1.06fr 1fr; overflow:hidden; background:var(--palette-paper); border:1px solid var(--border-color-light); border-radius:32px; box-shadow:0 18px 64px #43386013; }
+.cover-art { position:relative; overflow:hidden; min-height:clamp(440px,68vh,600px); background:#fff2e3; }
+.cover-art img { position:absolute; width:100%; height:100%; object-fit:cover; object-position:50% 15%; mix-blend-mode:multiply; }
+.cover-art:after { content:""; position:absolute; inset:0; background:radial-gradient(#fff 1.5px,transparent 2px) 0 0/12px 12px; mask-image:linear-gradient(110deg,#000,transparent 30% 82%,#000); }
+[data-theme=dark] .cover-art { filter:brightness(.8); }
+.login-card { padding:clamp(28px,4.5vw,66px); align-self:center; min-width:0; }
+.brand { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:750; }
+.login-card h1 { margin:30px 0 20px; font:normal 32px/1.25 var(--palette-display); }
+.login-submit { width:100%; min-height:46px; margin-bottom:8px; }
+@media(max-width:720px) {
+  .login-layout { max-width:425px; grid-template-columns:1fr; }
+  .cover-art { container-type:size; min-height:0; height:clamp(104px,24svh,192px); }
+  .cover-art img { left:50%; transform:translateX(-50%); width:min(100%,139cqh); object-position:50% 2%; mask-image:linear-gradient(90deg,transparent,#000 18% 82%,transparent); }
+  .login-card { padding:20px 24px 14px; }
+  .login-card h1 { margin:12px 0; font-size:26px; }
+}
+@media(max-height:550px){ .cover-art{display:none}.login-layout{grid-template-columns:1fr;max-width:440px}.login-card{padding:18px 28px}.login-card h1{margin:8px 0;font-size:22px} }
+.login-page {
+  padding-block:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-bottom));
+  padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right));
+}
 </style>

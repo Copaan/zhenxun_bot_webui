@@ -1,2 +1,2 @@
-html .el-notification .el-notification__title { color: var(--text-color); font-family: var(--journal-display); }
+html .el-notification .el-notification__title { color: var(--text-color); font-family: var(--palette-display); }
 html .el-notification .el-notification__closeBtn { color: var(--text-color-secondary); }

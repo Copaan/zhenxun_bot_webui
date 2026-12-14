@@ -2,7 +2,7 @@
   <div class="zx-page plugin-page" :class="{ 'has-selection': selectedPluginModules.length > 0 }">
     <header class="zx-page-header">
       <div>
-        <h1 data-journal-label="03 / PLUGINS">已安装插件</h1>
+        <h1>已安装插件</h1>
       </div>
       <div class="zx-page-actions">
         <el-button size="small" icon="el-icon-download" @click="showInstallDependencyDialog = true">依赖管理</el-button>
@@ -10,11 +10,14 @@
     </header>
 
     <section class="zx-panel plugin-toolbar">
-      <el-radio-group v-model="activeBtn" size="small" class="type-tabs" @change="clickPluginType">
-        <el-radio-button v-for="type in pluginTypes" :key="type.value" :label="type.value">
-          {{ type.label }}<span class="type-count">{{ pluginCount[type.countKey] }}</span>
-        </el-radio-button>
-      </el-radio-group>
+      <div class="type-search">
+        <el-input v-model="pluginSearch" clearable prefix-icon="el-icon-search" size="small" placeholder="搜索名称、模块或作者" @input="cancelSelection" />
+        <el-radio-group v-model="activeBtn" size="small" class="type-tabs" @change="clickPluginType">
+          <el-radio-button v-for="type in pluginTypes" :key="type.value" :label="type.value">
+            {{ type.label }}<span class="type-count">{{ pluginCount[type.countKey] }}</span>
+          </el-radio-button>
+        </el-radio-group>
+      </div>
 
       <div class="menu-row">
         <span class="menu-label">菜单分类</span>
@@ -54,6 +57,7 @@
         ref="pluginListRef"
         :pluginType="activeBtn"
         :menuType="searchMenuType"
+        :keyword="pluginSearch"
         :key="pltKey"
         @update:selection="handleSelectionUpdate"
       />
@@ -113,7 +117,7 @@ export default {
       activeBtn: "NORMAL",
       pltKey: 0,
       menuTypeList: [],
-      searchMenuType: null,
+      searchMenuType: null, pluginSearch: "",
       selectedPluginModules: [],
       targetMenuTypeBulk: null,
       manageTypesDialogVisible: false,
@@ -343,6 +347,12 @@ export default {
   gap: 14px;
 }
 
+.type-search { display:flex; align-items:center; gap:12px; justify-content:space-between; flex-wrap:wrap; }
+.type-search .el-input { max-width:300px; order:1; }
+@container workspace (max-width:860px) {
+  .type-search .el-input { max-width:none; order:0; }
+  .type-search .type-tabs { width:100%; }
+}
 .type-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -457,26 +467,22 @@ export default {
     padding: 14px 12px 24px;
   }
 
-  .plugin-page.has-selection {
-    padding-bottom: 150px;
-  }
-
   .plugin-toolbar {
     gap: 12px;
     padding: 12px;
   }
 
   .type-tabs {
-    flex-wrap: nowrap;
-    margin: 0 -12px;
-    padding: 0 12px 2px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:5px;
   }
-
   .type-tabs ::v-deep .el-radio-button__inner {
-    padding: 8px 12px;
-    white-space: nowrap;
+    width:100%;
+    padding:13px 3px;
+    border:1px solid var(--border-color-light);
+    border-radius:12px;
+    white-space:normal;
   }
 
   .menu-row {
@@ -492,7 +498,7 @@ export default {
     flex-basis: 100%;
     flex-wrap: nowrap;
     order: 3;
-    margin: 0 -12px;
+    margin: 0;
     padding: 0 12px 2px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -506,16 +512,13 @@ export default {
     margin-left: auto;
   }
 
-  .type-tabs::-webkit-scrollbar,
   .menu-chips::-webkit-scrollbar {
     display: none;
   }
 
   .bulk-actions {
-    position: fixed;
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
+    position: sticky;
+    top: 0;
     z-index: 30;
     margin: 0;
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);

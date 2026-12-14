@@ -1,12 +1,13 @@
 <template>
-  <main class="zx-page ai-chat-page" v-loading="loading">
+  <main class="zx-page ai-chat-page" :class="{ 'console-page': tab === 'console', 'persona-page': tab === 'persona' }" v-loading="loading">
     <header class="zx-page-header">
       <div>
         <div class="title-row">
-          <h1 data-journal-label="04 / CHAT">{{ pageTitle }}</h1>
-          <div v-if="['start','console'].includes(tab)" class="global-switch" :class="{ enabled: chatEnabled }">
+          <h1>{{ pageTitle }}</h1>
+          <div v-if="tab === 'console'" class="global-switch" :class="{ enabled: chatEnabled }">
             <el-switch
               :value="chatEnabled"
+              aria-label="AI 总开关"
               :disabled="busy === 'switch' || !switchRevision"
               @change="toggleChatSwitch"
             />
@@ -23,7 +24,7 @@
     </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert
-      v-if="!loading && !error && switchRevision && !chatEnabled"
+      v-if="!loading && !error && switchRevision && !chatEnabled && tab !== 'start'"
       type="warning"
       :closable="false"
       show-icon
@@ -42,12 +43,11 @@
             <li v-for="(step, index) in steps" :key="step.key" :class="{ done: step.done }">
               <span class="step-mark"><i v-if="step.done" class="el-icon-check"></i><template v-else>{{ index + 1 }}</template></span>
               <div class="step-body"><strong>{{ step.title }}</strong><p v-if="step.description">{{ step.description }}</p></div>
+              <el-switch v-if="step.key === 'switch'" :value="chatEnabled" aria-label="AI 总开关" :disabled="busy === 'switch' || !switchRevision" @change="toggleChatSwitch" />
               <el-button
+                v-else
                 size="small"
-                :type="step.buttonType || (step.done ? 'default' : 'primary')"
-                :plain="Boolean(step.plain)"
-                :disabled="Boolean(step.disabled)"
-                :loading="busy === step.key"
+                :type="step.done ? 'default' : 'primary'"
                 @click="step.run"
               >{{ step.label }}</el-button>
             </li>
@@ -65,13 +65,13 @@
             </button>
             <p v-if="!personas.length" class="muted">未设置人设，使用内置默认。</p>
           </aside>
-          <section class="zx-panel persona-editor">
+          <section class="zx-panel persona-editor" @focusin="mobilePersona = true" @pointerdown="mobilePersona = true">
             <button class="pocket-return" type="button" @click="mobilePersona = false">← 人设列表</button>
             <div class="zx-section-heading"><div><h2>{{ draft.id ? `编辑「${original.name}」` : "新建人设" }}</h2><p>下一条消息起生效。切换人设保留历史。</p></div></div>
             <el-form label-position="top">
               <div class="form-row">
-                <el-form-item label="人设名称"><el-input v-model="draft.name" maxlength="64" /></el-form-item>
-                <el-form-item label="启用"><el-switch v-model="draft.enabled" /></el-form-item>
+                <el-form-item label="人设名称"><el-input v-model="draft.name" label="人设名称" maxlength="64" /></el-form-item>
+                <el-form-item label="启用"><el-switch v-model="draft.enabled" aria-label="启用人设" /></el-form-item>
               </div>
               <el-form-item label="身份与背景设定"><el-input v-model="draft.prompt" type="textarea" :rows="8" maxlength="20000" show-word-limit placeholder="描述角色身份、背景、性格、知识边界和相处方式" /></el-form-item>
               <el-form-item label="表达风格"><el-input v-model="draft.style" type="textarea" :rows="2" maxlength="2000" placeholder="例如：简短、自然、避免客服口吻" /></el-form-item>
@@ -102,12 +102,19 @@
       <template v-if="tab === 'groups'">
         <section class="zx-panel">
           <div class="zx-section-heading"><div><h2>群基础设置</h2><p>单个账号的设置优先于群设置。</p></div><el-input v-model="groupSearch" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
-          <el-table ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
-            <el-table-column label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" @input="markGroup(row)" /></template></el-table-column>
+          <el-table data-adaptive="groups" :cell-style="$tableLabel" ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
+            <el-table-column label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" :aria-label="`群 ${row.group_id} 的 AI 聊天`" @input="markGroup(row)" /></template></el-table-column>
             <el-table-column label="群" min-width="150"><template #default="{ row }"><div>{{ row.group_name || "未命名" }}</div><small class="muted">{{ row.group_id }}</small></template></el-table-column>
             <el-table-column label="人设" min-width="130"><template #default="{ row }"><el-select v-model="row.persona_id" @input="markGroup(row)" size="mini" clearable placeholder="默认"><el-option v-for="item in personas" :key="item.id" :label="item.enabled ? item.name : `${item.name}（停用）`" :value="item.id" /></el-select></template></el-table-column>
             <el-table-column label="模型" min-width="170"><template #default="{ row }"><el-select v-model="row.model" @input="markGroup(row)" size="mini" clearable filterable allow-create placeholder="跟随人设"><el-option v-for="name in chatModels" :key="name" :label="name" :value="name" /></el-select></template></el-table-column>
-            <el-table-column label="账号场景设置" min-width="220"><template #default="{ row }"><el-select size="mini" :value="null" placeholder="选择机器人账号" @change="openScene"><el-option v-for="target in row.scene_targets || []" :key="target.scene_id" :value="target.scene_id" :label="target.label + (target.overrides.length ? '（有显式覆盖）' : '（继承）')" /></el-select><small v-if="!(row.scene_targets || []).length" class="muted">暂无已连接账号或已有场景</small></template></el-table-column>
+            <el-table-column label="账号场景设置" min-width="220">
+              <template #default="{ row }">
+                <el-select v-if="row.scene_targets && row.scene_targets.length" size="mini" :value="null" placeholder="选择机器人账号" @change="openScene">
+                  <el-option v-for="target in row.scene_targets" :key="target.scene_id" :value="target.scene_id" :label="target.label + (target.overrides.length ? '（有显式覆盖）' : '（继承）')" />
+                </el-select>
+                <small v-else class="muted">暂无已连接账号或已有场景</small>
+              </template>
+            </el-table-column>
             <el-table-column label="插话判断概率" width="120"><template #default="{ row }"><el-input v-model="row.probabilityText" @input="markGroup(row)" size="mini" placeholder="全局" /></template></el-table-column>
             <el-table-column label="自动语音回复" width="135"><template #default="{ row }"><el-select v-model="row.voice_reply" @input="markGroup(row)" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in voiceNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
             <el-table-column label="知识库" min-width="220"><template #default="{ row }"><el-checkbox v-model="row.overrideKb" @input="markGroup(row)" class="override">覆盖</el-checkbox><el-select v-if="row.overrideKb" v-model="row.kbs" @input="markGroup(row)" size="mini" multiple placeholder="不使用知识库" class="words"><el-option v-for="kb in knowledgeBases" :key="kb.id" :label="kb.name" :value="kb.id" /></el-select><span v-else class="muted">全局</span></template></el-table-column>
@@ -143,8 +150,8 @@
       </template>
 
       <template v-if="tab === 'console'">
-        <section class="zx-panel">
-          <AgentConsole v-if="tab === 'console'" :personas="personas" :initial-persona="consolePersona" :ai-enabled="chatEnabled" @done="onConsoleDone" />
+        <section class="console-frame">
+          <AgentConsole @sessions="openTask('sessions')" @inspect="viewSession" :personas="personas" :initial-persona="consolePersona" :ai-enabled="chatEnabled" @done="onConsoleDone" @executor="chatExecutor = $event" />
         </section>
       </template>
 
@@ -177,19 +184,19 @@
 {{ sandboxTest.output }}</pre>
           <el-form label-position="top" class="agent-form">
             <div class="form-row">
-              <el-form-item label="启用沙箱"><el-switch v-model="sandboxDraft.enable_sandbox" /></el-form-item>
-              <el-form-item label="允许联网"><el-switch v-model="sandboxDraft.network" /></el-form-item>
+              <el-form-item label="启用沙箱"><el-switch v-model="sandboxDraft.enable_sandbox" aria-label="启用沙箱" /></el-form-item>
+              <el-form-item label="允许联网"><el-switch v-model="sandboxDraft.network" aria-label="允许沙箱联网" /></el-form-item>
             </div>
             <el-form-item label="镜像"><el-input v-model="sandboxDraft.docker_image" size="small" placeholder="python:3.12-slim" class="image-input" /><p class="muted">需要包含 python3；执行 javascript 需要带 node 的镜像。更换后需重新安装。</p></el-form-item>
             <div class="form-row">
-              <el-form-item label="CPU（核）"><el-input-number v-model="sandboxDraft.cpus" :min="0.1" :max="64" :step="0.5" :precision="1" size="small" /></el-form-item>
-              <el-form-item label="内存（MB）"><el-input-number v-model="sandboxDraft.memory_mb" :min="64" :max="65536" :step="128" size="small" /></el-form-item>
-              <el-form-item label="单次执行超时（秒）"><el-input-number v-model="sandboxDraft.exec_timeout" :min="5" :max="3600" size="small" /></el-form-item>
-              <el-form-item label="闲置清理（秒，0 不清理）"><el-input-number v-model="sandboxDraft.cleanup_timeout" :min="0" :max="604800" :step="300" size="small" /></el-form-item>
+              <el-form-item label="CPU（核）"><el-input-number v-model="sandboxDraft.cpus" label="CPU（核）" :min="0.1" :max="64" :step="0.5" :precision="1" size="small" /></el-form-item>
+              <el-form-item label="内存（MB）"><el-input-number v-model="sandboxDraft.memory_mb" label="内存（MB）" :min="64" :max="65536" :step="128" size="small" /></el-form-item>
+              <el-form-item label="单次执行超时（秒）"><el-input-number v-model="sandboxDraft.exec_timeout" label="单次执行超时（秒）" :min="5" :max="3600" size="small" /></el-form-item>
+              <el-form-item label="闲置清理（秒，0 不清理）"><el-input-number v-model="sandboxDraft.cleanup_timeout" label="闲置清理（秒，0 不清理）" :min="0" :max="604800" :step="300" size="small" /></el-form-item>
             </div>
           </el-form>
           <p class="muted">资源与网络设置对新建的沙箱生效；清理运行中的沙箱可让新设置立即生效。</p>
-          <el-table :data="sandbox.sessions" size="small" empty-text="没有运行中的沙箱">
+          <el-table data-adaptive="" :cell-style="$tableLabel" :data="sandbox.sessions" size="small" empty-text="没有运行中的沙箱">
             <el-table-column prop="key" label="会话" min-width="220" />
             <el-table-column prop="image" label="镜像" min-width="140" />
             <el-table-column label="最近使用" min-width="150"><template #default="{ row }">{{ formatTime(row.last_active * 1000) }}</template></el-table-column>
@@ -200,10 +207,26 @@
       </template>
       <template v-if="tab === 'mcp'"><AIMcp /></template>
       <template v-if="tab === 'runs'">
-        <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>运行记录（最近 30 天）</h2></div><div class="heading-actions"><el-select v-model="runQuery.source" size="small" clearable placeholder="全部来源" class="run-filter" @change="loadAgent()"><el-option label="聊天" value="qq" /><el-option label="控制台" value="webui" /><el-option v-for="(label, value) in proactiveSources" :key="value" :label="label" :value="value" /></el-select><el-select v-model="runQuery.status" size="small" clearable placeholder="全部状态" class="run-filter" @change="loadAgent()"><el-option v-for="(label, value) in statusNames" :key="value" :label="label" :value="value" /></el-select><el-button size="small" icon="el-icon-refresh" @click="loadAgent()">刷新</el-button></div></div>
-          <el-table ref="runsTable" :expand-row-keys="expandedRuns" :data="agent.runs" size="small" row-key="run_id" empty-text="暂无运行记录" @expand-change="loadRun">
-            <el-table-column type="expand" width="1" class-name="run-expand-slot"><template #default="{ row }"><div class="call-detail">
+        <section class="zx-panel run-workspace">
+          <div class="zx-section-heading"><div><h2>近 30 天</h2></div><div class="heading-actions"><el-select v-model="runQuery.source" size="small" clearable placeholder="全部来源" class="run-filter" @change="loadAgent()"><el-option label="聊天" value="qq" /><el-option label="控制台" value="webui" /><el-option v-for="(label, value) in proactiveSources" :key="value" :label="label" :value="value" /></el-select><el-select v-model="runQuery.status" size="small" clearable placeholder="全部状态" class="run-filter" @change="loadAgent()"><el-option v-for="(label, value) in statusNames" :key="value" :label="label" :value="value" /></el-select><el-button size="small" icon="el-icon-refresh" @click="loadAgent()">刷新</el-button></div></div>
+          <div class="run-split" :class="{ inspecting: selectedRun }" @keydown.esc.stop="closeRun">
+            <div class="run-list">
+              <p v-if="!agent.runs.length" class="muted no-runs"><img src="/palette/records.svg" alt="">暂无运行记录</p>
+              <div v-else class="run-row headings"><span>时间</span><span>来源</span><span>输入</span><span class="model">模型</span><span>状态</span></div>
+              <button v-for="row in agent.runs" :key="row.run_id" type="button" class="run-row" :data-run-id="row.run_id" :aria-pressed="selectedId === row.run_id" @click="loadRun(row, $event)">
+                <span class="run-meta">
+                  <time>{{ formatTime(row.created_at) }}</time>
+                  <span class="source">{{ runSource(row) }}<small v-if="proactiveSources[row.source]"> · {{ proactiveSources[row.source] }}</small></span>
+                </span>
+                <strong class="ellipsis">{{ row.input || '无文本输入' }}</strong>
+                <span class="model ellipsis">{{ row.model || '—' }}</span>
+                <el-tag size="small" :type="statusTypes[row.status]">{{ runStatusLabel(row) }}</el-tag>
+              </button>
+            </div>
+            <aside v-for="row in selectedRun ? [selectedRun] : []" :key="row.run_id" class="call-detail" aria-label="运行详情">
+              <header><strong>运行详情</strong><button type="button" aria-label="关闭详情" @click="closeRun"><palette-icon name="close" /></button></header>
+              <p>{{ formatTime(row.created_at) }} · {{ runSource(row) }} · {{ row.user_id }} {{ row.persona }}</p>
+              <p>{{ runStatusLabel(row) }} · {{ row.model }} · {{ row.tools }} 次工具 · {{ row.tokens }} tokens · {{ (row.duration / 1000).toFixed(1) }}s</p>
               <strong>输入</strong><pre>{{ row.input }}</pre><strong>输出</strong><pre>{{ row.output || "无" }}</pre>
               <template v-if="row.error"><strong>运行说明</strong><pre>{{ row.error }}</pre></template>
               <template v-if="row.details && row.details.delivery">
@@ -242,21 +265,15 @@
               <p v-else class="muted">背景确认：未记录或本轮未使用</p>
               <strong>工具调用</strong>
               <p v-for="(tool, callId) in row.details.dsh_tools || {}" :key="callId">DSH · {{ tool.name }} · {{ tool.status === 'completed' ? '已完成' : tool.status === 'unknown' ? '结果待核验' : tool.status === 'failed' ? '未完成' : '执行中' }}</p>
-              <p v-if="!runCalls[row.run_id]" class="muted">加载中…</p>
+              <p v-if="loadingRunCalls[row.run_id]" class="muted">加载中…</p>
+              <el-button v-else-if="!runCalls[row.run_id]" type="text" @click="loadRun(row)">重试加载工具调用</el-button>
               <p v-else-if="!runCalls[row.run_id].length && !Object.keys(row.details.dsh_tools || {}).length" class="muted">本次没有调用工具。</p>
               <div v-for="call in runCalls[row.run_id] || []" :key="call.id" class="run-call">
                 <div><strong>{{ call.tool }}</strong> <el-tag size="mini" :type="decisionTypes[call.decision]">{{ decisionNames[call.decision] || call.decision }}</el-tag><small v-if="call.approver" class="muted"> {{ call.approver }}</small><template v-if="call.decision === 'auto' || call.decision === 'approved' || call.decision === 'dsh'"> <el-tag size="mini" :type="call.is_error ? 'danger' : 'success'">{{ call.is_error ? "失败" : "成功" }}</el-tag><small class="muted"> {{ call.duration }}ms</small></template></div>
                 <pre>{{ call.arguments }}</pre><pre v-if="call.result">{{ call.result }}</pre>
               </div>
-            </div></template></el-table-column>
-            <el-table-column label="操作" width="65"><template #default="{ row }"><el-button type="text" size="small" :aria-expanded="String(expandedRuns.includes(row.run_id))" @click="$refs.runsTable.toggleRowExpansion(row)">{{ expandedRuns.includes(row.run_id) ? "收起" : "详情" }}</el-button></template></el-table-column>
-            <el-table-column label="时间" min-width="150"><template #default="{ row }">{{ formatTime(row.created_at) }}</template></el-table-column>
-            <el-table-column label="来源" min-width="150"><template #default="{ row }"><div>{{ row.source === "webui" ? "控制台" : row.group_id ? `群 ${row.group_id}` : "私聊" }}<el-tag v-if="proactiveSources[row.source]" size="mini" class="source-tag">{{ proactiveSources[row.source] }}</el-tag></div><small class="muted">{{ row.user_id }}{{ row.persona ? ` · ${row.persona}` : "" }}</small></template></el-table-column>
-            <el-table-column label="输入" min-width="200"><template #default="{ row }"><span class="ellipsis">{{ row.input }}</span></template></el-table-column>
-            <el-table-column prop="model" label="模型" min-width="150" />
-            <el-table-column label="状态" width="160"><template #default="{ row }"><el-tag size="mini" :type="statusTypes[row.status]">{{ runStatusLabel(row) }}</el-tag></template></el-table-column>
-            <el-table-column label="用量" width="150"><template #default="{ row }">{{ row.tools }} 次工具<small class="muted"> · 本轮累计 {{ row.tokens }} tokens · {{ (row.duration / 1000).toFixed(1) }}s</small></template></el-table-column>
-          </el-table>
+            </aside>
+          </div>
         </section>
       </template>
 
@@ -267,20 +284,9 @@
         </section>
         <section class="zx-panel">
           <div class="zx-section-heading"><div><h2>会话</h2><p>每个场景同时只启用一个当前对话；共享 Agent 全实例共用。</p></div><el-input v-model="sessionQuery.keyword" size="small" clearable placeholder="群号或用户 id" class="search" @change="sessionQuery.page = 1; loadSessions()" /></div>
-          <el-table v-loading="sessionLoading" :data="sessions.items" size="small" empty-text="暂无会话">
-            <el-table-column label="机器人账号" min-width="120"><template #default="{ row }">{{ row.shared ? "全实例" : row.bot_id }}</template></el-table-column>
-            <el-table-column label="场景" min-width="120"><template #default="{ row }">{{ row.shared ? "共享 Agent" : row.group_id ? `群 ${row.group_id}` : "私聊" }}</template></el-table-column>
-            <el-table-column label="用户" min-width="120"><template #default="{ row }">{{ row.shared ? "超管 / WebUI" : row.user_id || (row.group_id ? "全群" : "") }}</template></el-table-column>
-            <el-table-column label="对话" min-width="150"><template #default="{ row }">{{ row.name || '历史对话' }} <el-tag v-if="row.active" size="mini" type="success">当前</el-tag><el-tag v-if="row.archived" size="mini" type="info">已归档</el-tag></template></el-table-column>
-            <el-table-column label="DSH 远端会话" min-width="120"><template #default="{ row }"><code v-if="row.dsh && row.dsh.created" class="remote-id" :title="row.dsh.remote_id">{{ shortId(row.dsh.remote_id) }}</code><span v-else-if="row.dsh" class="muted">首次运行时建立</span><span v-else class="muted">-</span></template></el-table-column>
-            <el-table-column prop="messages" label="消息数" width="80" />
-            <el-table-column label="最后消息" min-width="160"><template #default="{ row }">{{ formatTime(row.last_at) }}</template></el-table-column>
-            <el-table-column label="" min-width="460"><template #default="{ row }"><el-button v-if="row.local && (row.group_id || row.user_id)" size="mini" @click="openScene(row.scene_id)">场景设置</el-button><el-button size="mini" @click="viewSession(row)">查看</el-button><el-button size="mini" @click="exportSession(row)">导出</el-button><el-button size="mini" :loading="summarizing === row.session_id" @click="summarizeSession(row)">整理记忆</el-button><el-button size="mini" type="danger" plain :disabled="!row.local" @click="sessionAction(row, 'reset')">重置</el-button>
-              <el-dropdown v-if="row.local" trigger="click" @command="sessionAction(row, $event)"><el-button size="mini" :disabled="Boolean(sessionBusy)">管理对话<i class="el-icon-arrow-down el-icon--right"></i></el-button><el-dropdown-menu slot="dropdown"><el-dropdown-item command="new">在此场景新建</el-dropdown-item><el-dropdown-item command="switch" :disabled="row.active">切换到此对话</el-dropdown-item><el-dropdown-item command="rename">重命名</el-dropdown-item><el-dropdown-item :command="row.archived ? 'unarchive' : 'archive'">{{ row.archived ? '恢复归档' : '归档' }}</el-dropdown-item><el-dropdown-item command="delete" divided>删除对话</el-dropdown-item></el-dropdown-menu></el-dropdown>
-            </template></el-table-column>
-          </el-table>
+          <SessionList v-loading="sessionLoading" :rows="sessions.items" :busy="sessionBusy" :summarizing="summarizing"
+                       @scene="openScene" @view="viewSession" @action="sessionAction" />
           <el-pagination layout="total, prev, pager, next" :total="sessions.total" :page-size="sessionQuery.page_size" :current-page.sync="sessionQuery.page" @current-change="loadSessions" />
-          <p>重置或删除只清除短期记录，保留长期记忆。</p>
         </section>
       </template>
 
@@ -305,6 +311,7 @@
 <script>
 import UpdateDialog from "@/components/plugin/UpdateDialog.vue"
 import AgentConsole from "./AgentConsole.vue"
+import SessionList from "./SessionList.vue"
 import DSHStatus from "./DSHStatus.vue"
 import SceneSettings from "./SceneSettings.vue"
 import AIStats from "./AIStats.vue"
@@ -331,7 +338,7 @@ const emptyDraft = () => ({ id: null, name: "", enabled: true, prompt: "", style
 export default {
   name: "AIChat",
   inject: { menuAvailable: { default: () => () => true } },
-  components: { UpdateDialog, AgentConsole, DSHStatus, SceneSettings, AIStats, AIProactive, AISocial, AISkills, AIKnowledge, AIMemory, AICharacters, AIMcp },
+  components: { UpdateDialog, AgentConsole, SessionList, DSHStatus, SceneSettings, AIStats, AIProactive, AISocial, AISkills, AIKnowledge, AIMemory, AICharacters, AIMcp },
   data() {
     return {
       pageTitle: taskTitle(this.$route), mobilePersona: false, groupOriginal: {}, changedGroups: {},
@@ -345,7 +352,7 @@ export default {
       usage: { day: "", total: 0, users: 0, top: [] }, detail: null, detailVisible: false,
       consolePersona: Number(this.$route.query.persona) || null, sceneDialog: false, selectedScene: "",
       agent: { enabled: false, sandbox: { ready: false, reason: "" }, runs: [] },
-      runQuery: { source: "", status: "" }, runCalls: {}, loadingRunCalls: {}, expandedRuns: [],
+      runQuery: { source: "", status: "" }, runCalls: {}, loadingRunCalls: {}, selectedId: null,
       sandbox: { ready: false, reason: "", docker: { ok: false, version: "", error: "" }, image: { name: "", installed: false }, pull: { status: "idle" }, sessions: [], settings: {} },
       sandboxDraft: {}, sandboxSaved: "", sandboxTest: null,
       agentDraft: { restricted: [] }, agentSaved: "", agentTimer: null,
@@ -359,6 +366,10 @@ export default {
     }
   },
   computed: {
+    selectedRun() {
+      const row = this.agent.runs.find(item => item.run_id === this.selectedId)
+      return row && { ...row, details: row.details || {} }
+    },
     /**
      * 可选的对话模型，格式为 服务商/模型
      * @returns {string[]} 模型全名
@@ -376,7 +387,7 @@ export default {
       const steps = [
         { key: "provider", title: "配置模型服务商", done: ready.length > 0, description: ready.length ? `已配置 ${ready.length} 个服务商` : "未配置", label: "配置服务商", run: () => this.$router.push({ path: "/ai", query: { section: "providers" } }) },
         { key: "model", title: "设置默认对话模型", done: Boolean(this.defaultChat), description: this.defaultChat || "未设置；人设也可以单独指定模型", label: "设置模型", run: () => this.$router.push({ path: "/ai", query: { section: "routing" } }) },
-        { key: "switch", title: "启用 AI 聊天", done: this.chatEnabled, description: this.chatEnabled ? "已开启" : "同时控制聊天、主动任务与控制台试聊", label: this.chatEnabled ? "关闭" : "开启", buttonType: this.chatEnabled ? "danger" : "primary", plain: this.chatEnabled, disabled: !this.switchRevision, run: () => this.toggleChatSwitch(!this.chatEnabled) },
+        { key: "switch", title: "AI 总开关", done: Boolean(this.switchRevision && this.chatEnabled), description: !this.switchRevision ? "状态未确认" : this.chatEnabled ? "已开启" : "开启后允许聊天、主动任务和控制台试聊" },
         { key: "persona", title: "设置人设", done: this.personas.length > 0, description: persona ? `${this.personas.length} 个人设，默认「${persona.name}」` : "未设置时使用内置默认人设", label: "管理人设", run: () => { this.openTask("persona") } },
         { key: "test", title: "试聊", done: this.tested, label: "开始试聊", run: () => this.openConsole(persona ? persona.id : null) },
       ]
@@ -404,12 +415,11 @@ export default {
     sandboxDirty(value) { setDirtyState("agent-sandbox", value) },
   },
   mounted() {
-    document.addEventListener("scroll", this.alignGroupSelect, true)
     if (this.$route.query.settings === BUILTIN) this.configModule = BUILTIN
     this.reload()
     if (["agent", "runs"].includes(this.tab)) this.agentTimer = setInterval(this.refreshAgent, 5000)
   },
-  beforeDestroy() { document.removeEventListener("scroll", this.alignGroupSelect, true); this.disposed = true; this.dataGeneration++; clearDirtyState("ai-chat"); clearDirtyState("ai-groups"); clearDirtyState("agent-tools"); clearDirtyState("agent-sandbox"); clearInterval(this.agentTimer) },
+  beforeDestroy() { this.disposed = true; this.dataGeneration++; clearDirtyState("ai-chat"); clearDirtyState("ai-groups"); clearDirtyState("agent-tools"); clearDirtyState("agent-sandbox"); clearInterval(this.agentTimer) },
   methods: {
     deliveryLabel(delivery) {
       if (delivery.status === "failed") {
@@ -425,13 +435,6 @@ export default {
       if (row.status === "error" && delivery?.reply_issue === "silent_marker") return "模型未作答"
       if (row.status === "failed" && delivery?.status === "failed") return this.deliveryLabel(delivery)
       return this.statusNames[row.status] || row.status
-    },
-    alignGroupSelect(event) {
-      const input = document.activeElement
-      if (!this.$refs.groupTable?.$el.contains(input) || !event.target.contains?.(input)) return
-      const root = input.closest(".el-select")
-      const select = root && root.__vue__
-      if (select?.visible) select.$refs.popper?.updatePopper()
     },
     async closeConfig() {
       this.configModule = ''
@@ -507,7 +510,7 @@ export default {
     },
     applySwitch(data) {
       this.chatEnabled = data.enabled; this.switchRevision = data.revision
-      if (data.executor) this.chatExecutor = data.executor
+      if (data.executor && this.tab !== "console") this.chatExecutor = data.executor
       if (this.tab === "start" && this.chatExecutor === "dsh") this.loadDshStatus()
     },
     /** 读取 DSH 桌面是否已连接，用于快速开始清单。 */
@@ -555,7 +558,7 @@ export default {
      * @param {boolean} force 是否跳过未保存修改的确认
      */
     async selectPersona(persona, force = false) {
-      if (!force && !this.mobilePersona && window.innerWidth < 768 && this.draft.id === (persona?.id || null)) { this.mobilePersona = true; return }
+      if (!force && this.draft.id === (persona?.id || null)) { this.mobilePersona = true; return }
       if (!force && this.personaDirty && !(await this.confirm("当前人设有未保存的修改。", "放弃修改？"))) return
       if (!force) this.mobilePersona = true
       const draft = persona ? { id: persona.id, name: persona.name, enabled: persona.enabled, prompt: persona.prompt, style: persona.style, toneText: persona.tone_examples.join("\n"), dialogueText: persona.preset_dialogues.join("\n\n"), model: persona.model || "", tools: [...(persona.tools || [])], limitTools: persona.tools != null, skills: [...(persona.skills || [])], limitSkills: persona.skills != null, subagents: [...(persona.subagents || [])], group_ids: [...persona.group_ids], user_ids: [...persona.user_ids], error_message: persona.error_message || "", updated_at: persona.updated_at } : emptyDraft()
@@ -646,7 +649,8 @@ export default {
         const data = (await this.request("get", "/chat/agent", query)).data
         if (!isCurrent()) return
         const dirty = this.agentSaved && this.agentDirty
-        this.expandedRuns = this.expandedRuns.filter(id => (data.runs || []).some(row => row.run_id === id))
+        if (!Array.isArray(data.runs)) throw new Error("运行记录格式错误")
+        if (this.selectedId && !data.runs.some(row => row.run_id === this.selectedId)) this.closeRun()
         this.agent = data
         if (quiet && dirty) return
         this.agentDraft = { restricted: [...(data.restricted || [])] }
@@ -657,14 +661,34 @@ export default {
         if (!quiet) this.fail(error, "Agent 设置加载失败。")
       }
     },
-    /**
-     * 展开运行记录时加载其工具调用
-     * @param {object} row 运行记录
-     * @param {object[]} expanded 当前展开的行
-     */
-    async loadRun(row, expanded) {
-      this.expandedRuns = expanded.map(item => item.run_id)
-      if (!expanded.includes(row) || this.runCalls[row.run_id] || this.loadingRunCalls[row.run_id]) return
+    runSource(row) {
+      return row.source === "webui" ? "控制台" : row.group_id ? `群 ${row.group_id}` : "私聊"
+    },
+    closeRun() {
+      if (this.selectedId == null) return
+      const id = String(this.selectedId)
+      this.selectedId = null
+      this.$nextTick(() => {
+        if (this.disposed || this.selectedId != null) return
+        const row = Array.from(this.$el.querySelectorAll("[data-run-id]")).find(item => item.dataset.runId === id)
+        if (!row) return
+        const offset = Math.max(0, Math.min(this._runOffset || 0, this.$el.clientHeight - row.offsetHeight))
+        this.$el.scrollTop += row.getBoundingClientRect().top - this.$el.getBoundingClientRect().top - offset
+        row.focus({ preventScroll: true })
+        row.scrollIntoView({ block: "nearest", inline: "nearest" })
+      })
+    },
+    async loadRun(row, event) {
+      const trigger = event?.currentTarget
+      if (trigger) this._runOffset = trigger.getBoundingClientRect().top - this.$el.getBoundingClientRect().top
+      this.selectedId = row.run_id
+      this.$nextTick(() => {
+        if (!trigger || this.selectedId !== row.run_id) return
+        if (!trigger.offsetWidth) this.$el.scrollTop = 0
+        this.$el.querySelector('.call-detail button')?.focus()
+      })
+      if (this.loadingRunCalls[row.run_id]) return
+      this.$delete(this.runCalls, row.run_id)
       this.$set(this.loadingRunCalls, row.run_id, true)
       try { this.$set(this.runCalls, row.run_id, (await this.request("get", `/chat/agent/runs/${row.run_id}`)).data.calls) }
       catch (error) { this.fail(error, "运行记录加载失败。") }
@@ -784,8 +808,14 @@ export default {
     },
     sessionUrl(row, raw = false) { return `/chat/sessions/messages?session_id=${encodeURIComponent(row.session_id)}${raw ? "&raw=true" : ""}` },
     async viewSession(row) {
-      try { this.detail = (await this.request("get", this.sessionUrl(row))).data; this.detailVisible = true }
-      catch (error) { this.fail(error, "会话加载失败。") }
+      const isCurrent = this.beginDataRead("session-detail")
+      const tab = this.tab
+      try {
+        const response = await this.request("get", this.sessionUrl(row))
+        if (!isCurrent() || tab !== this.tab) return
+        this.detail = response.data
+        this.detailVisible = true
+      } catch (error) { if (isCurrent() && tab === this.tab) this.fail(error, "会话加载失败。") }
     },
     async exportSession(row) {
       try {
@@ -801,6 +831,7 @@ export default {
      * @param {object} row 会话
      */
     async summarizeSession(row) {
+      if (this.summarizing) return
       this.summarizing = row.session_id
       try {
         this.$message.success((await this.request("post", "/memory/summarize", { session_id: row.session_id })).info)
@@ -808,6 +839,9 @@ export default {
     },
     async sessionAction(row, action) {
       if (this.sessionBusy || this.disposed || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
+      if (action === "export") return this.exportSession(row)
+      if (action === "summarize") return this.summarizeSession(row)
+      if (!row.local) return
       const generation = this.dataGeneration, token = getAuthToken(), epoch = businessNetworkEpoch()
       const current = () => !this.disposed && !document.hidden && generation === this.dataGeneration && token === getAuthToken() && epoch === businessNetworkEpoch() && hasValidAuthToken()
       let name
@@ -818,7 +852,7 @@ export default {
         } else if (["archive", "delete", "reset"].includes(action)) {
           const remote = row.dsh ? "DSH 远端会话解除关联，远端历史保留。" : ""
           const message = { delete: "删除此对话？短期记录删除，长期记忆和用量记录保留；运行中时不能删除。" + remote, reset: "重置此对话？短期记录清空，长期记忆保留；运行中时不能重置。" + remote, archive: "归档此对话？历史保留，可随时恢复；运行中时不能归档。" }[action]
-          if (!(await this.confirm(message, "管理对话"))) return
+          if (!(await this.confirm(message, `管理对话 · ${row.name || row.session_id}`))) return
         }
         if (!current() || this.sessionBusy) return
         this.sessionBusy = row.session_id
@@ -838,7 +872,6 @@ export default {
     onConsoleDone() { this.tested = true; sessionStorage.setItem("journal-console-tested", "1") },
     roleName(item) { return item.is_summary ? "摘要" : { user: "用户", assistant: "真寻", tool: "工具", system: "系统" }[item.role] || item.role },
     formatTime(value) { return value ? new Date(value).toLocaleString() : "" },
-    shortId(value) { const text = String(value || ""); return text.length > 14 ? text.slice(0, 6) + "…" + text.slice(-6) : text },
   },
 }
 </script>
@@ -855,13 +888,12 @@ export default {
 .ai-chat-page > .el-alert, .chat-tabs .el-alert { margin-bottom: 14px; }
 .zx-panel + .zx-panel { margin-top: 14px; }
 .muted { color: var(--text-color-secondary); font-size: 12px; }
-.remote-id { font-size: 12px; }
 .full { width: 100%; }
 .search { width: 220px; }
 .start-steps { list-style: none; margin: 16px 0 0; padding: 0; }
 .start-steps li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border-color); }
 .step-mark { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-color-hover); color: var(--text-color-secondary); font-weight: 600; }
-.start-steps li.done .step-mark { background: var(--primary-color); color: #fff; }
+.start-steps li.done .step-mark { background: var(--palette-stamp); color: var(--palette-on-stamp); }
 .step-body { flex: 1; min-width: 0; }
 .step-body p { margin: 4px 0 0; color: var(--text-color-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .persona-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -884,8 +916,8 @@ export default {
 .el-pagination { margin-top: 12px; text-align: right; }
 .chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
 .chat-line { max-width: 85%; padding: 8px 12px; border-radius: 10px; background: var(--bg-color-hover); }
-.chat-line.user { align-self: flex-end; background: var(--primary-color); color: #fff; }
-.chat-line.user small { color: rgba(255, 255, 255, 0.8); }
+.chat-line.user { align-self: flex-end; background: var(--palette-bubble); color: var(--text-color); border-bottom-right-radius:4px; }
+.chat-line.user small { color: var(--palette-bubble-meta); }
 .chat-line.error { color: var(--el-color-danger, #f56c6c); }
 .chat-line p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-line small { color: var(--text-color-secondary); font-size: 11px; }
@@ -905,16 +937,84 @@ export default {
 .image-input { max-width: 420px; }
 .add-rule { display: flex; gap: 8px; margin-top: 10px; }
 .add-rule .el-input { max-width: 420px; }
-.ai-chat-page ::v-deep .run-expand-slot .cell { display: none; }
+
 .run-filter { width: 130px; }
-.source-tag { margin-left: 4px; }
+
 .run-call { padding: 6px 0; border-top: 1px dashed var(--border-color); }
 .ellipsis { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-@media (max-width: 900px) { .persona-layout, .form-row { grid-template-columns: 1fr; } }
-@media (max-width: 600px) { .call-detail { max-width: calc(100vw - 64px); } }
-
-@media (max-width:767px) {
+@container workspace (max-width:820px) {
+  .persona-layout, .form-row { grid-template-columns: 1fr; }
   .persona-layout:not(.editing-persona) .persona-editor, .persona-layout.editing-persona .persona-list { display:none; }
   .persona-list .persona-item {min-height:44px;}
+}
+.console-page { display:flex; flex-direction:column; }
+.console-page .chat-tabs, .console-frame { display:flex; flex:1; min-height:0; }
+.console-page .zx-page-header { flex:none; }
+.console-page > .el-alert { flex:none; }
+.run-workspace { container: runs / inline-size; }
+.run-workspace .heading-actions { flex-wrap:wrap; }
+.run-split { display:flex; gap:18px; margin-top:12px; align-items:flex-start; }
+.run-list { flex:1; min-width:0; container: records / inline-size; }
+.run-row { display:grid; width:100%; align-items:center; gap:14px; grid-template-columns:135px minmax(100px,.52fr) minmax(0,1fr) minmax(88px,.52fr) 104px; border-top:1px solid var(--border-color-light); text-align:left; padding:16px 14px; font-size:14px; overflow-wrap:anywhere; }
+.run-row strong { font-weight:550; }
+.run-meta { display:contents; }
+.run-row time,.headings,.model { font-size:13px; color:var(--text-color-secondary); }
+.run-row .el-tag { justify-self:start; height:auto; white-space:normal; }
+.run-row[aria-pressed=true],button.run-row:hover { background:var(--palette-tint); }
+.run-row[aria-pressed=true] { box-shadow:inset 3px 0 var(--primary-color); }
+.headings { padding-block:10px; background:var(--bg-color); }
+.no-runs { display:grid; gap:12px; justify-items:center; padding:42px 0; }
+.no-runs img { width:56px; }
+.call-detail { position:sticky; top:0; width:clamp(330px,34%,510px); min-width:0; max-height:calc(100dvh - 180px); overflow:auto; border:1px solid var(--border-color-light); border-radius:16px; padding:0 16px 16px; font-size:14px; line-height:1.65; }
+.call-detail header { position:sticky; top:0; background:var(--palette-paper); display:flex; align-items:center; justify-content:space-between; padding:5px 0; font-size:17px; }
+.call-detail header button { width:44px; height:44px; display:grid; place-items:center; }
+.call-detail > strong { display:block; margin-top:16px; }
+@container records (max-width:815px) {
+  .run-row {grid-template-columns:100px 118px minmax(0,1fr) 100px; gap:10px; padding-inline:10px;}
+  .model {display:none;}
+}
+@container records (max-width:560px) {
+  .run-row {grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; padding:12px 6px;}
+  .headings {display:none;}
+  .run-row strong {grid-row:1;grid-column:1;}
+  .run-meta { grid-row:2; grid-column:1; display:flex; flex-wrap:wrap; gap:2px 10px; font-size:12px; color:var(--text-color-secondary); }
+  .run-meta .source { order:-1; }
+  .run-meta time { font-size:inherit; }
+  .run-row .el-tag {grid-row:1 / 3;grid-column:2;max-width:95px;}
+}
+@container runs (min-width:561px) and (max-width:940px) {
+  .inspecting { gap:10px; }
+  .call-detail { width:55%; background:var(--palette-paper); max-height:max(260px, calc(100dvh - 170px)); animation:slide-in .16s ease-out; }
+}
+@keyframes slide-in { from { transform:translateX(20px); opacity:0; } }
+@container runs (max-width:560px) {
+  .inspecting .run-list { display:none; }
+  .run-workspace:has(.inspecting) > .zx-section-heading { display:none; }
+  .call-detail { position:static; width:100%; max-height:none; overflow:visible; padding-inline:10px; }
+  .call-detail header { z-index:1; top:0; }
+}
+@container workspace (max-width:720px) {
+  .run-workspace .heading-actions {width:100%; gap:6px;}
+  .run-filter {flex:1;min-width:90px;}
+  .console-page .zx-page-header { margin-bottom:8px; gap:6px; }
+  .console-page .title-row h1 {display:none;}
+  .console-page .global-switch {padding:0 8px;border:none;background:none;}
+  .console-page .zx-page-actions .el-button {padding-inline:6px;}
+}
+@media(max-height:480px) {
+  .run-workspace .zx-section-heading { flex-direction:row; align-items:center; flex-wrap:wrap; gap:8px; }
+  .run-workspace .heading-actions { width:auto; flex:1; }
+  .run-workspace .run-filter { flex:1; min-width:108px; }
+  .run-split { margin-top:4px; }
+  .run-row { padding-block:8px; }
+}
+@container workspace (max-height: 425px) {
+  .console-page .title-row h1 { display:none; }
+  .console-page .global-switch { padding:0; border:0; background:none; }
+  .console-page .zx-page-header { margin-bottom:3px; align-items:center; }
+  .console-page.zx-page { padding-block:4px; }
+  .console-page .zx-page-header { flex-direction:row; justify-content:space-between; }
+  .console-page .zx-page-actions { width:auto; }
+  .keyboard-open .console-page .zx-page-header { display:none; }
 }
 </style>

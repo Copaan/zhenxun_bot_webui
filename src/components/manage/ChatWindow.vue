@@ -1,10 +1,11 @@
 <template>
   <div class="chat-window">
-    <p v-if="chatLimited" class="history-note" role="status">实时连接已暂停，请关闭多余聊天页面后手动重连。<el-button type="text" size="mini" @click="$chatWebSocket.retryWebSocket()">重新连接</el-button></p>
+    <p v-if="chatLimited" class="history-note connection-note" role="status">实时连接已暂停，请关闭多余聊天页面后手动重连。<el-button type="text" size="mini" @click="$chatWebSocket.retryWebSocket()">重新连接</el-button></p>
     <el-empty v-if="!isStartChat" class="chat-empty" :image="emptyChatUrl" :image-size="180" description="选择一个好友或群组开始聊天" />
 
     <template v-else>
       <header class="chat-header">
+        <slot />
         <div class="chat-title">
           <el-avatar :src="chatInfo.ava_url" :size="36" />
           <div>
@@ -12,7 +13,10 @@
             <p>{{ chatInfo.group_id ? `群号 ${chatInfo.group_id}` : `QQ ${chatInfo.user_id}` }}</p>
           </div>
         </div>
-        <div class="chat-history-actions"><el-button v-if="chatInfo.group_id" size="mini" :loading="historyLoading" @click="loadHistory(true)">读取最近记录</el-button><el-button size="mini" icon="el-icon-delete" @click="clearMessage">清空本地消息</el-button></div>
+        <div class="chat-history-actions">
+          <el-button v-if="chatInfo.group_id" size="mini" icon="el-icon-refresh" title="读取最近记录" aria-label="读取最近记录" :loading="historyLoading" @click="loadHistory(true)">读取最近记录</el-button>
+          <el-button size="mini" icon="el-icon-delete" title="清空本地消息" aria-label="清空本地消息" @click="clearMessage">清空本地消息</el-button>
+        </div>
       </header>
 
       <div id="chat" class="chat-body">
@@ -48,6 +52,8 @@
       <footer class="chat-input">
         <el-input
           v-model="message"
+          :key="chatId"
+          label="输入消息"
           :rows="3"
           type="textarea"
           resize="none"
@@ -56,7 +62,7 @@
         />
         <div class="chat-input-actions">
           <el-button size="small" @click="message = ''">清空</el-button>
-          <el-button size="small" type="primary" icon="el-icon-s-promotion" @click="sendMessage">发送</el-button>
+          <el-button size="small" type="primary" icon="el-icon-s-promotion" :disabled="!message.trim() || sending" @click="sendMessage">发送</el-button>
         </div>
       </footer>
     </template>
@@ -69,24 +75,25 @@ import emptyChatUrl from "@/assets/image/empty1.png"
 import { apiErrorDetail } from "@/utils/api-error"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 import { hasValidAuthToken } from "@/utils/auth-token"
+import { contactKey } from "@/utils/websocket/chat-websocket"
 
 export default {
   name: "ChatWindow",
   data() {
     return {
-      emptyChatUrl,
+      emptyChatUrl, sending: false,
       drafts: {},
       isStartChat: false,
+      botInfo: this.$store.state.botInfo || {},
       chatInfo: {},
-      chatId: "default",
+      chatId: null,
       historyLoading: false, historyError: "", historyNote: "", historyRequest: 0, disposed: false, chatLimited: false,
     }
   },
   computed: {
-    recipient() { return this.chatInfo.group_id ? `group:${this.chatInfo.group_id}` : `user:${this.chatInfo.user_id}` },
     message: {
-      get() { return this.drafts[this.recipient] || "" },
-      set(text) { this.setDraft(this.recipient, text) },
+      get() { return this.drafts[this.chatId] || "" },
+      set(text) { this.setDraft(this.chatId, text) },
     },
     msgList() {
       return this.$store.state.chatObj[this.chatId]?.msgList || []
@@ -100,7 +107,6 @@ export default {
   created() {
     this._chatSocketState = event => { if (event.detail?.channel === "chat") this.chatLimited = event.detail.status === "limited" }
     window.addEventListener("zhenxun-websocket-state", this._chatSocketState)
-    this.botInfo = this.$store.state.botInfo || {}
     this._historyTimes = new Map()
     this._invalidateHistory = () => { this.historyRequest++; this.historyLoading = false }
     this._historyVisibility = () => { if (document.hidden) this._invalidateHistory(); else if (this.isStartChat) this.loadHistory() }
@@ -109,10 +115,14 @@ export default {
     this._offHistoryNetwork = onBusinessNetworkChange(frozen => { this._invalidateHistory(); if (!frozen && this.isStartChat) this.loadHistory() })
   },
   mounted() {
+    this._visibility = new ResizeObserver(this.syncReadTarget)
+    this._visibility.observe(this.$el)
     if (this.botInfo.self_id) this.$store.dispatch("initChatSocket")
   },
   beforeDestroy() {
     clearDirtyState(`contact-drafts-${this._uid}`)
+    this._visibility.disconnect()
+    if (this.chatId === this.$store.state._chatId) this.$store.commit("SET_CHAT_ID", null)
     window.removeEventListener("zhenxun-websocket-state", this._chatSocketState)
     this.disposed = true; this._invalidateHistory()
     document.removeEventListener("visibilitychange", this._historyVisibility)
@@ -147,9 +157,10 @@ export default {
       setDirtyState(`contact-drafts-${this._uid}`, hasContent)
     },
     async sendMessage() {
-      if (!this.message.trim() || !this.botInfo.self_id) return
+      if (this.sending || !this.chatId || !this.message.trim() || !this.botInfo.self_id || !this.$el.offsetWidth || this.$el.closest("[inert]")) return
 
-      const recipient = this.recipient, submitted = this.message
+      const recipient = this.chatId, submitted = this.message
+      this.sending = true
       const loading = this.getLoading(".chat-input")
 
       try {
@@ -161,8 +172,8 @@ export default {
         ).catch(() => null)
         if (!resp?.suc || resp.warning) return
         if (!this.disposed && this.drafts[recipient] === submitted) this.setDraft(recipient, "")
-        this.$nextTick(this.scrollToBottom)
       } finally {
+        this.sending = false
         loading.close()
       }
     },
@@ -178,20 +189,28 @@ export default {
     },
 
     scrollToBottom() {
-      const chatElement = document.getElementById("chat")
+      const chatElement = this.$el.querySelector(".chat-body")
       if (chatElement) {
         chatElement.scrollTop = chatElement.scrollHeight
       }
     },
 
+    /** 单列返回列表或切至详情时，隐藏的聊天不再消费未读数。 */
+    syncReadTarget() {
+      if (this.disposed || !this.chatId) return
+      const current = this.$el.offsetWidth ? this.chatId : null
+      if (current === this.$store.state._chatId) return
+      this.$store.commit("SET_CHAT_ID", current)
+      if (current) this.$store.commit("READ_CHAT", current)
+    },
     startChat(data) {
       this._invalidateHistory(); this.historyError = ""; this.historyNote = ""
       this.chatInfo = data
-      const chatId = data.group_id || data.user_id
+      const chatId = contactKey(this.botInfo, data.group_id ? "group" : "private", data.group_id || data.user_id)
       this.chatId = chatId
-      this.$store.commit("SET_CHAT_ID", chatId)
       this.$store.commit("ADD_CHAT_MSG", { chatId })
       this.isStartChat = true
+      this.$nextTick(this.syncReadTarget)
       this.$nextTick(this.scrollToBottom)
       this.loadHistory()
     },
@@ -227,24 +246,33 @@ export default {
 
 .chat-empty {
   flex: 1;
+  min-height:0;
+  overflow:auto;
 }
+.connection-note { flex:none; padding:6px 10px; margin:0; }
 
 .chat-header {
   display: flex;
   flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
 }
+.chat-header ::v-deep .el-button { margin-left:0; }
+.chat-history-actions { order:2; }
 
 .chat-title {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex:1 0 min(140px,100%);
+  order:1;
 }
+.chat-title .el-avatar { flex:none; }
 
 .chat-title > div {
   min-width: 0;
@@ -264,6 +292,7 @@ export default {
   margin: 2px 0 0;
   color: var(--text-color-secondary);
   font-size: 12px;
+  overflow-wrap:anywhere;
 }
 
 .chat-body {
@@ -342,10 +371,9 @@ export default {
 }
 
 .message-row.is-self .message-bubble {
-  border-color: var(--primary-color);
+  border-color: var(--primary-color-light-7);
   border-radius: 12px 4px 12px 12px;
-  color: #ffffff;
-  background: var(--primary-color);
+  background: var(--palette-bubble);
 }
 
 .message-text {
@@ -377,10 +405,12 @@ export default {
   margin-top: 10px;
 }
 
-@media (max-width: 768px) {
+@container contact-chat (max-width: 540px) {
   .chat-header {
-    padding: 10px 12px;
+    padding: 6px 10px;
+    gap:6px;
   }
+  .chat-history-actions { flex:1 0 100%; order:4; }
 
   .chat-body {
     padding: 12px;
@@ -397,5 +427,27 @@ export default {
   .message-wrapper {
     max-width: 80%;
   }
+}
+@container contact-chat (max-height: 410px) {
+  .chat-window { overflow-y:auto; overscroll-behavior:contain; }
+  .chat-header { padding:2px 9px; flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px; }
+  .chat-title { flex:1 0 min(125px,100%); gap:6px; }
+  .chat-history-actions { flex:0 1 auto; gap:4px; order:2; }
+  .chat-history-actions .el-button { padding-inline:7px; }
+  .chat-body { min-height:46px; padding:5px 9px; }
+  .chat-placeholder,.history-note { margin:4px 0; }
+  .chat-input { position:sticky; bottom:0; display:flex; gap:6px; align-items:center; padding:4px 8px; background:var(--palette-paper); }
+  .chat-input .el-textarea { flex:1; min-width:0; }
+  .chat-input ::v-deep textarea { height:44px; min-height:44px; padding:8px; overflow:auto; }
+  .chat-input-actions { flex-shrink:0; gap:4px; margin:0; }
+  .chat-input-actions .el-button { margin:0; min-width:44px; padding-inline:7px; }
+}
+@container contact-chat (max-height:410px) and (max-width:520px) {
+  .chat-history-actions .el-button { min-width:44px; font-size:16px; padding-inline:6px; }
+  .chat-history-actions ::v-deep .el-button span { display:none; }
+}
+@container contact-chat (max-height:410px) and (max-width:410px) {
+  .chat-title .el-avatar { display:none; }
+  .chat-title { flex-basis:78px; }
 }
 </style>

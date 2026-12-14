@@ -10,7 +10,7 @@
         <input ref="file" type="file" accept=".md,.zip" class="file-input" @change="upload" />
       </div>
     </div>
-    <el-table v-loading="loading" :data="skills" size="small" empty-text="还没有技能。">
+    <el-table data-adaptive="" :cell-style="$tableLabel" v-loading="loading" :data="skills" size="small" empty-text="还没有技能。">
       <el-table-column label="启用" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" @change="toggle(row)" /></template></el-table-column>
       <el-table-column label="名称" prop="name" width="180" />
       <el-table-column label="说明" min-width="260"><template #default="{ row }"><span class="wrap">{{ row.description }}</span></template></el-table-column>

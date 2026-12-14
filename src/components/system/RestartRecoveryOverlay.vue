@@ -1,6 +1,6 @@
 <template>
   <div v-if="visible" class="restart-recovery" role="status" aria-live="polite">
-    <span class="journal-kicker">系统维护 / 重启记录</span>
+    <img class="restart-illustration" src="/palette/waiting.jpg" alt="">
     <i v-if="!timedOut && !manualRequired" class="el-icon-loading"></i>
     <i v-else class="el-icon-warning-outline warning"></i>
     <h2>{{ expired ? "登录已失效" : manualRequired ? "请手动打开目标入口" : timedOut ? "自动连接等待超时" : "正在重启真寻" }}</h2>
@@ -197,4 +197,6 @@ export default {
 .restart-recovery > i { color: var(--primary-color); font-size: 42px; }.restart-recovery > i.warning { color: var(--warning-color); }.restart-recovery h2, .restart-recovery p { margin: 0; }.restart-recovery p { color: var(--text-color-secondary); line-height: 1.6; }.restart-actions { display: flex; gap: 8px; margin-top: 8px; }.restart-addresses { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }.restart-addresses a { color: var(--primary-color); overflow-wrap: anywhere; }
 .restart-recovery { overflow-y: auto; }.restart-actions { flex-wrap: wrap; justify-content: center; max-width: 100%; }.restart-actions .el-button { max-width: 100%; margin: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .restart-probes {overflow-wrap:anywhere;max-width:100%}
+.restart-illustration { width:88px; aspect-ratio:1; border-radius:50%; object-fit:cover; margin:0 auto 12px; }
+@media(max-height:550px){.restart-illustration{display:none}}
 </style>

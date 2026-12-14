@@ -5,33 +5,32 @@
   >
     <header class="zx-page-header">
       <div>
-        <h1 data-journal-label="02 / CONTACTS">好友与群组</h1>
+        <h1>好友与群组</h1>
       </div>
       <div class="zx-page-actions">
         <el-badge :value="requestCount" :hidden="requestCount <= 0">
-          <el-button size="small" icon="el-icon-message" @click="openRequest">请求管理</el-button>
+          <el-button ref="requestButton" aria-label="请求管理" size="small" icon="el-icon-message" @click="openRequest">请求管理</el-button>
         </el-badge>
       </div>
     </header>
 
     <!-- 主内容区 -->
-    <div class="workspace flex-1 flex flex-col md:flex-row gap-3 min-h-0">
+    <div class="workspace">
       <!-- 左侧好友列表 -->
-      <div class="workspace-panel data-list-container w-full md:w-1/4 lg:w-1/5 flex-shrink-0">
-        <DataList @getDetail="getDetail" class="h-full" ref="dataList" />
+      <div class="workspace-panel data-list-container">
+        <DataList @getDetail="getDetail" @change-kind="cancelSelection" class="h-full" ref="dataList" />
       </div>
 
       <!-- 中间聊天窗口 -->
-      <div class="workspace-panel chat-container flex-1 min-w-0">
-        <div class="mobile-bar">
-          <el-button type="text" icon="el-icon-arrow-left" @click="showMobileView('list')">返回列表</el-button>
-          <el-button size="mini" icon="el-icon-info" @click="showMobileView('detail')">详情</el-button>
-        </div>
-        <ChatWindow ref="chatWindow" class="panel-body" />
+      <div class="workspace-panel chat-container" :inert="selecting ? '' : null">
+        <ChatWindow ref="chatWindow" class="panel-body">
+          <el-button class="back-to-list" aria-label="返回列表" title="返回列表" type="text" icon="el-icon-arrow-left" @click="showMobileView('list')" />
+          <el-button class="show-detail" size="mini" @click="showMobileView('detail')">详情</el-button>
+        </ChatWindow>
       </div>
 
       <!-- 右侧详情信息 -->
-      <div class="workspace-panel detail-container w-full md:w-1/3 lg:w-1/4 flex-shrink-0">
+      <div class="workspace-panel detail-container" :inert="selecting ? '' : null">
         <div class="mobile-bar">
           <el-button type="text" icon="el-icon-arrow-left" @click="showMobileView('chat')">返回聊天</el-button>
           <span class="mobile-bar-title">详细信息</span>
@@ -66,6 +65,7 @@ export default {
     return {
       requestDialogVisible: false,
       mobileView: "list",
+      selecting: false,
       requestCount: 0,
     }
   },
@@ -95,17 +95,27 @@ export default {
       this.requestDialogVisible = false
       this.$refs.dataList.refresh()
       this.getRequestCount()
+      this.$nextTick(() => this.$refs.requestButton?.$el.focus())
     },
     startChat(data) {
+      this.$refs.dataList.select(data.group_id ? "group" : "private", data.group_id || data.user_id)
       this.$refs.chatWindow.startChat(data)
     },
-    getDetail(type, id) {
-      if (type == "private") {
-        this.$refs.detailInfo.getFriend(id)
-      } else {
-        this.$refs.detailInfo.getGroup(id)
+    cancelSelection() {
+      if (!this.selecting) return
+      this.$refs.detailInfo.cancelRead()
+      this._selection = null
+      this.selecting = false
+    },
+    async getDetail(type, id) {
+      const request = this._selection = {}
+      this.selecting = true
+      try {
+        const found = await this.$refs.detailInfo.loadDetail(type, id)
+        if (found && request === this._selection) this.showMobileView("chat")
+      } finally {
+        if (request === this._selection) this.selecting = false
       }
-      this.showMobileView("chat")
     },
     /**
      * 切换移动端显示的面板，切换后刷新目标面板的滚动位置与图表尺寸
@@ -114,8 +124,11 @@ export default {
     showMobileView(view) {
       this.mobileView = view
       this.$nextTick(() => {
-        if (view == "chat") this.$refs.chatWindow.scrollToBottom()
-        if (view == "detail") this.$refs.detailInfo.resizeChart()
+        if (view === "chat") this.$refs.chatWindow.scrollToBottom()
+        if (view === "list") this.$el.querySelector(".contact-open[aria-pressed=true]")?.focus()
+        else if (view === "detail") this.$el.querySelector(".detail-container .mobile-bar button")?.focus({ preventScroll: true })
+        else if (!this.$refs.dataList.$el.offsetWidth) this.$el.querySelector(".back-to-list")?.focus({ preventScroll: true })
+        else this.$el.querySelector(".show-detail")?.focus({ preventScroll: true })
       })
     },
   },
@@ -124,71 +137,53 @@ export default {
 
 <style scoped>
 .friend-manager-container {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
+  height:100%;
+  overflow:hidden;
+  position:relative;
+  padding-inline:max(2cqi,(100% - 1840px) / 2);
 }
-
-.workspace-panel {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-color-secondary);
+.workspace {
+  flex:1;
+  min-height:0;
+  display:grid;
+  grid-template-columns:clamp(260px,21%,350px) minmax(0,1fr) clamp(280px,26%,410px);
+  grid-template-rows:minmax(0,1fr);
+  gap:12px;
 }
-
-.panel-body {
-  flex: 1;
-  min-height: 0;
+.workspace-panel { display:flex; flex-direction:column; overflow:hidden; }
+.panel-body { flex:1; min-height:0; }
+.chat-container { container:contact-chat / size; }
+.mobile-bar,.back-to-list,.show-detail { display:none; }
+@container workspace (width > 1024px) {
+  .workspace:has(.chat-empty) .chat-container { grid-column:2/-1; }
+  .workspace:has(.chat-empty) .detail-container { display:none; }
 }
-
-@media (min-width: 769px) {
-  .data-list-container {
-    min-width: 260px;
-  }
-
-  .detail-container {
-    min-width: 280px;
-  }
-}
-
-.mobile-bar {
-  display: none;
-}
-
-@media (max-width: 768px) {
-  .workspace-panel {
-    display: none;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .mobile-view-list .data-list-container,
-  .mobile-view-chat .chat-container,
-  .mobile-view-detail .detail-container {
-    display: flex;
-  }
-
-  .mobile-view-chat .zx-page-header,
-  .mobile-view-detail .zx-page-header {
-    display: none;
-  }
-
+@container workspace (max-width:1024px) {
+  .workspace { grid-template-columns:260px minmax(0,1fr); }
+  .detail-container,.mobile-view-detail .chat-container { display:none; }
+  .mobile-view-detail .detail-container { display:flex; }
   .mobile-bar {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 4px 12px;
-    border-bottom: 1px solid var(--border-color);
+    display:flex;
+    flex-shrink:0;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:4px 12px;
+    border-bottom:1px solid var(--border-color-light);
   }
-
-  .mobile-bar-title {
-    color: var(--text-color);
-    font-size: 15px;
-    font-weight: 600;
-  }
+  .mobile-bar-title { font-size:15px; font-weight:600; }
+  .show-detail { display:inline-flex; order:3; align-items:center; justify-content:center; min-width:44px; padding-inline:6px; }
+}
+@container workspace (width < 720px) {
+  .workspace { grid-template-columns:minmax(0,1fr); }
+  .back-to-list { display:inline-block; min-width:44px; margin-left:-4px; font-size:18px; }
+  .mobile-view-chat .data-list-container,.mobile-view-detail .data-list-container,
+  .mobile-view-list .chat-container,.mobile-view-chat .zx-page-header,.mobile-view-detail .zx-page-header { display:none; }
+}
+@media (max-height:480px) {
+  .friend-manager-container.zx-page { padding-block:3px; }
+  .friend-manager-container .zx-page-header { flex-direction:row; align-items:center; gap:6px; margin-bottom:5px; }
+  .friend-manager-container .zx-page-actions { width:auto; }
+  .mobile-bar { padding:0 9px; }
 }
 </style>

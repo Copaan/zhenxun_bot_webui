@@ -1,5 +1,5 @@
 <template>
-  <div id="app" :style="{ height: computedHeight + 'px' }">
+  <div id="app">
     <router-view />
     <route-progress />
     <restart-recovery-overlay />
@@ -9,45 +9,31 @@
 <script>
 import RestartRecoveryOverlay from "@/components/system/RestartRecoveryOverlay"
 import RouteProgress from "@/components/ui/RouteProgress"
+import { handleMenuEnter } from "@/utils/panel-focus"
 
 const THEMES = [
-  { value: "pink", label: "真寻手账", icon: "el-icon-present", color: "#A53D60" },
-  { value: "dark", label: "暗黑模式", icon: "el-icon-moon", color: "#6B7280" },
-  { value: "light", label: "亮色模式", icon: "el-icon-sunny", color: "#F59E0B" },
-  { value: "one-dark", label: "One Dark", icon: "el-icon-monitor", color: "#7C3AED" },
+  { value: "light", label: "日间", icon: "el-icon-sunny", color: "#bf6824" },
+  { value: "dark", label: "夜间", icon: "el-icon-moon", color: "#9588d7" },
 ]
 
 export default {
   name: "App",
   components: { RestartRecoveryOverlay, RouteProgress },
-  data() {
-    return {
-      windowHeight: window.innerHeight,
-    }
-  },
-  computed: {
-    computedHeight() {
-      return this.windowHeight - 1
-    },
-  },
   beforeMount() {
-    this.setTheme(localStorage.getItem("app-theme"))
+    this.setTheme(document.documentElement.dataset.theme)
   },
   mounted() {
-    window.addEventListener("resize", this.handleResize)
-  },
-  methods: {
-    handleResize() {
-      this.windowHeight = window.innerHeight
-    },
-    setTheme(themeName) {
-      const theme = THEMES.some((item) => item.value === themeName) ? themeName : "pink"
-      localStorage.setItem("app-theme", theme)
-      document.documentElement.setAttribute("data-theme", theme)
-    },
+    document.addEventListener("keydown", handleMenuEnter, true)
   },
   beforeDestroy() {
-    window.removeEventListener("resize", this.handleResize)
+    document.removeEventListener("keydown", handleMenuEnter, true)
+  },
+  methods: {
+    setTheme(themeName) {
+      const theme = themeName === "dark" ? "dark" : "light"
+      try { localStorage.setItem("app-theme", theme) } catch { /* 存储不可用时仅应用当前主题 */ }
+      document.documentElement.setAttribute("data-theme", theme)
+    },
   },
   provide() {
     return {
@@ -78,7 +64,7 @@ body {
 }
 
 #app {
-  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-family: var(--ui-font);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color: var(--text-color); // Use variable for base text color

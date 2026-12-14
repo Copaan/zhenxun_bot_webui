@@ -1,7 +1,7 @@
 <template>
   <div class="model-panel">
   <div class="model-table" role="table" aria-label="模型列表">
-    <div class="model-table-row model-table-head" role="row">
+    <div v-if="models.length" class="model-table-row model-table-head" role="row">
       <span role="columnheader">模型</span><span role="columnheader">任务</span><span role="columnheader">上下文</span><span role="columnheader">能力</span><span role="columnheader">核验</span><span role="columnheader">默认</span><span role="columnheader">启用</span><span role="columnheader" class="cell-actions">操作</span>
     </div>
     <div v-for="model in models" :key="model.name" class="model-table-row" :class="{ disabled: model.enabled === false }" role="row">
@@ -100,7 +100,7 @@ export default {
 .check-latency { display: block; margin-top: 4px; color: var(--text-color-secondary); font-size: 11px; }
 .model-panel { font-size: 13px; container-type: inline-size; }
 .model-table { border-top: 1px solid var(--border-color-light); }
-.model-table-row { display: grid; min-height: 52px; grid-template-columns: minmax(170px, 2.2fr) minmax(64px, 0.8fr) 64px minmax(110px, 1.3fr) 76px 80px 52px 132px; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--border-color-light); }
+.model-table-row { display: grid; min-height: 52px; grid-template-columns: minmax(170px, 2.2fr) minmax(64px, 0.8fr) 64px minmax(110px, 1.3fr) 76px 80px 52px 154px; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--border-color-light); }
 .model-table-row:not(.model-table-head):hover { background: var(--bg-color-hover); }
 .model-table-row.disabled .model-name { color: var(--text-color-secondary); }
 .model-table-head { min-height: 38px; color: var(--text-color-secondary); font-size: 12px; font-weight: 600; }
@@ -117,10 +117,15 @@ export default {
 .cell-actions .el-button + .el-button { margin-left: 8px; }
 .danger-text { color: var(--danger-color) !important; }
 .model-table-empty { padding: 30px 12px; color: var(--text-color-secondary); text-align: center; }
-@container (max-width: 780px) {
+@media (pointer:coarse), (max-width:699px) {
+  .model-name { min-height:44px; }
+}
+@container (max-width:864px) {
   .model-table-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 4px; }
   .cell-name { flex: 1 1 100%; }
+  .model-name, .cell-name small { white-space:normal; overflow-wrap:anywhere; }
   .cell-name small { width: auto; }
+  .model-table-row > [role="cell"] { min-width:0; max-width:100%; }
   .model-table-row > [data-label] { display: inline-flex; align-items: center; gap: 4px; }
   .model-table-row > [data-label]::before { color: var(--text-color-secondary); font-size: 12px; content: attr(data-label); }
   .cell-actions { margin-left: auto; }

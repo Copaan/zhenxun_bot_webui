@@ -1,5 +1,5 @@
 <template>
-  <el-dialog title="切换数据库" :visible="visible" custom-class="backup-dialog" top="5vh" width="min(560px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
+  <el-dialog title="切换数据库" :visible="visible" custom-class="backup-dialog" append-to-body width="min(560px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
     <p class="backup-hint">仅复制已加载插件的数据表；原数据库保持不变，失败自动切回。</p>
     <el-form label-position="top" size="small" @submit.native.prevent>
       <el-form-item label="数据库类型">
@@ -65,6 +65,6 @@ export default {
 </script>
 
 <style scoped>
-.backup-hint { color: #64717c; font-size: 13px; margin: 0 0 12px; line-height: 1.6; }
-.backup-warning { color: #a8662a; font-size: 13px; margin-top: 12px; }
+.backup-hint { color: var(--text-color-secondary); font-size: 13px; margin: 0 0 12px; line-height: 1.6; }
+.backup-warning { color: var(--warning-color); font-size: 13px; margin-top: 12px; }
 </style>

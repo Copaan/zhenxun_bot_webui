@@ -1,447 +1,160 @@
 <template>
-  <div
-    class="right-info p-2 md:p-4 h-full"
-    ref="rightInfo"
-    :style="{ backgroundColor: 'var(--bg-color)' }"
-  >
-    <!-- 机器人信息卡片 - 三行垂直布局 -->
-    <div
-      class="base-info command-surface p-3 mb-3"
-      :style="{
-        backgroundColor: 'var(--bg-color-secondary)',
-        border: '1px solid var(--border-color-light)',
-      }"
-    >
-      <div class="space-y-2">
-        <!-- 累计登录 -->
-        <div class="flex items-center justify-between">
-          <p
-            class="text-xs font-semibold uppercase tracking-wider"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            累计登录
-          </p>
-          <p
-            class="text-base font-bold"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            {{ botInfo.connect_count }}
-          </p>
+  <div class="right-info">
+    <dl class="base-info">
+      <div><dt>累计登录</dt><dd>{{ botInfo.connect_count ?? "—" }}</dd></div>
+      <div><dt>连接时长</dt><dd>{{ connectTime || "—" }}</dd></div>
+      <div><dt>连接日期</dt><dd>{{ botInfo.connect_date || "—" }}</dd></div>
+    </dl>
+    <div class="chart-area">
+      <section v-for="panel in rankings" :key="panel.url" :class="panel.name" class="chart-container">
+        <h2>{{ panel.title }}</h2>
+        <div class="time-filters" role="group" :aria-label="panel.title + '时段'">
+          <button
+            v-for="(label, value) in periods" :key="value" type="button" class="time-filter"
+            :aria-pressed="panel.period === value" @click="selectPeriod(panel, value)"
+          >{{ label }}</button>
         </div>
-
-        <!-- 连接时长 -->
-        <div class="flex items-center justify-between">
-          <p
-            class="text-xs font-semibold uppercase tracking-wider"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            连接时长
-          </p>
-          <p
-            class="text-base font-bold"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            {{ connectTime }}
-          </p>
-        </div>
-
-        <!-- 连接日期 -->
-        <div class="flex items-center justify-between">
-          <p
-            class="text-xs font-semibold uppercase tracking-wider"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            连接日期
-          </p>
-          <p
-            class="text-base font-bold"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            {{ botInfo.connect_date }}
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- 图表区域 - 自适应高度 -->
-    <div
-      class="chart-area"
-      :style="{ height: compact ? 'auto' : computedChartAreaHeight + 'px' }"
-    >
-      <!-- 活跃群聊图表 -->
-      <div
-        class="active-group chart-container command-surface p-4"
-        :style="{
-          backgroundColor: 'var(--bg-color-secondary)',
-          border: '1px solid var(--border-color-light)',
-        }"
-      >
-        <div class="flex flex-col gap-2 mb-3">
-          <p
-            class="text-base font-bold flex items-center whitespace-nowrap"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            活跃群组
-          </p>
-
-          <div class="time-filters">
-            <button
-              v-for="type in timeTypes"
-              :key="'group' + type.value"
-              @click="clickGroupType(type.value)"
-              class="time-filter transition-all duration-200"
-              :style="{
-                backgroundColor:
-                  selectGroupType === type.value
-                    ? 'var(--primary-color)'
-                    : 'var(--bg-color-hover)',
-                color:
-                  selectGroupType === type.value
-                    ? 'var(--bg-color)'
-                    : 'var(--primary-color)',
-              }"
-            >
-              {{ type.label }}
-            </button>
-          </div>
-        </div>
-
-        <div
-          ref="groupChart"
-          class="chart-canvas w-full"
-          :style="compact ? { height: '240px' } : {}"
-        ></div>
-      </div>
-
-      <!-- 热门插件图表 -->
-      <div
-        class="hot-plugin chart-container command-surface p-4"
-        :style="{
-          backgroundColor: 'var(--bg-color-secondary)',
-          border: '1px solid var(--border-color-light)',
-        }"
-      >
-        <div class="flex flex-col gap-2 mb-3">
-          <p
-            class="text-base font-bold flex items-center whitespace-nowrap"
-            :style="{ color: 'var(--primary-color)' }"
-          >
-            热门插件
-          </p>
-
-          <div class="time-filters">
-            <button
-              v-for="type in timeTypes"
-              :key="'plugin' + type.value"
-              @click="clickHotPluginType(type.value)"
-              class="time-filter transition-all duration-200"
-              :style="{
-                backgroundColor:
-                  selectHotPluginType === type.value
-                    ? 'var(--primary-color)'
-                    : 'var(--bg-color-hover)',
-                color:
-                  selectHotPluginType === type.value
-                    ? 'var(--bg-color)'
-                    : 'var(--primary-color)',
-              }"
-            >
-              {{ type.label }}
-            </button>
-          </div>
-        </div>
-
-        <div
-          ref="hotPluginChart"
-          class="chart-canvas w-full"
-          :style="compact ? { height: '240px' } : {}"
-        ></div>
-      </div>
+        <div v-show="panel.data.length" ref="canvases" class="chart-canvas" role="img" :aria-label="panel.title + '：' + panel.data.map(item => item.name + ' ' + item.value).join('，')"></div>
+        <p v-if="panel.note || !panel.data.length" class="rank-note" role="status">{{ panel.note || '该时段暂无数据' }}</p>
+      </section>
     </div>
   </div>
 </template>
 
 <script>
 import { observeViewActivity, chartDisplayOptions, chartAnimation } from "@/utils/view-activity"
-import { debounce } from "lodash"
 import { abbreviateNumber, getChartOption } from "@/utils/template"
 import EventBus from "@/utils/event-bus"
+
+const REFRESH_MS = 25000
+
 export default {
   name: "RightInfo",
   data() {
     return {
-      timeTypes: [
-        { label: "全部", value: "all" },
-        { label: "今日", value: "day" },
-        { label: "近7天", value: "week" },
-        { label: "近30天", value: "month" },
-        { label: "近一年", value: "year" },
-      ],
-      chartAreaHeight: 0,
-      compact: window.innerWidth < 768,
-      narrow: window.innerWidth < 768,
-      activeGroupData: [],
-      hotPluginData: [],
-      botInfo: {},
+      botInfo: this.$store.state.botInfo || {},
       connectTime: "",
-      selectGroupType: "all",
-      selectHotPluginType: "all",
-      groupCntInterval: null,
-      timer: null,
-      destroyed: false,
-      resizeHandler: null,
-      sidebarResizeHandler: null,
-      themeChangeHandler: null,
+      periods: { all: "全部", day: "今日", week: "近7天", month: "近30天", year: "近一年" },
+      rankings: [
+        { name: "active-group", title: "活跃群组", url: "get_active_group", axis: "群组", count: "chat_num" },
+        { name: "hot-plugin", title: "热门插件", url: "get_hot_plugin", axis: "插件", count: "count" },
+      ].map(panel => ({ ...panel, period: "all", data: [], note: "正在读取…", loadedAt: 0 })),
     }
   },
-  computed: {
-    computedChartAreaHeight() {
-      if (!this.chartAreaHeight) {
-        this.handleResize()
-      }
-      return this.chartAreaHeight
-    },
-  },
-  created() {
-    this.chart = null
-    this.chartObserver = null
-    this.groupChart = null
-    this.hotPluginChart = null
-    this._viewActive = true
-    this._viewEpoch = 0
-    this._requests = new Map()
-    this._chartSizes = new Map()
-    this.botInfo = this.$store.state.botInfo || {}
-    if (this.botInfo) {
-      this.botConfig = this.botInfo.config || {}
-    }
-  },
-  async mounted() {
+  mounted() {
     if (!this.botInfo.self_id) return
-    await this.initCharts()
-    if (this.destroyed) return
-    this.handleResize()
-    this.setupResizeListener()
-    this._stopView = observeViewActivity(this.$el, active => {
-      this._viewActive = active
-      this._viewEpoch += 1
-      clearInterval(this.timer)
-      clearInterval(this.groupCntInterval)
-      if (active) {
-        this.getActiveGroupData(this.selectGroupType, true)
-        this.getHotPlugin(this.selectHotPluginType, true)
-        this.startTimers()
-        this.handleResize()
-      }
-    })
-    this.sidebarResizeHandler = debounce(this.handleResize, 200)
-    this.themeChangeHandler = debounce(this.updateChartTheme, 200)
-    EventBus.$on("sidebar-aside", this.sidebarResizeHandler)
-    EventBus.$on("change-theme", this.themeChangeHandler)
-  },
-  beforeDestroy() {
-    this._viewEpoch += 1
-    this._stopView?.()
-    window.cancelAnimationFrame(this._resizeFrame)
-    this.destroyed = true
-    if (this.groupCntInterval) clearInterval(this.groupCntInterval)
-    if (this.timer) clearInterval(this.timer)
-    if (this.resizeHandler) {
-      window.removeEventListener("resize", this.resizeHandler)
-      this.resizeHandler.cancel()
-    }
-    if (this.sidebarResizeHandler) {
-      EventBus.$off("sidebar-aside", this.sidebarResizeHandler)
-      this.sidebarResizeHandler.cancel()
-    }
-    if (this.themeChangeHandler) {
-      EventBus.$off("change-theme", this.themeChangeHandler)
-      this.themeChangeHandler.cancel()
-    }
-    this.groupChart?.dispose()
-    this.hotPluginChart?.dispose()
-    this.groupChart = null
-    this.hotPluginChart = null
-  },
-  methods: {
-    resizeChart(name) {
-      if (this.destroyed || !this._viewActive) return
-      const element = this.$refs[name]
-      if (!element) return
-      const size = element.clientWidth + ":" + element.clientHeight
-      if (size === this._chartSizes.get(name)) return
-      this._chartSizes.set(name, size)
-      this[name]?.resize()
-    },
-    async initCharts() {
-      const echarts = await this.$loadEcharts()
-      if (
-        this.destroyed ||
-        !this.$refs.groupChart ||
-        !this.$refs.hotPluginChart
-      ) return
-      this.groupChart = echarts.init(this.$refs.groupChart, null, chartDisplayOptions())
-      this.hotPluginChart = echarts.init(this.$refs.hotPluginChart, null, chartDisplayOptions())
-    },
-    updateChartTheme() {
-      if (this.destroyed || !this.groupChart || !this.hotPluginChart) return
-      this.groupChart.setOption(this.rankingOption("群组", this.activeGroupData), true)
-      this.hotPluginChart.setOption(this.rankingOption("插件", this.hotPluginData), true)
-      this.resizeChart("groupChart")
-      this.resizeChart("hotPluginChart")
-    },
-
-    /**
-     * 根据容器尺寸重新计算图表区高度并刷新图表，图表较窄时改用紧凑坐标轴
-     */
-    handleResize() {
-      if (this.destroyed) return
-      const compact = window.innerWidth < 768
-      if (compact !== this.compact) {
-        this.compact = compact
-        this.updateChartTheme()
-      }
-      this.$nextTick(() => {
-        if (this.destroyed) return
-        if (!this.compact && this.$refs.rightInfo) {
-          const infoHeight =
-            this.$refs.rightInfo.querySelector(".base-info").offsetHeight
-          this.chartAreaHeight =
-            this.$refs.rightInfo.offsetHeight - infoHeight - 49 // 减去padding和margin
-          this.chartAreaHeight = Math.max(this.chartAreaHeight, 300)
-          if (this.$isMobile()) {
-            this.chartAreaHeight = Math.max(this.chartAreaHeight, 400)
-          }
-        }
-        this.$nextTick(() => {
-          if (this.destroyed) return
-          const narrow =
-            this.compact || (this.$refs.groupChart?.clientWidth || 0) < 360
-          if (narrow !== this.narrow) {
-            this.narrow = narrow
-            this.updateChartTheme()
-          }
-          this.resizeChart("groupChart")
-          this.resizeChart("hotPluginChart")
-        })
-      })
-    },
-
-    setupResizeListener() {
-      this.resizeHandler = debounce(this.handleResize, 200)
-      window.addEventListener("resize", this.resizeHandler)
-    },
-
-    startTimers() {
-      // 连接时间计时器
+    this._requests = new Set()
+    this._charts = new Map()
+    this._epoch = 0
+    this._observer = new ResizeObserver(this.scheduleResize)
+    this.$refs.canvases.forEach(element => this._observer.observe(element))
+    this._stopView = observeViewActivity(this.$el, (active, refresh) => {
+      this._active = active
+      clearInterval(this._clock)
+      clearInterval(this._timer)
+      if (!active) return
+      if (refresh) ++this._epoch
       if (this.botInfo.connect_time) {
         this.updateConnectTime()
-        this.timer = setInterval(this.updateConnectTime, 1000)
+        this._clock = setInterval(this.updateConnectTime, 1000)
       }
-
-      // 数据刷新定时器
-      this.groupCntInterval = setInterval(() => {
-        this.getActiveGroupData(this.selectGroupType, true)
-        this.getHotPlugin(this.selectHotPluginType, true)
-      }, 25000)
-    },
-
+      for (const panel of this.rankings) {
+        if (refresh || Date.now() - panel.loadedAt >= REFRESH_MS) this.loadRanking(panel)
+      }
+      this._timer = setInterval(() => this.rankings.forEach(panel => this.loadRanking(panel)), REFRESH_MS)
+      this.scheduleResize()
+    })
+    EventBus.$on("change-theme", this.renderCharts)
+  },
+  beforeDestroy() {
+    this._active = false
+    this._stopView?.()
+    clearInterval(this._timer)
+    clearInterval(this._clock)
+    this._observer?.disconnect()
+    cancelAnimationFrame(this._frame)
+    EventBus.$off("change-theme", this.renderCharts)
+    this._charts?.forEach(chart => chart.dispose())
+  },
+  methods: {
     updateConnectTime() {
-      const now = Math.floor(Date.now() / 1000)
-      this.connectTime = this.formatSeconds(
-        now - this.botInfo.connect_time
-      )
+      const seconds = Math.max(0, Math.floor(Date.now() / 1000) - this.botInfo.connect_time)
+      this.connectTime = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+        .map(value => String(value).padStart(2, "0")).join(":")
     },
-
-    formatSeconds(seconds) {
-      const h = Math.floor(seconds / 3600)
-        .toString()
-        .padStart(2, "0")
-      const m = Math.floor((seconds % 3600) / 60)
-        .toString()
-        .padStart(2, "0")
-      const s = Math.floor(seconds % 60)
-        .toString()
-        .padStart(2, "0")
-      return `${h}:${m}:${s}`
+    selectPeriod(panel, period) {
+      if (panel.period === period && !panel.note) return
+      panel.period = period
+      panel.data = []
+      panel.loadedAt = 0
+      panel.note = "正在读取…"
+      this.loadRanking(panel)
     },
-
-    clickGroupType(type) {
-      this.selectGroupType = type
-      this.getActiveGroupData(type)
+    /** 按榜单与时段复用在途读取，仅展示当前选中的结果。 */
+    async loadRanking(panel) {
+      if (!this._active) return
+      const botId = this.botInfo.storage_bot_id || this.botInfo.self_id
+      const epoch = this._epoch
+      const { period, url } = panel
+      const key = [epoch, botId, url, period].join(":")
+      if (this._requests.has(key)) return
+      this._requests.add(key)
+      const current = () => this._active && epoch === this._epoch && period === panel.period
+      try {
+        const resp = await this.getRequest(`${this.$root.prefix}/main/${url}`, {
+          date_type: period === "all" ? null : period,
+          bot_id: botId,
+        }, { suppressErrorToast: true })
+        if (!current()) return
+        if (!resp.suc || resp.warning || !Array.isArray(resp.data)) throw new Error()
+        panel.data = resp.data.map(row => ({ name: String(row.name || row.group_id || "—"), value: row[panel.count] }))
+        panel.loadedAt = Date.now()
+        panel.note = ""
+        await this.$nextTick()
+        if (current()) await this.renderChart(panel)
+      } catch {
+        if (current()) panel.note = panel.data.length ? "更新失败，显示上次结果" : "榜单暂不可用"
+      } finally {
+        this._requests.delete(key)
+      }
     },
-
-    clickHotPluginType(type) {
-      this.selectHotPluginType = type
-      this.getHotPlugin(type)
+    scheduleResize() {
+      cancelAnimationFrame(this._frame)
+      this._frame = requestAnimationFrame(() => this.renderCharts())
     },
-
-    rankingOption(name, data) {
+    renderCharts() {
+      this.rankings.forEach(panel => this.renderChart(panel))
+    },
+    async renderChart(panel) {
+      if (!this._active || !panel.data.length) return
+      const el = this.$refs.canvases[this.rankings.indexOf(panel)]
+      if (!el?.clientWidth || !el.clientHeight) return
+      let chart = this._charts.get(panel)
+      if (!chart) {
+        const echarts = await this.$loadEcharts()
+        if (!this._active || !el.clientWidth || !panel.data.length || this._charts.has(panel)) return
+        chart = echarts.init(el, null, chartDisplayOptions())
+        this._charts.set(panel, chart)
+      }
+      if (chart.getWidth() !== el.clientWidth || chart.getHeight() !== el.clientHeight) chart.resize()
       const option = getChartOption()
       option.animation = chartAnimation()
-      option.xAxis.name = name
-      option.xAxis.data = data.map((item) => item.name)
-      option.series[0].data = data
-      if (this.narrow) {
+      option.xAxis.name = panel.axis
+      option.xAxis.data = panel.data.map(item => item.name)
+      option.series[0].data = panel.data
+      if (el.clientWidth < 360) {
         option.grid = { top: 24, bottom: 4, left: 4, right: 8, containLabel: true }
         option.xAxis.name = ""
         option.xAxis.axisLabel.rotate = 40
-        option.xAxis.axisLabel.fontSize = 10
-        option.xAxis.axisLabel.formatter = (value) =>
-          value.length > 4 ? value.slice(0, 4) + "…" : value
+        option.xAxis.axisLabel.fontSize = 11
+        option.xAxis.axisLabel.formatter = value => value.length > 4 ? value.slice(0, 4) + "…" : value
         option.yAxis.splitNumber = 3
-        option.yAxis.axisLabel.fontSize = 10
+        option.yAxis.axisLabel.fontSize = 11
         option.yAxis.axisLabel.formatter = abbreviateNumber
         option.series[0].label.show = false
       }
-      return option
-    },
-
-    loadRanking(url, dateType, selector, silent) {
-      if (!this.botInfo.self_id || this.destroyed || !this._viewActive) return Promise.resolve(null)
-      const botId = this.botInfo.storage_bot_id || this.botInfo.self_id
-      const key = url + ":" + dateType + ":" + botId
-      if (this._requests.has(key)) return this._requests.get(key)
-      const epoch = this._viewEpoch
-      const sequence = (this._rankingSequence || 0) + 1
-      this._rankingSequence = sequence
-      this._requests.set(url, sequence)
-      const loading = silent ? null : this.getLoading(selector)
-      const request = this.getRequest(`${this.$root.prefix}${url}`, {
-        date_type: dateType === "all" ? null : dateType,
-        bot_id: botId,
-      })
-        .then((resp) => {
-          if (this.destroyed || !this._viewActive || epoch !== this._viewEpoch || botId !== (this.botInfo.storage_bot_id || this.botInfo.self_id) || this._requests.get(url) !== sequence) return null
-          if (resp.suc && !resp.warning) return resp.data
-          if (!silent) this.$message.warning(resp.warning || resp.info)
-          return null
-        })
-        .catch(() => null)
-        .finally(() => {
-          loading?.close()
-          this._requests.delete(key)
-          if (!this.destroyed && this._viewActive && this._requests.get(url) === sequence && (epoch !== this._viewEpoch || botId !== (this.botInfo.storage_bot_id || this.botInfo.self_id))) {
-            if (url === "/main/get_active_group") this.getActiveGroupData(this.selectGroupType, true)
-            else this.getHotPlugin(this.selectHotPluginType, true)
-          }
-        })
-      this._requests.set(key, request)
-      return request
-    },
-
-    async getActiveGroupData(dateType, silent) {
-      const data = await this.loadRanking("/main/get_active_group", dateType, ".active-group", silent)
-      if (!data) return
-      this.activeGroupData = data.map((e) => ({ name: e.name || e.group_id, value: e.chat_num }))
-      this.groupChart?.setOption(this.rankingOption("群组", this.activeGroupData), true)
-    },
-
-    async getHotPlugin(dateType, silent) {
-      const data = await this.loadRanking("/main/get_hot_plugin", dateType, ".hot-plugin", silent)
-      if (!data) return
-      this.hotPluginData = data.map((e) => ({ name: e.name, value: e.count }))
-      this.hotPluginChart?.setOption(this.rankingOption("插件", this.hotPluginData), true)
+      // 保留悬浮提示实例，尺寸变化时只替换会随断点改变的坐标、网格与数据。
+      chart.setOption(option, { replaceMerge: ["grid", "xAxis", "yAxis", "series"] })
     },
   },
 }
@@ -449,99 +162,35 @@ export default {
 
 <style scoped>
 .right-info {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb-color) var(--bg-color);
+  display:flex;
+  flex-direction:column;
+  min-height:100%;
+  padding:clamp(12px,1.4cqi,24px);
+  gap:16px;
+  color:var(--text-color);
+  container:rankings / inline-size;
 }
-
-.command-surface {
-  border-radius: 8px;
-}
-
-.time-filters {
-  display: flex;
-  gap: 4px;
-}
-
+.base-info { display:grid; gap:10px; }
+.base-info > div { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.base-info dt { flex:none; color:var(--text-color-secondary); font-size:13px; }
+.base-info dd { font-size:14px; font-weight:650; text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.chart-area { flex:1; display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+.chart-container { display:flex; flex-direction:column; border-top:1px solid var(--border-color); padding-top:14px; }
+.chart-container h2 { font-size:16px; }
+.time-filters { display:flex; gap:4px; flex-wrap:wrap; margin:10px 0; }
 .time-filter {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 2px 0;
-  overflow: hidden;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex:1 0 auto; min-height:32px; padding:3px 4px; font-size:12px; border-radius:10px;
+  color:var(--text-color-secondary); background:var(--bg-color);
 }
-
-.right-info::-webkit-scrollbar {
-  width: 6px;
+.time-filter:hover { color:var(--primary-color); }
+.time-filter[aria-pressed="true"] { color:var(--palette-on-stamp); background:var(--palette-stamp); }
+.chart-canvas { flex:1; min-width:0; min-height:164px; overflow:hidden; }
+.rank-note { text-align:center; margin:auto; color:var(--text-color-secondary); padding:18px 0; font-size:13px; }
+@container rankings (min-width:560px) {
+  .chart-area { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .chart-canvas { min-height:240px; }
 }
-
-.right-info::-webkit-scrollbar-track {
-  background: var(--bg-color);
-  border-radius: 10px;
-}
-
-.right-info::-webkit-scrollbar-thumb {
-  background-color: var(--scrollbar-thumb-color);
-  border-radius: 10px;
-}
-
-.chart-area {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.chart-canvas {
-  flex: 1;
-  min-height: 140px;
-}
-
-.chart-container {
-  flex: 1;
-  min-height: 200px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.base-info {
-  transition: all 0.3s ease;
-}
-
-.base-info div:not(:last-child) {
-  border-bottom: 1px dashed var(--border-color-light);
-  padding-bottom: 8px;
-}
-
-.base-info:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px var(--primary-shadow);
-}
-
-button {
-  transition: all 0.2s ease;
-}
-
-button:hover {
-  transform: scale(1.05);
-}
-
-/* 移动端适配 */
-@media (max-width: 767px) {
-  .right-info {
-    height: auto;
-    padding: 0;
-  }
-
-  .base-info {
-    padding: 0.75rem;
-  }
-
-  .chart-container {
-    padding: 0.75rem;
-  }
+@media (pointer:coarse), (max-width:699px) {
+  .time-filter { min-height:44px; min-width:44px; }
 }
 </style>

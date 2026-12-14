@@ -2,7 +2,7 @@
   <main class="connect-shell">
     <section class="connect-panel">
       <img :src="mahiroArt" alt="真寻" class="connect-logo" />
-      <span class="connect-kicker">接入手账 / CONSOLE</span>
+      <span class="connect-kicker">真寻 Bot</span>
       <h1>{{ title }}</h1>
       <p v-if="message">{{ message }}</p>
       <i v-if="connecting" class="el-icon-loading connect-icon" />
@@ -18,7 +18,7 @@
 <script>
 
 import { establishSession } from "@/utils/auth-session"
-import { journalAsset } from "@/utils/workspaces"
+import { paletteAsset } from "@/utils/workspaces"
 
 const RESTART_RECEIPT_KEY = "zhenxunSetupRestartReceipt"
 
@@ -26,7 +26,7 @@ export default {
   name: "ConsoleConnect",
   data() {
     return {
-      mahiroArt: journalAsset("mahiro.svg"),
+      mahiroArt: paletteAsset("waiting.jpg"),
       connecting: true,
       title: "正在验证控制台连接",
       message: "",
@@ -129,7 +129,7 @@ export default {
   border-radius: 8px;
   box-shadow: 0 18px 54px rgba(61, 66, 84, 0.1);
 }
-.connect-logo { width: 112px; height: 64px; object-fit: contain; }
+.connect-logo { width: 96px; height: 96px; object-fit: cover; margin:auto; border-radius:50%; }
 .connect-kicker { display: block; margin-top: 18px; color: var(--primary-color); font-size: 12px; font-weight: 700; }
 h1 { margin-top: 10px; color: var(--text-color); font-size: 25px; }
 p { margin-top: 12px; color: var(--text-color-secondary); line-height: 1.7; }

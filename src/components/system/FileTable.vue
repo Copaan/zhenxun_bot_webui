@@ -1,6 +1,7 @@
 <template>
   <div
     class="kawaii-file-manager"
+    @click.capture="focusAction"
     :style="{ backgroundColor: 'var(--bg-color)' }"
   >
     <!-- 面包屑导航 -->
@@ -26,6 +27,7 @@
 
     <!-- 操作按钮 -->
     <div class="action-buttons mb-4 flex flex-wrap gap-2">
+      <el-button v-if="currentPath" size="small" :disabled="fileLoading || fileBusy" icon="el-icon-top" @click="navigateUp">上级目录</el-button>
       <CuteButton
         size="sm"
         type="primary"
@@ -71,15 +73,16 @@
       }"
     >
       <el-table
+        data-adaptive=""
+        :cell-style="$tableLabel"
         :data="fileList"
         style="width: 100%"
-        :height="getTableHeight()"
         highlight-current-row
-        @row-dblclick="handleDoubleClick"
+        @row-dblclick="openEntry"
         class="kawaii-table"
       >
-        <el-table-column type="selection" width="55"> </el-table-column>
-        <el-table-column prop="name" label="名称" minwidth="300">
+        <el-table-column type="selection" width="64" class-name="file-select" label="选择" />
+        <el-table-column prop="name" label="名称" class-name="file-title" min-width="200">
           <template slot-scope="scope">
             <div class="flex items-center">
               <svg-icon
@@ -87,30 +90,30 @@
                 class="mr-2 text-xl"
                 :style="{ color: 'var(--text-color)' }"
               ></svg-icon>
-              <span :style="{ color: 'var(--text-color)' }">{{
-                scope.row.name
-              }}</span>
+              <button type="button" class="file-name" @click.stop="openEntry(scope.row)" @dblclick.stop>
+                {{ scope.row.name }}
+              </button>
             </div>
           </template>
         </el-table-column>
 
-        <el-table-column prop="mtime" label="修改时间" min-width="180">
+        <el-table-column prop="mtime" label="修改时间" class-name="file-time" min-width="180">
           <template slot-scope="scope">
-            <span :style="{ color: 'var(--text-color)' }">{{
+            <span title="修改时间">{{
               formatDate(scope.row.mtime)
             }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column prop="size" label="大小" min-width="120">
+        <el-table-column prop="size" class-name="file-size" label="大小" min-width="120">
           <template slot-scope="scope">
-            <span :style="{ color: 'var(--text-color)' }">{{
+            <span title="文件大小">{{
               scope.row.is_file ? formatBytes(scope.row.size) : "-"
             }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" min-width="100" align="center">
+        <el-table-column label="操作" class-name="file-actions" min-width="182" align="center">
           <template slot-scope="scope">
             <el-button
               v-if="scope.row.is_file && !scope.row.is_image"
@@ -162,22 +165,6 @@
       </el-table>
     </div>
 
-    <!-- 返回上级按钮（固定在表格底部） -->
-    <div
-      v-if="currentPath !== ''"
-      @click="navigateUp"
-      title="返回上级目录"
-      aria-label="返回上级目录"
-      class="fixed bottom-4 right-4 p-3 rounded-full shadow-lg cursor-pointer transition-colors"
-      :style="{
-        backgroundColor: 'var(--primary-color)',
-        color: 'var(--button-icon-color-primary)',
-      }"
-    >
-      <i class="el-icon-upload2 text-xl"></i>
-    </div>
-
-    <!-- 各种对话框（保持原样） -->
     <NeonDialog
       :visible.sync="showCreateDialog"
       :title="createType === 'file' ? '新建文件' : '新建文件夹'"
@@ -186,7 +173,8 @@
       :confirm-loading="fileBusy"
       :confirm-disabled="fileBusy"
     >
-      <NeonInput
+      <el-input
+        data-initial-focus
         v-model="newItemName"
         class="fm-input"
         :placeholder="
@@ -203,7 +191,8 @@
       :confirm-loading="fileBusy"
       :confirm-disabled="fileBusy"
     >
-      <NeonInput
+      <el-input
+        data-initial-focus
         v-model="renameValue"
         class="fm-input"
         :placeholder="
@@ -227,7 +216,7 @@
     >
       <p>
         确定要永久删除{{ itemToDelete.is_file ? "文件" : "文件夹" }}
-        <span class="text-pink-600 font-bold">{{ itemToDelete.name }}</span>
+        <strong>{{ itemToDelete.name }}</strong>
         吗？<template v-if="!itemToDelete.is_file">文件夹内的全部内容都会被删除。</template>
       </p>
     </NeonDialog>
@@ -256,15 +245,14 @@ import SvgIcon from "../SvgIcon/SvgIcon.vue"
 import EditFile from "./EditFile.vue"
 import ImageView from "./ImageView.vue"
 import NeonDialog from "@/components/ui/NeonDialog.vue"
-import NeonInput from "@/components/ui/NeonInput.vue"
 import CuteButton from "@/components/ui/CuteButton.vue"
 import { formatBytes } from "@/utils/utils"
+import { focusAction } from "@/utils/panel-focus"
 export default {
   components: {
     SvgIcon,
     EditFile,
     NeonDialog,
-    NeonInput,
     CuteButton,
     ImageView,
   },
@@ -320,14 +308,8 @@ export default {
     this.loadIcons()
   },
   methods: {
+    focusAction,
     formatBytes,
-    getTableHeight() {
-      if (this.$isMobile()) {
-        return "calc(100vh - 500px)"
-      } else {
-        return "calc(100vh - 300px)"
-      }
-    },
     async loadFiles(path) {
       if (this.fileLoading) return
       const target = path === undefined ? this.currentPath : path
@@ -392,7 +374,7 @@ export default {
       this.loadFiles(parts.join("/"))
     },
 
-    handleDoubleClick(row) {
+    openEntry(row) {
       if (row.is_file) {
         row.is_image ? this.viewImage(row) : this.editFile(row)
       } else {
@@ -459,8 +441,6 @@ export default {
 
 
     showRenameDialog(item) {
-      console.log("showRenameDialog", item)
-
       this.renameType = item.is_file ? "file" : "folder"
       this.itemToRename = item
       this.renameValue = item.name
@@ -586,7 +566,7 @@ export default {
 /* 可爱风格样式 */
 .kawaii-file-manager {
   padding: 1rem;
-  font-family: sans-serif;
+  min-width:0;
 }
 
 /* 表格样式 */
@@ -630,14 +610,49 @@ export default {
   text-align: center;
 }
 
-/* 移动端适配 */
-@media (max-width: 768px) {
-  .el-table {
-    height: calc(100vh - 240px) !important;
+.file-table-container { max-height:max(260px, calc(100dvh - 310px)); overflow:auto; }
+.file-table-container ::v-deep .el-table__header-wrapper { position:sticky; top:0; z-index:2; }
+@container workspace (max-width:760px) {
+  .kawaii-file-manager { padding:0; }
+  .file-table-container { max-height:none; }
+}
+@container fields (max-width:940px) {
+  .file-table-container ::v-deep .el-table__header-wrapper {
+    position:static; width:100%; height:auto; clip-path:none;
   }
-
-  .el-table-column {
-    width: auto !important;
+  .file-table-container ::v-deep .el-table__header { width:100% !important; }
+  .file-table-container ::v-deep th:not(:first-child) { display:none; }
+  .file-table-container ::v-deep th:first-child .cell { width:auto; display:flex; align-items:center; }
+  .file-table-container ::v-deep th:first-child .el-checkbox {
+    display:inline-flex; align-items:center; min-height:44px; gap:8px; color:var(--text-color-secondary);
   }
+  .file-table-container ::v-deep th:first-child .el-checkbox:after { content:"全选"; }
+  .file-table-container ::v-deep th:first-child { padding-block:0; }
+  .file-table-container ::v-deep .el-table__row {
+    grid-template-columns:44px minmax(0,1fr) auto;
+    align-items:center;
+    gap:2px 8px;
+    padding:8px;
+  }
+  .file-table-container ::v-deep td.el-table__cell { align-items:center; gap:0; padding:0; }
+  .file-table-container ::v-deep td:before { display:none; }
+  .file-table-container ::v-deep .file-title { grid-column:2/-1; }
+  .file-table-container ::v-deep .file-time { grid-column:1/3; }
+  .file-table-container ::v-deep :is(.file-time,.file-size) .cell { color:var(--text-color-secondary); font-size:12px; }
+  .file-table-container ::v-deep .file-actions .cell { text-align:right; }
+}
+@container fields (min-width:560px) and (max-width:940px) {
+  .file-table-container ::v-deep .el-table__row { grid-template-columns:44px minmax(0,1fr) auto 164px; }
+  .file-table-container ::v-deep .file-select { grid-row:1/3; }
+  .file-table-container ::v-deep .file-title { grid-column:2/4; }
+  .file-table-container ::v-deep .file-time { grid-column:2; }
+  .file-table-container ::v-deep td.file-actions:last-child { grid-column:4; grid-row:1/3; }
+}
+.file-name { text-align:left; min-width:0; overflow-wrap:anywhere; white-space:normal; }
+.file-name:hover, .file-name:focus-visible { color:var(--primary-color); text-decoration:underline; }
+@media (pointer:coarse), (max-width:699px) {
+  .file-name, .action-buttons > button, .file-table-container ::v-deep .el-button { min-height:44px; min-width:44px; }
+  .file-table-container ::v-deep .el-checkbox { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; }
+  .file-table-container ::v-deep th.file-select { padding-block:0; }
 }
 </style>

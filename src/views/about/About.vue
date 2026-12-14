@@ -1,15 +1,14 @@
 <template>
   <main class="about-page">
     <template v-if="backupOnly">
-      <header><h1 data-journal-label="05 / ARCHIVE">备份与迁移</h1><p>只改连接地址，请到「数据库与缓存」。</p></header>
+      <header><h1>备份与迁移</h1><p>只改连接地址，请到「数据库与缓存」。</p></header>
       <BackupPanel :launcher-managed="restartStatus.launcher_managed" />
     </template>
     <template v-else>
     <header class="about-heading">
       <div class="brand-block">
-        <img :src="logoUrl" alt="真寻 Bot" />
+        <img src="/palette/maintenance.jpg" alt="" />
         <div>
-          <p class="eyebrow">05 / MAINTENANCE</p>
           <h1>版本与重启</h1>
         </div>
       </div>
@@ -44,7 +43,7 @@
         <span>{{ restartChangeText(item) }}</span><code>{{ item.store_key || item.source }}</code>
       </li>
     </ul>
-    <div v-if="statusStale" class="inline-alert warning">更新任务状态暂不可确认，保留上次已知结果。</div>
+    <div v-if="statusStale" class="inline-alert warning">更新任务状态暂不可确认，请重新检查。</div>
 
     <section class="update-section">
       <div class="section-heading">
@@ -77,7 +76,7 @@
         </div>
       </div>
 
-      <div v-if="updateError" class="inline-alert error">{{ updateError }}</div>
+      <div v-if="updateError" class="inline-alert error" role="alert">{{ updateError }}</div>
       <div v-if="updateInfo && updateInfo.webui_startup_status && updateInfo.webui_startup_status.state && updateInfo.webui_startup_status.state !== 'completed'" class="inline-alert warning" aria-live="polite">
         WebUI 启动更新：{{ updateInfo.webui_startup_status.reason || '正在核对并准备页面资源，现有可用页面仍可使用。' }}
       </div>
@@ -101,14 +100,14 @@
             <span v-if="jobFor(component.key).next_retry_at">下次重试：{{ new Date(jobFor(component.key).next_retry_at).toLocaleString() }}</span>
             <span v-if="jobFor(component.key).backup_path" style="overflow-wrap:anywhere">恢复备份：{{ jobFor(component.key).backup_path }}</span>
           </div>
-          <div v-if="component.key === 'webui' && !component.manifestAvailable" class="compatibility-note">
-            {{ officialSourceUnavailable ? "无法读取远端版本清单，暂不允许更新 WebUI。" : "远端尚无版本清单，只显示 dist 提交摘要，暂不允许更新 WebUI。" }}
-          </div>
-          <div v-else-if="component.key === 'webui' && !component.compatible" class="compatibility-note">
-            远端 WebUI 与当前真寻 API 版本不兼容，已阻止更新。
-          </div>
-          <div v-else-if="component.blocked" class="compatibility-note blocked-note">
+          <div v-if="component.blocked" class="compatibility-note blocked-note">
             {{ component.blockReason || "该版本存在已知兼容性问题，已禁止更新。" }}
+          </div>
+          <div v-else-if="component.known && component.key === 'webui' && !component.manifestAvailable" class="compatibility-note">
+            未取得远端版本清单，暂不允许更新 WebUI。
+          </div>
+          <div v-else-if="component.known && component.key === 'webui' && !component.compatible" class="compatibility-note">
+            远端 WebUI 与当前真寻 API 版本不兼容，已阻止更新。
           </div>
           <div class="version-actions">
             <span>{{ component.ref ? `来源 ${component.ref}` : "官方仓库" }}</span>
@@ -119,7 +118,7 @@
               </el-button>
             </span>
             <el-button v-else-if="isDownloading(component.key)" size="small" :loading="cancellingJobId === jobFor(component.key).job_id" :disabled="Boolean(cancellingJobId)" @click="cancelUpdate(jobFor(component.key))">取消下载</el-button>
-            <el-button v-else type="primary" size="small" :loading="isUpdating(component.key)" :disabled="!canUpdate(component)" @click="startUpdate(component)">
+            <el-button v-else type="primary" size="small" :loading="startingKey === component.key || isUpdating(component.key)" :disabled="!canUpdate(component)" @click="startUpdate(component)">
               {{ updateButtonLabel(component) }}
             </el-button>
           </div>
@@ -154,7 +153,6 @@
 <script>
 import { restartChangeText } from "@/store/restart-status"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
-import logoUrl from "@/assets/image/brand-small.png"
 import { hasDirtyState } from "@/utils/dirty-state"
 import { reasonText } from "@/utils/plugin-operation"
 import { requestRestartWithRecovery } from "@/utils/restart-flow"
@@ -173,7 +171,7 @@ const COMPONENT_META = {
  * @returns {string}
  */
 function versionText(value) {
-  return !value || value === "unknown" ? "未知" : value
+  return typeof value === "string" && value.trim() && value.trim() !== "unknown" ? value.trim() : "未知"
 }
 
 const RESTART_REASON_LABELS = {
@@ -304,7 +302,7 @@ export default {
   components: { BackupPanel },
   data() {
     return {
-      backupOnly: this.$route.query.section === "backup", logoUrl, checking: false, updateInfo: null, updateError: "",
+      backupOnly: this.$route.query.section === "backup", checking: false, updateInfo: null, updateError: "", startingKey: "",
       options: { ...loadUpdateOptions(), force: false, skip_dependency_sync: false },
       jobs: {}, updateReadSequence: 0, updateController: null, pollController: null, pollTimer: null, pollSequence: 0, restarting: false, applyingJobId: "", cancellingJobId: "", destroyed: false, statusStale: false, statusLoadedAt: 0, unsubscribeNetwork: null,
     }
@@ -315,17 +313,31 @@ export default {
     restartStatusLoading() { return this.$store.state.restartStatus.loading },
     restartChanges() { return (this.restartStatus.change_items || []).filter(item => !["restart_pending", "applied", "rolled_back"].includes(item.state)) },
     checkedAtLabel() {
-      if (!this.updateInfo || !this.updateInfo.checked_at) return "尚未检查远端版本"
-      return `检查时间 ${new Date(this.updateInfo.checked_at).toLocaleString()}`
+      if (this.checking) return "正在检查远端版本…"
+      if (this.updateError) return "检查失败"
+      if (!this.updateInfo) return "尚未检查远端版本"
+      const at = Date.parse(this.updateInfo.checked_at)
+      return Number.isFinite(at) ? `检查时间 ${new Date(at).toLocaleString()}` : "未取得检查时间"
     },
     componentCards() {
       const components = (this.updateInfo && this.updateInfo.components) || {}
       return ["bot", "resource", "webui"].map((key) => {
         const item = components[key] || {}
-        return { key, ...COMPONENT_META[key], currentVersion: versionText(item.current_version), latestVersion: versionText(item.latest_version), comparable: item.comparable !== false, updateAvailable: Boolean(item.update_available), blocked: Boolean(item.blocked), blockReason: item.block_reason || "", manifestAvailable: item.manifest_available !== false, compatible: item.compatible !== false, ref: item.ref, source: "官方仓库" }
+        const currentVersion = versionText(item.current_version)
+        const latestVersion = versionText(item.latest_version)
+        const known = !this.updateError && typeof item.comparable === "boolean" && typeof item.update_available === "boolean"
+        // WebUI 允许后端用发布修订或提交号比较，不用展示版本号自行推断更新。
+        const pair = (a, b) => versionText(a) !== "未知" && versionText(b) !== "未知"
+        const comparable = known && item.comparable && (pair(currentVersion, latestVersion) || (key === "webui" &&
+          (pair(item.current_revision, item.latest_revision) || pair(item.current_commit, item.latest_commit))))
+        return {
+          key, ...COMPONENT_META[key], currentVersion, latestVersion, known, comparable,
+          updateAvailable: comparable && item.update_available, blocked: item.blocked === true,
+          blockReason: item.block_reason, manifestAvailable: item.manifest_available === true,
+          compatible: item.compatible === true, ref: item.ref,
+        }
       })
     },
-    officialSourceUnavailable() { return Boolean(this.updateInfo?.errors?.includes("official_source_unavailable")) },
     pendingReasonText() {
       const labels = [...new Set((this.restartStatus.pending_reasons || []).map(restartReasonLabel))]
       return labels.join("、") || "启动期配置已经保存"
@@ -352,6 +364,8 @@ export default {
     }
     this.onAuthExpired = () => {
       this.pauseUpdateReads()
+      this.updateInfo = null
+      this.statusLoadedAt = 0
       this.$store.dispatch("restartStatus/invalidate")
     }
     this.unsubscribeNetwork = onBusinessNetworkChange((frozen) => {
@@ -398,7 +412,6 @@ export default {
     },
     changeSource(source) {
       if (source === "aliyun") this.options.method = "git"
-      this.updateInfo = null
       this.checkUpdates(false)
     },
     async checkUpdates(refresh) {
@@ -412,21 +425,25 @@ export default {
       const token = getAuthToken()
       const current = () => sequence === this.updateReadSequence && !this.destroyed && !isBusinessNetworkFrozen() && epoch === businessNetworkEpoch() && token === getAuthToken() && hasValidAuthToken()
       this.checking = true; this.updateError = ""
+      this.updateInfo = null
+      this.statusLoadedAt = 0
       const query = { channel: this.options.channel, source: this.options.source }
       try {
         const response = refresh
           ? await this.postRequest(`${this.$root.prefix}/system/update/check`, query, options)
           : await this.getRequest(`${this.$root.prefix}/system/update/status`, query, options)
         if (!current()) return
-        if (!response || !response.suc) throw new Error(response && response.info)
+        if (response?.suc !== true || !response.data) throw new Error(response?.info || "版本信息获取失败。")
+        const { channel, source } = response.data
+        if ((channel && channel !== query.channel) || (source && source !== query.source)) throw new Error("更新源或通道已变化，请重新检查。")
         this.updateInfo = response.data
-        this.statusStale = false
         this.statusLoadedAt = Date.now()
         if (response.data.errors && response.data.errors.length) this.updateError = "官方版本服务暂时不可用，请稍后重试。"
         if (response.data.pending_job && response.data.pending_job.job_id) this.pollJob(response.data.pending_job.job_id)
         const automatic = response.data.resource_startup_job
         const currentResource = this.jobs.resource
         const activeJobId = sessionStorage.getItem("zhenxun_update_job_id")
+        if (this.statusStale && activeJobId && !response.data.pending_job) this.pollJob(activeJobId, true)
         if (automatic && !this.destroyed && (!currentResource || !currentResource.created_at || currentResource.created_at <= automatic.created_at)) {
           this.$set(this.jobs, "resource", automatic)
           if (!response.data.pending_job && (!activeJobId || activeJobId === automatic.job_id || (currentResource?.startup_resource && activeJobId === currentResource.job_id)) && (automatic.next_retry_at || !["completed", "failed", "cancelled", "recovery_required"].includes(automatic.state) || (automatic.state === "completed" && !automatic.runtime_ready))) {
@@ -440,12 +457,16 @@ export default {
     jobFor(component) { return this.jobs[component] },
     versionTagType(component) {
       if (this.isPendingUpdate(component.key)) return "warning"
+      if (this.updateError) return "danger"
       if (component.blocked) return "danger"
       if (component.updateAvailable) return "warning"
       return component.comparable ? "success" : "info"
     },
     versionTagLabel(component) {
       if (this.isPendingUpdate(component.key)) return "待重启"
+      if (this.checking) return "检查中"
+      if (this.updateError) return "检查失败"
+      if (!this.updateInfo) return "未检查"
       if (component.blocked) return "已屏蔽"
       if (component.updateAvailable) return "可更新"
       return component.comparable ? "已是最新" : "版本未知"
@@ -454,7 +475,11 @@ export default {
     isDownloading(component) { return ["queued", "preparing"].includes(this.jobFor(component)?.state) },
     isUpdating(component) { const job = this.jobFor(component); return Boolean(job && !["completed", "failed", "cancelled", "recovery_required"].includes(job.state)) },
     updateButtonLabel(component) { if (!component.updateAvailable) return "重新安装"; return component.key === "resource" ? "更新资源" : component.key === "webui" ? "更新并刷新" : "下载更新" },
-    canUpdate(component) { if (this.jobFor(component.key)?.state === "recovery_required" || component.blocked || this.isUpdating(component.key) || component.latestVersion === "未知") return false; return component.key !== "webui" || (component.manifestAvailable && component.compatible) },
+    canUpdate(component) {
+      if (!component.known || this.checking || this.startingKey || this.statusStale || component.latestVersion === "未知") return false
+      if (this.jobFor(component.key)?.state === "recovery_required" || component.blocked || this.isUpdating(component.key)) return false
+      return component.key !== "webui" || (component.manifestAvailable && component.compatible)
+    },
     jobProgressStatus(job) { if (["failed", "recovery_required"].includes(job.state)) return "exception"; if (job.apply_mode === "webui_refresh_pending") return "warning"; if (job.state === "completed") return "success"; return undefined },
     jobStateLabel(job) {
       if (job.apply_mode === "webui_refresh_pending") return "页面已发布，刷新待重试，无需重启 Bot"
@@ -474,18 +499,23 @@ export default {
       return attempts.length > 1 ? `阿里云传输失败，实际来源：${label}` : `实际来源：${label}`
     },
     async startUpdate(component) {
+      if (!this.canUpdate(component)) return
+      const { source, channel, method } = this.options
       const force = component.key === "bot" && this.options.force
       const skipDependencySync = component.key === "bot" && this.options.skip_dependency_sync
       let warning = force ? "强制更新会覆盖官方管理范围内的本地源码改动。系统会先创建备份，是否继续？" : `将从官方仓库更新${component.name}，是否继续？`
       if (skipDependencySync) warning = `${warning} 本次更新将关闭依赖同步。`
       try { await this.$confirm(warning, "确认更新", { type: force || skipDependencySync ? "warning" : "info", confirmButtonText: "继续更新" }) } catch (error) { return }
+      if (this.destroyed || !this.componentCards.includes(component) || !this.canUpdate(component)) return
       try {
-        const response = await this.postRequest(`${this.$root.prefix}/system/update/jobs`, { component: component.key, channel: this.options.channel, method: this.options.method, source: this.options.source, force, skip_dependency_sync: skipDependencySync })
+        this.startingKey = component.key
+        const response = await this.postRequest(`${this.$root.prefix}/system/update/jobs`, { component: component.key, channel, method, source, force, skip_dependency_sync: skipDependencySync })
         if (!response || !response.suc) throw new Error(response && response.info)
         this.$set(this.jobs, component.key, response.data)
         sessionStorage.setItem("zhenxun_update_job_id", response.data.job_id)
         this.pollJob(response.data.job_id)
       } catch (error) { this.$message.error(error.response?.data?.detail || error.message || "更新任务创建失败。") }
+      finally { this.startingKey = "" }
     },
     restartChangeText,
     loadRestartStatus(event) {
@@ -578,6 +608,7 @@ export default {
           if (!response || !response.suc) throw new Error(response && response.info)
           const job = response.data
           if (!current()) return
+          this.statusStale = false
           if (job.retry_job_id) {
             sessionStorage.setItem("zhenxun_update_job_id", job.retry_job_id)
             this.pollJob(job.retry_job_id)
@@ -599,7 +630,7 @@ export default {
         } catch (error) {
           if (!current()) return
           if (retryCount < 3) this.pollJob(jobId, false, retryCount + 1)
-          else this.updateError = "更新任务状态暂时无法读取，请稍后点击检查更新。"
+          else this.statusStale = true
         } finally {
           if (sequence === this.pollSequence) this.pollController = null
         }
@@ -612,13 +643,13 @@ export default {
 <style lang="scss" scoped>
 .restart-changes li { flex-wrap: wrap; overflow-wrap: anywhere; }
 .restart-changes code { white-space: normal; overflow-wrap: anywhere; }
-.about-page { min-height: 100%; padding: 4px 8px 34px; color: var(--text-color); }
+.about-page { min-height: 100%; padding: clamp(12px,2cqi,32px); color: var(--text-color); }
 .about-heading, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .about-actions { display: flex; align-items: center; gap: 10px; }.restart-notice { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 14px; padding: 12px 14px; border-left: 3px solid #c59027; background: rgba(197,144,39,.09); }.restart-notice strong, .restart-notice p { margin: 0; }.restart-notice p, .restart-notice > span { margin-top: 4px; color: var(--text-color-secondary); font-size: 12px; }
-.restart-required-note { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 7px 10px; border-radius: 4px; background: rgba(230,162,60,.12); color: #b7791f; font-size: 12px; }
+.restart-required-note { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 7px 10px; border-radius: 4px; background: rgba(230,162,60,.12); color: var(--warning-color); font-size: 12px; }
 .pending-items { display: grid; gap: 4px; margin: 9px 0 0; padding: 0; list-style: none; }.pending-items li { display: flex; min-width: 0; align-items: baseline; gap: 8px; font-size: 12px; }.pending-items code { overflow-wrap: anywhere; color: var(--text-color-secondary); }
 .about-heading { padding-bottom: 24px; border-bottom: 1px solid var(--border-color-light); }
-.brand-block { display: flex; align-items: center; gap: 22px; min-width: 0; }.brand-block img { width: 190px; height: auto; }
+.brand-block { display: flex; align-items: center; gap: 22px; min-width: 0; }.brand-block img { width: 76px; height: 76px; border-radius:50%; object-fit:cover; }
 .eyebrow { margin: 0 0 4px; color: var(--primary-color); font-size: 12px; font-weight: 700; letter-spacing: .14em; } h1 { margin: 0; font-size: 30px; }
 .brand-block p:last-child, .section-heading p { margin: 7px 0 0; color: var(--text-color-secondary); }
 .update-section { padding: 26px 0 30px; border-bottom: 1px solid var(--border-color-light); }.section-heading h2, .about-content h2 { margin: 0; font-size: 20px; }
@@ -629,7 +660,7 @@ export default {
 .version-card-title { display: flex; align-items: center; gap: 11px; min-width: 0; }.version-card-title > div { min-width: 0; flex: 1; }.version-card-title h3 { overflow: hidden; margin: 0 0 3px; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }.version-card-title span { color: var(--text-color-secondary); font-size: 12px; }
 .component-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 7px; color: #fff; font-size: 18px; background: #5d77a5; }.component-icon.resource { background: #3b916f; }.component-icon.webui { background: #c0527f; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; } dl div { min-width: 0; } dt { color: var(--text-color-secondary); font-size: 12px; } dd { overflow: hidden; margin: 5px 0 0; font-family: Consolas, monospace; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.job-progress { margin: 0 0 14px; }.job-progress > span, .compatibility-note { display: block; margin-top: 6px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.5; }.compatibility-note { margin: 0 0 14px; color: #b7791f; }
+.job-progress { margin: 0 0 14px; }.job-progress > span, .compatibility-note { display: block; margin-top: 6px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.5; }.compatibility-note { margin: 0 0 14px; color: var(--warning-color); }
 .blocked-note { color: var(--danger-color, #e05260); }
 .version-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border-color-light); }.pending-actions { display: flex; flex: none; gap: 8px; }.version-actions > span:not(.pending-actions) { overflow: hidden; color: var(--text-color-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .about-content { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 28px; padding: 30px 0; }.about-content article { min-width: 0; }.about-content p { color: var(--text-color-secondary); line-height: 1.75; }.about-content a { color: var(--primary-color); text-decoration: none; }.link-row { display: flex; flex-wrap: wrap; gap: 16px; }
@@ -639,4 +670,7 @@ footer { padding-top: 18px; border-top: 1px solid var(--border-color-light); col
 .backup-link { display: inline-flex; align-items: center; margin-top: 18px; color: var(--primary-color); font-weight: 500; text-decoration: none; }
 .backup-link:hover { text-decoration: underline; }
 .project-notes { margin:20px 0; }.project-notes summary { cursor:pointer; color:var(--text-color-secondary); padding:12px 0; }
+.about-heading {padding:18px;background:linear-gradient(105deg,color-mix(in srgb,var(--sky) 22%,var(--palette-paper)),var(--palette-paper));border-radius:20px;border:0;flex-wrap:wrap;}
+.about-actions{flex-wrap:wrap;}
+@container workspace (max-width:680px){.about-heading{padding:12px;gap:12px}.about-heading .brand-block img{width:52px;height:52px}.about-actions .el-button{padding:10px}}
 </style>

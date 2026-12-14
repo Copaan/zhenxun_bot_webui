@@ -6,10 +6,6 @@
   z-index: 100000 !important;
 }
 
-.el-dialog:not(.is-fullscreen) {
-  max-width: calc(100vw - 24px);
-}
-
 /* 自定义Element UI组件样式 */
 .anime-textarea .el-textarea__inner {
   border-radius: 12px !important;
@@ -47,7 +43,7 @@
   --el-table-header-bg-color: var(--table-header-bg) !important;
   --el-table-tr-bg-color: var(--table-row-bg) !important;
   --el-table-row-hover-bg-color: var(--table-row-hover-bg) !important;
-  border-radius: var(--journal-radius);
+  border-radius: var(--palette-radius);
   overflow: hidden !important;
 }
 
@@ -59,7 +55,7 @@
   color: var(--text-color) !important;
   font-weight: bold !important;
   letter-spacing: 0.5px !important;
-  background-color: var(--journal-tint) !important;
+  background-color: var(--palette-tint) !important;
 }
 
 .el-table td {
@@ -70,21 +66,21 @@
 
 /* 分页器样式 */
 .el-pagination .el-pager li,
-.el-pagination .el-pagination button {
+.el-pagination button {
   border-radius: 8px !important;
   margin: 0 3px !important;
-  min-width: 28px !important;
+  min-width: var(--page-target, 28px) !important;
   background: var(--bg-color-hover) !important;
   color: var(--text-color) !important;
 }
 
 .el-pagination .el-pager li.active {
-  background: var(--primary-color) !important;
-  color: var(--bg-color) !important;
+  background: var(--palette-stamp) !important;
+  color: var(--palette-on-stamp) !important;
   font-weight: bold !important;
 }
 
-.el-pagination .el-pager li:hover {
+.el-pagination .el-pager li:not(.active):hover {
   background: var(--bg-color-hover) !important;
   color: var(--primary-color) !important;
 }
@@ -190,11 +186,14 @@
 }
 
 /* 全局进度条文本样式 */
-.el-progress__text {
+html .el-progress .el-progress__text {
   font-size: var(--progress-font-size, 14px) !important;
   font-weight: bold;
-  color: var(--primary-color);
+  color: var(--state-ink, var(--text-color)) !important;
 }
+.el-progress.is-success { --state-ink:var(--success-color); }
+.el-progress.is-exception { --state-ink:var(--danger-color); }
+.el-progress.is-warning { --state-ink:var(--warning-color); }
 
 .anime-popover {
   border-radius: 12px !important;
@@ -241,7 +240,10 @@
 }
 
 .chart-tooltip {
-  font-family: "Microsoft YaHei", sans-serif;
+  max-width: min(200px, 56vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-family: var(--ui-font);
 }
 .tooltip-title {
   color: var(--primary-color);
@@ -249,7 +251,7 @@
   margin-bottom: 4px;
 }
 .tooltip-value {
-  color: var(--primary-color-light);
+  color: var(--text-color);
   font-size: 14px;
 }
 
@@ -419,8 +421,8 @@
 
 .zx-chip.is-active {
   border-color: var(--primary-color);
-  color: #ffffff;
-  background: var(--primary-color);
+  color: var(--palette-on-stamp);
+  background: var(--palette-stamp);
 }
 
 @media (max-width: 680px) {
@@ -473,37 +475,26 @@
   }
 }
 
-/* 手账的字体、页码与索引在四种主题下共用，纸色仍由当前主题决定。 */
-:root { --journal-display: "Songti SC", "Noto Serif CJK SC", "SimSun", Georgia, serif; }
-.journal-kicker, h1[data-journal-label]::before { display:block; color:var(--primary-color); font:600 11px/1.55 "Segoe UI",sans-serif; letter-spacing:.13em; }
-h1[data-journal-label]::before { content:attr(data-journal-label); margin-bottom:4px; }
-#app .app-main h1, #app .setup-header h1 { font-family:var(--journal-display); font-weight:700; }
-.journal-brand { display:flex; align-items:center; gap:10px; white-space:nowrap; color:var(--text-color); }
-.journal-brand b { font:700 20px/1.4 var(--journal-display); }.journal-brand small { display:block; font:600 9px/1.25 "Segoe UI",sans-serif;letter-spacing:.15em;color:var(--text-color-secondary); }
-.journal-seal { display:grid; place-items:center; width:36px;height:40px;border:2px solid currentColor;border-radius:4px;color:var(--primary-color);font:700 25px/1 var(--journal-display);transform:rotate(-5deg); }
-.journal-index { margin:11px 12px 3px; display:flex;align-items:baseline;gap:6px;font-size:11px;font-weight:600;color:var(--text-color-secondary);letter-spacing:.08em; }.journal-index span {color:var(--primary-color);font-family:Georgia,serif}
-.journal-index::after { content:"";height:1px;background:var(--border-color);flex:1;align-self:center; }
-.journal-empty-icon { display:inline-block; width:44px;height:38px;vertical-align:middle;object-fit:contain; }
-.journal-route { display:flex; flex-wrap:wrap; gap:8px 28px; margin:12px 0; padding:10px 14px; border-inline-start:3px solid var(--primary-color); background:var(--bg-color-hover); }.journal-route dt{font-size:12px;color:var(--text-color-secondary)}.journal-route dd{margin:2px 0 0;font-weight:600;color:var(--text-color)}
-html :is(button,a,input,textarea,summary,[tabindex]):focus-visible {outline:2px solid var(--primary-color);outline-offset:2px}
-@media (max-width:680px) { .el-message-box {max-width:calc(100vw - 24px)}.journal-route {gap:8px 16px} }
+.empty-art { display:inline-block; width:44px;height:38px;vertical-align:middle;object-fit:contain; }
+.console-route { display:flex; flex-wrap:wrap; gap:8px 28px; margin:12px 0; padding:10px 14px; border-inline-start:3px solid var(--primary-color); background:var(--bg-color-hover); }.console-route dt{font-size:12px;color:var(--text-color-secondary)}.console-route dd{margin:2px 0 0;font-weight:600;color:var(--text-color)}
+@media (max-width:680px) { .el-message-box {max-width:calc(100vw - 24px)}.console-route {gap:8px 16px} }
 @media (prefers-reduced-motion:reduce){#app .route-fade-enter-active,#app .title-slide-enter-active,#app .title-slide-leave-active {transition:none} }
 
 .el-form-item__label, .el-checkbox, .el-radio { color:var(--text-color-secondary); }
 @media(max-width:767px){
   .history-range-calendar.el-picker-panel {width:min(350px,calc(100vw - 20px));max-height:min(62vh,420px);overflow:auto;overscroll-behavior:contain;}
+  .history-range-calendar .el-picker-panel__body,.history-range-calendar .el-date-table td { min-width:0; }
   .history-range-calendar .el-date-range-picker__content {float:none;width:100%;padding:10px;}
   .history-range-calendar .el-date-range-picker__content.is-left {border-right:0;border-bottom:1px solid var(--border-color);}
 }
 
-/* 子页沿用手账分栏；收起列表不销毁正在编辑的表单。 */
-.pocket-return { display:none; }
+/* 收起列表不销毁正在编辑的表单。 */
+.pocket-return { display:none; align-items:center; min-height:44px; padding:0 12px; margin:0 0 8px; color:var(--primary-color); background:var(--bg-color); border:1px solid var(--border-color); border-radius:8px; cursor:pointer; }
+@container workspace (max-width:820px) {
+  .pocket-return { display:inline-flex; }
+}
 @media(max-width:767px) {
-  .pocket-return {display:inline-flex; align-items:center; min-height:44px; padding:0 12px; margin:0 0 8px; color:var(--primary-color); background:var(--bg-color); border:1px solid var(--border-color); border-radius:8px; cursor:pointer;}
   .route-surface { overscroll-behavior:contain; scroll-padding-bottom: max(12px,env(safe-area-inset-bottom)); }
   .route-surface :is(.zx-panel,.settings-band,.settings-section,.backup-section,.persona-layout) {min-width:0;max-width:100%;box-sizing:border-box;}
   .route-surface pre {max-width:100%;overflow-x:auto;}
-}
-@media(max-width:767px) {
-  .app-content:has(.editing-persona,.editing-provider) .pocket-spaces {display:none;}
 }

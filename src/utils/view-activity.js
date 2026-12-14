@@ -3,11 +3,18 @@ import { isBusinessNetworkFrozen, onBusinessNetworkChange } from "./restart-netw
 
 /** 统计视图仅在可见、在屏且网络可用时工作。 */
 export const observeViewActivity = (element, callback) => {
-  let inView = true
+  let inView = !window.IntersectionObserver
   let previous = null
+  let refresh = true
   const update = () => {
-    const active = hasValidAuthToken() && !document.hidden && inView && !isBusinessNetworkFrozen()
-    if (active !== previous) { previous = active; callback(active) }
+    const available = hasValidAuthToken() && !document.hidden && !isBusinessNetworkFrozen()
+    if (!available) refresh = true
+    const active = available && inView
+    if (active !== previous) {
+      previous = active
+      callback(active, refresh)
+      if (active) refresh = false
+    }
   }
   const observer = window.IntersectionObserver ? new IntersectionObserver(entries => {
     inView = entries.some(entry => entry.isIntersecting)

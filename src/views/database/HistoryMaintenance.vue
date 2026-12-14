@@ -3,7 +3,7 @@
     <header><el-button @click="refresh">刷新</el-button></header>
     <el-alert v-if="error && !errorArea" :title="error" type="error" :closable="false" />
     <template v-if="state">
-      <h3>01 查询和清理范围</h3>
+      <h3>查询和清理范围</h3>
       <p>时区：{{ state.timezone }}</p>
       <el-form class="history-filters" label-position="top" size="small">
         <el-form-item label="记录范围"><el-select v-model="form.scope"><el-option v-for="(v,k) in scopes" :key="k" :label="v" :value="k" /></el-select></el-form-item>
@@ -23,8 +23,11 @@
       <el-button type="primary" size="small" :disabled="!dateFilter" @click="browse(false)">查询最近记录</el-button>
       <el-alert v-if="error && errorArea === 'browse'" :title="error" type="error" :closable="false" />
       <div class="cleanup-zone">
-        <h3>02 手动清理</h3>
-        <el-radio-group v-model="form.action"><el-radio label="segments">清除消息段</el-radio><el-radio label="rows">删除整行记录</el-radio></el-radio-group>
+        <h3>手动清理</h3>
+        <el-radio-group v-model="form.action" aria-label="清理方式">
+          <el-radio label="segments">清除消息段</el-radio>
+          <el-radio label="rows">删除整行记录</el-radio>
+        </el-radio-group>
         <p v-if="form.action === 'segments'">清除图片等结构化内容，保留正文。</p>
         <p v-else class="cleanup-warning">删除整行会减少发言排行和累计数，插件无法再读取相应正文，且不会立即释放磁盘空间。</p>
         <el-button :disabled="!dateFilter" @click="preview">预览影响</el-button>
@@ -34,7 +37,7 @@
       <section v-if="searched" class="history-results" aria-label="查询结果">
         <h3>查询结果</h3>
         <p v-if="searched && !rows.length" class="history-empty"><img :src="recordsIcon" alt="">此范围内没有记录</p>
-        <el-table v-if="searched && rows.length" :data="rows" size="mini" empty-text="此范围内没有记录">
+        <el-table data-adaptive="" :cell-style="$tableLabel" v-if="searched && rows.length" :data="rows" size="mini" empty-text="此范围内没有记录">
           <el-table-column prop="create_time" label="时间" min-width="175" /><el-table-column prop="platform" label="平台" /><el-table-column prop="bot_id" label="存储 Bot ID" /><el-table-column prop="group_id" label="群 ID" /><el-table-column prop="user_id" label="用户 ID" /><el-table-column prop="message_id" label="平台消息 ID" />
           <el-table-column v-if="single" prop="plain_text" label="正文摘要" min-width="220" />
         </el-table>
@@ -53,7 +56,7 @@
         </el-form>
       </details>
       <h3>最近维护</h3>
-      <el-table :data="state.jobs" size="mini" empty-text="尚无运行记录">
+      <el-table data-adaptive="" :cell-style="$tableLabel" :data="state.jobs" size="mini" empty-text="尚无运行记录">
         <el-table-column label="来源"><template slot-scope="{row}">{{ row.slot === "auto" ? "定时" : "手动" }} · {{ row.operator }}</template></el-table-column>
         <el-table-column label="状态"><template slot-scope="{row}">{{ labels[row.status] || row.status }}</template></el-table-column>
         <el-table-column prop="updated" label="最近更新" min-width="175" /><el-table-column prop="last_success" label="最近成功" min-width="175" /><el-table-column prop="scanned" label="处理候选" /><el-table-column prop="cleared" label="已清段" /><el-table-column prop="deleted" label="已删行" />
@@ -64,11 +67,11 @@
 </template>
 <script>
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
-import { journalAsset } from "@/utils/workspaces"
+import { paletteAsset } from "@/utils/workspaces"
 export default {
   name: "HistoryMaintenance",
   data: () => ({
-    recordsIcon: journalAsset("records.svg"),
+    recordsIcon: paletteAsset("records.svg"),
     policyNote: "", errorArea: "", state: null, busy: false, error: "", ticket: null, rows: [], more: false, searched: false,
     policy: { rows: 0, segments: 30 },
     form: { scope: "all", legacy: false, bot: "", platform: "", target: "", sender: "all", range: "before", before: null, period: [], action: "segments" },
@@ -157,6 +160,14 @@ export default {
 .history-filters { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px 14px;margin:10px 0 12px; }
 .history-filters ::v-deep .el-form-item { margin:0;min-width:0 }.history-filters ::v-deep .el-form-item__label {padding-bottom:2px;line-height:20px}
 .history-filters ::v-deep .el-select,.history-filters ::v-deep .el-date-editor {width:100%}
-.cleanup-zone {margin-top:16px;padding:12px 0;border-block:1px dashed var(--border-color)}.cleanup-zone h3 {margin:0}.cleanup-zone .el-radio-group {display:block;margin-top:8px}.cleanup-zone p {font-size:13px;margin:6px 0 10px}.cleanup-zone p.cleanup-warning {color:var(--warning-color)}.browse-more-error {margin:10px 0}
+.cleanup-zone .el-radio-group { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.cleanup-zone .el-radio { display:flex; align-items:center; margin:0; padding:8px 12px; border:1px solid var(--border-color); border-radius:11px; }
+.cleanup-zone .el-radio:is(:focus-visible,:hover) { border-color:var(--primary-color); }
+.cleanup-zone .el-radio.is-checked { background:var(--palette-tint); border-color:var(--primary-color); }
+@media(pointer:coarse),(max-width:699px) {
+  .cleanup-zone .el-radio-group { display:grid; max-width:380px; }
+  .cleanup-zone .el-radio { min-height:44px; }
+}
+.cleanup-zone {margin-top:16px;padding:12px 0;border-block:1px dashed var(--border-color)}.cleanup-zone h3 {margin:0}.cleanup-zone p {font-size:13px;margin:6px 0 10px}.cleanup-zone p.cleanup-warning {color:var(--warning-color)}.browse-more-error {margin:10px 0}
 @media(max-width:767px){.history{padding:12px}.history h3{margin-top:14px}.history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.history-filters :is(.range-mode,.date-field){grid-column:1/-1}.cleanup-zone h3{margin-top:0}.history header{align-items:start;gap:6px}.history header h2{font-size:16px}.history header p{font-size:13px}.history header>.el-button{padding:8px 10px}}
 </style>

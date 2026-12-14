@@ -1,5 +1,6 @@
 <template>
   <el-dialog
+    append-to-body
     title="修改管理员密码"
     :visible.sync="dialogVisible"
     width="460px"
@@ -149,7 +150,7 @@ export default {
   gap: 6px;
 }
 .password-rules li.met {
-  color: #3b9d68;
+  color: var(--success-color);
 }
 @media (max-width: 520px) {
   .password-rules {
@@ -157,7 +158,6 @@ export default {
   }
   ::v-deep .account-security-dialog {
     width: calc(100% - 24px) !important;
-    margin-top: 8vh !important;
   }
 }
 </style>

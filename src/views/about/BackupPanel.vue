@@ -47,7 +47,7 @@
       </div>
     </article>
 
-    <el-dialog title="导出备份" :visible.sync="dialog" custom-class="backup-dialog" top="5vh" width="min(600px, 94vw)" :close-on-click-modal="false">
+    <el-dialog title="导出备份" :visible.sync="dialog" custom-class="backup-dialog" append-to-body width="min(600px, 94vw)" :close-on-click-modal="false">
       <p v-if="scanning" role="status"><i class="el-icon-loading"></i> 正在统计文件与依赖…</p>
       <template v-else-if="scan">
         <h3>备份内容</h3>
@@ -471,25 +471,24 @@ export default {
 </script>
 
 <style scoped>
-::v-deep .backup-dialog { display: flex; flex-direction: column; max-height: 90vh; margin-bottom: 0; }
-::v-deep .backup-dialog .el-dialog__body { overflow-y: auto; min-height: 0; padding-top: 4px; }
-.backup-section { padding: 28px 0; border-top: 1px solid #dce2e8; color: #35424d; }
+::v-deep .backup-dialog .el-dialog__body { padding-top: 4px; }
+.backup-section { padding: 28px 0; border-top: 1px solid var(--border-color-light); color: var(--text-color); }
 .backup-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .backup-heading h2 { font-size: 21px; margin: 0 0 6px; }
-.backup-heading span, .backup-empty, .backup-hint, .backup-item > span, small { color: #64717c; font-size: 13px; }
+.backup-heading span, .backup-empty, .backup-hint, .backup-item > span, small { color: var(--text-color-secondary); font-size: 13px; }
 .backup-section > .el-alert, .backup-progress, .backup-upload { margin-bottom: 12px; }
 .backup-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .backup-heading-actions .el-button { margin-left: 0; }
-.backup-restore { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-left: 3px solid #409eff; background: #f4f8fd; padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
-.backup-restore p { margin: 4px 0 0; font-size: 13px; color: #64717c; overflow-wrap: anywhere; }
-.backup-restore.is-success { border-color: #67c23a; background: #f3faef; }
-.backup-restore.is-warning { border-color: #e6a23c; background: #fdf8ef; }
-.backup-restore.is-error { border-color: #f56c6c; background: #fdf2f2; }
-.backup-restore p.is-warning { color: #a8662a; }
-.backup-restore p.is-error { color: #c45656; }
-.backup-source.is-unsupported { color: #a8662a; }
+.backup-restore { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; --restore-ink: var(--info-color); border-left: 3px solid var(--restore-ink); background: color-mix(in srgb, var(--restore-ink) 8%, var(--palette-paper)); padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
+.backup-restore p { margin: 4px 0 0; font-size: 13px; color: var(--text-color-secondary); overflow-wrap: anywhere; }
+.backup-restore.is-success { --restore-ink:var(--success-color); }
+.backup-restore.is-warning { --restore-ink:var(--warning-color); }
+.backup-restore.is-error { --restore-ink:var(--danger-color); }
+.backup-restore p.is-warning { color: var(--warning-color); }
+.backup-restore p.is-error { color: var(--danger-color); }
+.backup-source.is-unsupported { color: var(--warning-color); }
 .backup-progress { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
-.backup-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; border-bottom: 1px solid #e2e7eb; padding: 12px 0; font-size: 14px; }
+.backup-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; border-bottom: 1px solid var(--border-color-light); padding: 12px 0; font-size: 14px; }
 .backup-item > div:first-child { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
 .backup-item-actions { grid-row: 1 / span 2; grid-column: 2; }
 .backup-dialog h3 { font-size: 15px; margin: 18px 0 6px; }
@@ -500,10 +499,10 @@ export default {
 .backup-deps { max-height: 260px; overflow-y: auto; padding-right: 6px; }
 .backup-deps-actions { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .backup-deps-actions .el-button { margin-left: 0; }
-.backup-dep-summary { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; color: #64717c; font-size: 13px; }
-.backup-dep-group h4 { font-size: 13px; margin: 12px 0 6px; color: #35424d; }
+.backup-dep-summary { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; color: var(--text-color-secondary); font-size: 13px; }
+.backup-dep-group h4 { font-size: 13px; margin: 12px 0 6px; color: var(--text-color); }
 .backup-source { display: block; overflow-wrap: anywhere; }
-.backup-warning { color: #a8662a; font-size: 13px; margin-top: 8px; }
+.backup-warning { color: var(--warning-color); font-size: 13px; margin-top: 8px; }
 @media (max-width: 600px) {
   .backup-section { padding: 22px 0; }
   .backup-restore { flex-direction: column; align-items: flex-start; }

@@ -1,9 +1,7 @@
 <template>
-  <section class="store-shell">
+  <section class="store-shell" @click.capture="focusAction">
     <header class="store-header">
-      <div>
-        <h1 data-journal-label="03 / CATALOGUE">发现插件</h1>
-      </div>
+      <strong>真寻插件</strong>
       <el-button icon="el-icon-refresh" :loading="loading" @click="loadPlugins(true)">检查更新</el-button>
     </header>
 
@@ -56,7 +54,9 @@
       <div v-else-if="pagedPlugins.length" class="plugin-grid">
         <article v-for="plugin in pagedPlugins" :key="plugin.store_key || plugin.id" class="plugin-card">
           <div class="plugin-card__head">
-            <span class="plugin-avatar" :style="{ '--hue': avatarHue(plugin) }" aria-hidden="true">{{ (plugin.name || plugin.module || "?").slice(0, 1) }}</span>
+            <span class="plugin-avatar" :style="{ '--hue': avatarHue(plugin) }" aria-hidden="true">
+              <palette-icon :name="coverIcon(plugin)" :size="30" />
+            </span>
             <div class="plugin-title">
               <el-tooltip :content="plugin.name" placement="top"><h2>{{ plugin.name }}</h2></el-tooltip>
               <span>{{ plugin.module }}</span>
@@ -115,13 +115,13 @@
         </article>
       </div>
       <div v-else-if="!loading && !error" class="empty-state">
-        <img :src="searchIcon" alt="" class="journal-empty-icon"><h2>{{ plugins.length ? "没有符合条件的插件" : "暂无插件" }}</h2>
+        <img :src="searchIcon" alt="" class="empty-art"><h2>{{ plugins.length ? "没有符合条件的插件" : "暂无插件" }}</h2>
       </div>
     </div>
 
     <el-pagination v-if="filteredPlugins.length > pageSize" class="store-pagination" background layout="prev, pager, next" :current-page.sync="page" :page-size="pageSize" :total="filteredPlugins.length" />
 
-    <el-drawer :visible.sync="drawerVisible" :title="selectedPlugin ? selectedPlugin.name : '插件详情'" :size="drawerSize" append-to-body>
+    <el-drawer :visible.sync="drawerVisible" :title="selectedPlugin ? selectedPlugin.name : '插件详情'" size="min(520px, 92vw)" append-to-body>
       <div v-if="selectedPlugin" class="detail-drawer">
         <div class="detail-module">{{ selectedPlugin.module }}</div>
         <h3>简介</h3><p>{{ selectedPlugin.description || "暂无简介" }}</p>
@@ -137,7 +137,8 @@
 <script>
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { newOperationId, reasonText, rememberPluginOperation, storeOperationResult } from "@/utils/plugin-operation"
-import { journalAsset } from "@/utils/workspaces"
+import { paletteAsset } from "@/utils/workspaces"
+import { focusAction } from "@/utils/panel-focus"
 
 const compareVersion = (left, right) => {
   const parts = (value) => String(value || "").split(/[.+-]/).map((item) => (/^\d+$/.test(item) ? Number(item) : item))
@@ -158,7 +159,7 @@ export default {
   data() {
     let source = "auto"
     try { source = localStorage.getItem("zhenxun_plugin_download_source") || "auto" } catch (_) { /* Storage may be disabled. */ }
-    return { searchIcon: journalAsset("search.svg"), downloadSource: ["auto", "ali", "git"].includes(source) ? source : "auto", plugins: [], loading: false, error: "", search: "", statusFilter: "all", typeFilter: "all", sortBy: "default", filtersOpen: false, page: 1, pageSize: 24, actionId: null, actionType: "", pendingActionKey: "", drawerVisible: false, selectedPlugin: null }
+    return { searchIcon: paletteAsset("search.svg"), downloadSource: ["auto", "ali", "git"].includes(source) ? source : "auto", plugins: [], loading: false, error: "", search: "", statusFilter: "all", typeFilter: "all", sortBy: "default", filtersOpen: false, page: 1, pageSize: 24, actionId: null, actionType: "", pendingActionKey: "", drawerVisible: false, selectedPlugin: null }
   },
   computed: {
     pluginOperation() { return this.$store.state.pluginOperation },
@@ -181,11 +182,11 @@ export default {
      */
     activeFilterCount() { return [this.statusFilter !== "all", this.typeFilter !== "all", this.sortBy !== "default", this.downloadSource !== "auto"].filter(Boolean).length },
     pagedPlugins() { const start = (this.page - 1) * this.pageSize; return this.filteredPlugins.slice(start, start + this.pageSize) },
-    drawerSize() { return window.innerWidth <= 680 ? "92%" : "520px" },
   },
   watch: { search() { this.page = 1 }, statusFilter() { this.page = 1 }, typeFilter() { this.page = 1 }, sortBy() { this.page = 1 } },
   mounted() { this.loadPlugins() },
   methods: {
+    focusAction,
     reasonText,
     saveDownloadSource() {
       try { localStorage.setItem("zhenxun_plugin_download_source", this.downloadSource) } catch (_) { /* Optional preference. */ }
@@ -201,6 +202,10 @@ export default {
       let hash = 0
       for (let index = 0; index < text.length; index++) hash = (hash * 31 + text.charCodeAt(index)) % 360
       return hash
+    },
+    coverIcon(plugin) {
+      const icons = ["box", "plug", "ai", "bot", "book", "msg", "chart", "terminal"]
+      return icons[this.avatarHue(plugin) % icons.length]
     },
     repositoryUrl(plugin) { return plugin.github_url || plugin.ali_url || "" },
     openRepository(plugin) { window.open(this.repositoryUrl(plugin), "_blank", "noopener,noreferrer") },
@@ -336,17 +341,20 @@ export default {
 .store-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .store-header h1 { margin: 0; font-size: 24px; }.store-header p { margin: 5px 0 0; color: var(--text-color-secondary); }
 .store-toolbar { display: grid; grid-template-columns: minmax(240px, 1fr) 150px 150px 150px 230px; gap: 10px; margin-bottom: 16px; }
-.store-content { min-height: 260px; }.plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
-.plugin-card { display: flex; min-width: 0; flex-direction: column; padding: 14px 16px 10px; border: 1px solid var(--border-color-light); border-radius: 12px; background: var(--bg-color-secondary); transition: border-color 0.15s, box-shadow 0.15s; }
+.store-content { min-height: 260px; }.plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%,320px), 1fr)); gap: 14px; }
+.plugin-card { display: flex; min-width: 0; flex-direction: column; padding: 14px 16px 10px; border: 1px solid var(--border-color-light); border-radius: 17px; background: var(--bg-color-secondary); transition: border-color 0.15s, box-shadow 0.15s; }
 .plugin-card:hover { border-color: var(--border-color); box-shadow: var(--card-shadow); }
 .plugin-card.is-skeleton { gap: 10px; }.skeleton-head { display: flex; align-items: center; gap: 12px; }.skeleton-head > div { display: flex; flex: 1; flex-direction: column; gap: 6px; }.skeleton-avatar { width: 40px; height: 40px; border-radius: 10px; }.skeleton-title { width: 45%; height: 16px; }.skeleton-module { width: 30%; }.skeleton-line { width: 92%; }.skeleton-line.is-short { width: 60%; }
 .skeleton-meta { display: flex; gap: 10px; }.skeleton-meta .zx-skeleton { width: 56px; }.skeleton-action { width: 72px; height: 28px; margin-top: 4px; margin-left: auto; }
 .plugin-card__head { display: flex; min-width: 0; align-items: center; gap: 12px; }.plugin-title { flex: 1; min-width: 0; }
 .plugin-card__head .el-tag { flex: none; align-self: flex-start; }
-.plugin-avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; color: hsl(var(--hue) 62% 48%); background: hsl(var(--hue) 75% 55% / 0.14); font-size: 18px; font-weight: 600; }
-[data-theme="dark"] .plugin-avatar, [data-theme="one-dark"] .plugin-avatar { color: hsl(var(--hue) 70% 70%); background: hsl(var(--hue) 60% 60% / 0.18); }
-[data-theme="dark"] .plugin-actions .el-button--default, [data-theme="one-dark"] .plugin-actions .el-button--default { border-color: var(--border-color); color: var(--text-color); background: var(--bg-color-secondary); }
-[data-theme="dark"] .plugin-actions .el-button--default:hover, [data-theme="one-dark"] .plugin-actions .el-button--default:hover { border-color: var(--primary-color); color: var(--primary-color); }
+.plugin-avatar {
+  display:grid; place-items:center; flex:none; width:52px; aspect-ratio:1; border-radius:16px;
+  --wash:hsl(var(--hue) 74% 72%); color:var(--text-color);
+  background:radial-gradient(circle at 85% 18%,var(--wash) 2px,transparent 3px),linear-gradient(135deg,hsl(var(--hue) 85% 68% / .28),var(--bg-color));
+}
+[data-theme="dark"] .plugin-actions .el-button--default{ border-color: var(--border-color); color: var(--text-color); background: var(--bg-color-secondary); }
+[data-theme="dark"] .plugin-actions .el-button--default:hover{ border-color: var(--primary-color); color: var(--primary-color); }
 .plugin-title h2 { margin: 0; overflow: hidden; color: var(--text-color); font-size: 15px; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-title span, .detail-module { color: var(--text-color-secondary); font-family: Consolas, monospace; font-size: 12px; }
@@ -365,10 +373,10 @@ export default {
 .empty-state { min-height: 300px; flex-direction: column; }.empty-state i { font-size: 34px; }.empty-state h2, .empty-state p { margin: 0; }.store-pagination { margin-top: 20px; text-align: center; }
 .detail-drawer { padding: 0 22px 24px; color: var(--text-color); }.detail-drawer h3 { margin: 22px 0 8px; font-size: 14px; }.detail-drawer p, .detail-drawer pre { margin: 0; color: var(--text-color-secondary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }.detail-drawer a { word-break: break-all; }
 @media (max-width: 1180px) { .store-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 680px) { .store-shell { padding: 14px; }.store-header { align-items: flex-start; }.plugin-grid { grid-template-columns: 1fr; } }
+@container workspace (max-width: 680px) { .store-shell { padding: 14px; }.store-header { align-items: flex-start; }.plugin-grid { grid-template-columns: 1fr; } }
 .store-filters { display: contents; }.filter-toggle { display: none; }
 .filter-count { display: inline-block; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; color: #fff; background: var(--primary-color); font-size: 11px; line-height: 18px; text-align: center; box-sizing: border-box; }
-@media (max-width: 767px) {
+@container workspace (max-width: 768px) {
   .store-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
   .filter-toggle { display: inline-block; margin-left: 0; }
   .filter-toggle.is-open { border-color: var(--primary-color); color: var(--primary-color); }
@@ -376,8 +384,4 @@ export default {
   .store-filters.is-open { display: grid; }
   .store-filters .download-source { grid-column: 1 / -1; }
 }
-.plugin-card__head { border-bottom:1px dashed var(--border-color); padding-bottom:10px; }
-.store-shell .plugin-avatar { width:64px;height:44px;position:relative;padding-left:8px;border:1px solid currentColor;border-radius:3px;font:700 22px/1 var(--journal-display);background-image:repeating-linear-gradient(135deg,transparent 0 5px,hsl(var(--hue) 38% 55% / 0.1) 5px 6px); }
-.store-shell .plugin-avatar::before {content:"";position:absolute;inset:4px auto 4px 6px;border-left:1px dashed currentColor}
-@media(max-width:560px){.store-shell .plugin-avatar{width:48px;height:36px;font-size:18px}}
 </style>

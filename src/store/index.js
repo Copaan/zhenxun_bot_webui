@@ -150,7 +150,7 @@ export default new Vuex.Store({
         chatObj[data.chatId].msgList.push(data.obj)
         chatObj[data.chatId].time = Date.now()
 
-        if (data.chatId != state._chatId) {
+        if (!data.obj.isSelf && data.chatId !== state._chatId) {
           chatObj[data.chatId].unreadCount += 1
         }
         if (chatObj[data.chatId].msgList.length > 50) {

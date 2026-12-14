@@ -59,7 +59,7 @@
         </div>
         <small class="muted">支持 {{ status.types.join(" ") }}，单个文件不超过 30MB。</small>
 
-        <el-table v-loading="docsLoading" :data="docs" size="small" empty-text="还没有文档" class="docs">
+        <el-table data-adaptive="" :cell-style="$tableLabel" v-loading="docsLoading" :data="docs" size="small" empty-text="还没有文档" class="docs">
           <el-table-column label="文件" min-width="200"><template #default="{ row }"><span class="wrap">{{ row.filename }}</span></template></el-table-column>
           <el-table-column label="大小" width="90"><template #default="{ row }">{{ formatSize(row.size) }}</template></el-table-column>
           <el-table-column label="状态" min-width="160">
@@ -70,7 +70,7 @@
             </template>
           </el-table-column>
           <el-table-column label="上传时间" width="160"><template #default="{ row }">{{ formatTime(row.created_at) }}</template></el-table-column>
-          <el-table-column label="操作" width="110" fixed="right">
+          <el-table-column label="操作" width="110">
             <template #default="{ row }">
               <el-button type="text" size="mini" :disabled="row.status !== 'ready'" @click="openChunks(row)">分块</el-button>
               <el-button v-if="row.status === 'failed' && row.kind !== 'source'" type="text" size="mini" @click="retryDoc(row)">重试</el-button>

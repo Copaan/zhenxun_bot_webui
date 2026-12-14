@@ -23,7 +23,7 @@
               <div v-for="(item, index) in arrayValue" :key="index" class="direct-list-item">
                 <el-select v-if="simpleItem.enum" :value="item" :aria-label="`${label} 第 ${index + 1} 项`" @input="updateItem(index, $event)"><el-option v-for="option in simpleItem.enum" :key="String(option)" :value="option" :label="String(option)" /></el-select>
                 <el-switch v-else-if="simpleItem.type === 'boolean'" :value="item === true" :aria-label="`${label} 第 ${index + 1} 项`" @input="updateItem(index, $event)" />
-                <el-input-number v-else-if="['number','integer'].includes(simpleItem.type)" :value="item" :precision="simpleItem.type === 'integer' ? 0 : undefined" :min="simpleItem.minimum" :max="simpleItem.maximum" :aria-label="`${label} 第 ${index + 1} 项`" controls-position="right" @change="updateItem(index, $event)" />
+                <el-input-number v-else-if="['number','integer'].includes(simpleItem.type)" :value="item" :precision="simpleItem.type === 'integer' ? 0 : undefined" :min="simpleItem.minimum" :max="simpleItem.maximum" :aria-label="`${label} 第 ${index + 1} 项`" @change="updateItem(index, $event)" />
                 <el-input v-else :value="item" :aria-label="`${label} 第 ${index + 1} 项`" :placeholder="item === '' ? '空字符串（有效值）' : ''" :show-password="secret" autocomplete="off" @input="updateItem(index, $event)" />
                 <el-button type="text" icon="el-icon-delete" :aria-label="`删除第 ${index + 1} 项`" @click="removeItem(index)" />
               </div>
@@ -37,7 +37,7 @@
             <el-option v-for="option in options" :key="String(option.value)" :value="option.value" :label="option.label" />
           </el-select>
           <div v-else-if="type === 'boolean'" class="switch-control"><el-switch :id="controlId" :value="displayValue === true" :aria-label="label" @input="emitValue" /><span>{{ value === null ? 'null' : displayValue === true ? '开启' : '关闭' }}</span></div>
-          <div v-else-if="['number', 'integer'].includes(type)" class="number-control"><el-input-number :id="controlId" :value="value == null ? undefined : value" :placeholder="placeholder" :precision="type === 'integer' ? 0 : undefined" :min="resolved.minimum" :max="resolved.maximum" controls-position="right" @change="emitValue" /><span v-if="ui.unit">{{ ui.unit }}</span></div>
+          <div v-else-if="['number', 'integer'].includes(type)" class="number-control"><el-input-number :id="controlId" :value="value == null ? undefined : value" :placeholder="placeholder" :precision="type === 'integer' ? 0 : undefined" :min="resolved.minimum" :max="resolved.maximum" @change="emitValue" /><span v-if="ui.unit">{{ ui.unit }}</span></div>
           <span v-else-if="type === 'null'" class="setting-readonly">null</span>
           <el-input v-else :id="controlId" :value="value == null ? '' : value" :placeholder="placeholder" :type="ui.component === 'textarea' ? 'textarea' : 'text'" :show-password="ui.component !== 'textarea' && secret" autocomplete="off" :autosize="{ minRows: 3, maxRows: 8 }" @input="emitValue" />
         </div>
@@ -163,5 +163,6 @@ export default {
 @media(max-width:768px) { .settings-field,.settings-field.is-nested { grid-template-columns:minmax(0,1fr); gap:12px; padding:19px 0; }.setting-structure { padding-left:10px; }.setting-info p { margin-bottom:0; } }
 </style>
 <style>
-.settings-object-dialog.el-dialog { max-width:calc(100vw - 24px); margin-top:5vh!important; border-radius:14px; display:flex; flex-direction:column; max-height:90vh; }.settings-object-dialog .el-dialog__body { overflow-y:auto; min-height:0; padding:12px 24px 24px; }.settings-object-dialog .el-dialog__footer { border-top:1px solid var(--border-color-light,#edf0f3); }.settings-object-dialog .el-dialog__header { padding:24px; }.settings-object-dialog .el-dialog__headerbtn { top:24px; }
+.settings-object-dialog .el-dialog__body { padding:12px 24px 24px; }
+.settings-object-dialog .el-dialog__footer { border-top:1px solid var(--border-color-light); }
 </style>

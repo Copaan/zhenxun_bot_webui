@@ -1,7 +1,7 @@
 <template>
   <div class="data-page" v-loading="loading">
     <header class="page-header">
-      <div><h1 data-journal-label="05 / DATA">{{ section === 'history' ? '聊天记录' : '数据库与缓存' }}</h1></div>
+      <div><h1>{{ section === 'history' ? '聊天记录' : '数据库与缓存' }}</h1></div>
       <el-button v-if="section === 'runtime'" icon="el-icon-refresh" @click="loadRuntime">重新检查</el-button>
     </header>
 
@@ -39,9 +39,9 @@
         <el-radio-button label="REDIS">REDIS</el-radio-button>
       </el-radio-group>
       <el-form v-if="cache.mode === 'REDIS'" label-position="top" class="form-grid redis-form">
-        <el-form-item label="Redis 主机"><el-input v-model="cache.host" /></el-form-item>
-        <el-form-item label="端口"><el-input-number v-model="cache.port" :min="1" :max="65535" controls-position="right" /></el-form-item>
-        <el-form-item label="密码" class="wide"><el-input v-model="cache.password" autocomplete="new-password" placeholder="无密码可留空" show-password /></el-form-item>
+        <el-form-item label="Redis 主机"><el-input v-model="cache.host" label="Redis 主机" /></el-form-item>
+        <el-form-item label="端口"><el-input-number v-model="cache.port" label="Redis 端口" :min="1" :max="65535" controls-position="right" /></el-form-item>
+        <el-form-item label="密码" class="wide"><el-input v-model="cache.password" label="Redis 密码" autocomplete="new-password" placeholder="无密码可留空" show-password /></el-form-item>
       </el-form>
       <div v-if="runtimeCacheMode === 'REDIS' && runtime.cache.redis" class="metric-row">
         <span>Redis 键数 <strong>{{ formatNumber(runtime.cache.redis.dbsize) }}</strong></span>
@@ -59,7 +59,7 @@
         <div class="metric"><span>淘汰</span><strong>{{ boundedTotals.evictions }}</strong></div>
         <div class="metric"><span>过期</span><strong>{{ boundedTotals.expirations }}</strong></div>
       </div>
-      <el-table :data="runtimeCacheRows" size="small" class="runtime-table">
+      <el-table data-adaptive="" :cell-style="$tableLabel" :data="runtimeCacheRows" size="small" class="runtime-table">
         <el-table-column prop="name" label="缓存" min-width="120" />
         <el-table-column prop="entry_count" label="条目" width="90" />
         <el-table-column label="状态" width="100"><template slot-scope="scope"><el-tag size="mini" :type="scope.row.has_error ? 'danger' : scope.row.loaded ? 'success' : 'info'">{{ scope.row.has_error ? "异常" : scope.row.loaded ? "已加载" : "未加载" }}</el-tag></template></el-table-column>
@@ -247,7 +247,9 @@ export default {
 .settings-band { margin-bottom: 14px; padding: 18px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.section-heading h2 { font-size: 18px; }.mode-selector { margin: 18px 0 14px; }.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }.form-grid .wide { grid-column: 1 / -1; }.form-grid ::v-deep .el-input-number { width: 100%; }.metric-row { justify-content: flex-start; margin-top: 10px; color: var(--text-color-secondary); }.metric-row span { padding-right: 22px; }
 .metrics-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }.metric { min-width: 0; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; }.metric span { display: block; overflow: hidden; color: var(--text-color-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }.metric strong { display: block; margin-top: 5px; font-size: 20px; }.runtime-table { margin-bottom: 14px; }.cache-actions { justify-content: flex-start; flex-wrap: wrap; }
 .save-bar { position: sticky; bottom: 0; z-index: 3; padding: 12px 0; border-top: 1px solid var(--border-color); background: var(--bg-color-secondary); }.save-bar span { margin-right: auto; color: var(--text-color-secondary); font-size: 12px; }.inline-error { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--el-color-danger-light-7); border-radius: 5px; color: var(--el-color-danger); background: var(--el-color-danger-light-9); }.status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--border-color); border-radius: 5px; color: var(--text-color-secondary); font-size: 12px; white-space: nowrap; }.status-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--el-color-info); }.status-pill.is-ok i { background: var(--el-color-success); }.status-pill.is-error i { background: var(--el-color-danger); }.status-pill em { font-style: normal; }
-@media (max-width: 1050px) { .metrics-grid { grid-template-columns: repeat(3, 1fr); } }@media (max-width: 680px) { .data-page { padding: 12px; }.page-header, .section-heading { align-items: flex-start; }.form-grid { grid-template-columns: 1fr; }.form-grid .wide { grid-column: auto; }.mode-selector { display: flex; overflow-x: auto; }.metrics-grid { grid-template-columns: repeat(2, 1fr); }.save-bar { flex-wrap: wrap; }.save-bar span { width: 100%; } }
+@media (max-width: 1050px) { .metrics-grid { grid-template-columns: repeat(3, 1fr); } }@media (max-width: 680px) { .data-page { padding: 12px; }.page-header, .section-heading { align-items: flex-start; }.form-grid { grid-template-columns: 1fr; }.form-grid .wide { grid-column: auto; }.mode-selector { display:flex; width:100%; }
+.mode-selector ::v-deep .el-radio-button { flex:1; min-width:0; }
+.mode-selector ::v-deep .el-radio-button__inner { width:100%; padding-inline:4px; }.metrics-grid { grid-template-columns: repeat(2, 1fr); }.save-bar { flex-wrap: wrap; }.save-bar span { width: 100%; } }
 .database-mode-grid { display: none; }
 @media (max-width: 767px) { .database-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 16px 0 6px; }.database-mode-grid .zx-chip { justify-content: center; height: 36px; min-width: 0; border-radius: 6px; font-family: inherit; font-size: 13px; white-space: nowrap; }.database-tabs ::v-deep > .el-tabs__header { display: none; } }
 </style>

@@ -1,7 +1,7 @@
 <template>
   <section class="bot-required-state" :class="`is-${state}`">
     <div class="state-icon" aria-hidden="true">
-      <img v-if="state === 'empty'" :src="offlineIcon" class="journal-empty-icon" alt=""><i v-else :class="iconClass"></i>
+      <img v-if="state === 'empty'" :src="offlineIcon" class="empty-art" alt=""><i v-else :class="iconClass"></i>
     </div>
     <h1>{{ title }}</h1>
     <p v-if="description">{{ description }}</p>
@@ -28,13 +28,13 @@
 </template>
 
 <script>
-import { journalAsset } from "@/utils/workspaces"
+import { paletteAsset } from "@/utils/workspaces"
 
 export default {
   name: "BotRequiredState",
   data() {
     return {
-      offlineIcon: journalAsset("offline.svg"),
+      offlineIcon: paletteAsset("offline.svg"),
     }
   },
   props: {

@@ -5,7 +5,7 @@
         <div class="brand-block">
           <img :src="mahiroArt" alt="真寻" class="brand-logo" />
           <div>
-            <p class="brand-kicker">接入手账 / SETUP</p>
+            <p class="brand-kicker">真寻 Bot</p>
             <h1>首次配置</h1>
           </div>
         </div>
@@ -211,7 +211,6 @@
         <div class="step-body">
           <section v-show="currentStep.key === 'basic'" class="step-section">
             <div class="step-intro">
-              <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>基本信息</h2>
             </div>
             <el-form :model="account" label-position="top">
@@ -245,7 +244,6 @@
 
           <section v-show="currentStep.key === 'account'" class="step-section">
             <div class="step-intro">
-              <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>WebUI 管理员</h2>
             </div>
             <el-form ref="accountForm" :model="account" label-position="top">
@@ -286,7 +284,6 @@
 
           <section v-show="currentStep.key === 'services'" class="step-section">
             <div class="step-intro">
-              <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>数据库与缓存</h2>
             </div>
 
@@ -353,7 +350,6 @@
 
           <section v-show="currentStep.key === 'network'" class="step-section">
             <div class="step-intro">
-              <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>监听地址</h2>
               <p>同时决定 WebUI 与协议端（反向 WS）能否从其他设备连接。</p>
             </div>
@@ -399,7 +395,6 @@
 
           <section v-show="currentStep.key === 'review'" class="step-section review-section">
             <div class="step-intro">
-              <span class="section-number">{{ String(step + 1).padStart(2, '0') }}</span>
               <h2>检查并启动</h2>
             </div>
             <div class="checklist">
@@ -457,7 +452,7 @@ import { confirmAndRestart } from "@/utils/restart-flow"
 import { startRestartRecovery } from "@/utils/restart-recovery"
 import DisplayAddress from "@/components/system/DisplayAddress.vue"
 import DatabaseFields from "@/components/system/DatabaseFields.vue"
-import { journalAsset } from "@/utils/workspaces"
+import { paletteAsset } from "@/utils/workspaces"
 
 const RESTART_RECEIPT_KEY = "zhenxunSetupRestartReceipt"
 const RESTART_TARGETS_KEY = "zhenxunSetupRestartTargets"
@@ -500,7 +495,7 @@ export default {
   components: { DisplayAddress, DatabaseFields, ProbeResult },
   data() {
     return {
-      mahiroArt: journalAsset("mahiro.svg"),
+      mahiroArt: paletteAsset("setup.jpg"),
       initializing: true,
       serverState: "unconfigured",
       claimed: false,
@@ -1118,15 +1113,20 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.setup-shell { display: flex; height: 100%; min-height: 0; padding: 32px 20px; overflow: hidden; background: var(--bg-color); color: var(--text-color); }
-.setup-workspace { display: flex; width: min(960px, 100%); height: min(860px, 100%); min-height: 0; margin: auto; flex-direction: column; overflow: hidden; background: var(--bg-color-secondary); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 18px 54px rgba(61, 66, 84, 0.1); }
-.setup-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 24px 32px; border-bottom: 1px solid var(--border-color-light); }
+.setup-shell {
+  --gutter: 20px;
+  display:flex; height:100%; min-height:0; overflow:hidden; background:var(--bg-color); color:var(--text-color);
+  padding-block:max(var(--gutter),env(safe-area-inset-top)) max(var(--gutter),env(safe-area-inset-bottom));
+  padding-inline:max(var(--gutter),env(safe-area-inset-left)) max(var(--gutter),env(safe-area-inset-right));
+}
+.setup-workspace { display: flex; width: min(960px, 100%); height: min(860px, 100%); min-height: 0; margin: auto; flex-direction: column; overflow: hidden; background: var(--bg-color-secondary); border: 1px solid var(--border-color); border-radius: 22px; box-shadow:var(--palette-shadow); }
+.setup-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; padding: 14px 32px; border-bottom: 1px solid var(--border-color-light); background:linear-gradient(105deg,var(--palette-tint),var(--palette-paper)); }
 .setup-header-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-left: 16px; }
 .brand-block { display: flex; align-items: center; gap: 18px; }
-.brand-logo { width: 48px; height: 52px; object-fit: contain; }
+.brand-logo { width:68px; height:68px; border-radius:50%; object-fit:cover; object-position:center top; }
 .brand-kicker { margin: 0 0 2px; color: var(--primary-color); font-size: 11px; font-weight: 800; }
 h1, h2, p { margin: 0; }
-h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
+h1 { font:normal 28px/1.3 var(--palette-display); }
 .brand-block p:last-child, .step-intro p, .claim-copy p { margin-top: 5px; color: var(--text-color-secondary); line-height: 1.7; }
 .state-badge { padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 4px; color: var(--primary-color); background: var(--bg-color-hover); font-size: 12px; }
 .claim-layout { display: grid; min-height: 0; flex: 1 1 auto; grid-template-columns: 1.1fr 0.9fr; gap: 56px; align-items: center; padding: 64px 72px; overflow-y: auto; }
@@ -1211,14 +1211,14 @@ h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
 .inline-result { margin: 10px 0; font-size: 13px; }
 .setup-actions { z-index: 2; display: grid; flex: 0 0 auto; grid-template-columns: 120px 1fr 150px; gap: 12px; padding: 18px 56px 24px; border-top: 1px solid var(--border-color-light); background: var(--bg-color-secondary); box-shadow: 0 -8px 20px rgba(61, 66, 84, 0.04); }
 .setup-actions .el-button { min-height: 40px; min-width: 0; white-space: normal; line-height: 1.5; }
-.final-action { min-height: 40px; border: 1px solid var(--journal-stamp, var(--primary-color)); border-radius: 4px 8px 8px 4px; color: var(--journal-on-stamp, #fff); background: var(--journal-stamp, var(--primary-color)); cursor: pointer; }
+.final-action { min-height: 40px; border: 1px solid var(--palette-stamp, var(--primary-color)); border-radius: 11px; color: var(--palette-on-stamp, #fff); background: var(--palette-stamp, var(--primary-color)); cursor: pointer; }
 .final-action:disabled { opacity: 0.5; cursor: not-allowed; }
 ::v-deep .el-input-number { width: 100%; }
 
 @media (min-width: 701px) and (max-height: 650px) {
-  .setup-shell { padding: 12px 16px; }
+  .setup-shell { --gutter:12px; }
   .setup-header { padding: 12px 24px; }
-  .brand-logo { width: 40px; height: 38px; }
+  .brand-logo { width: 40px; height: 40px; }
   .brand-kicker, .brand-block p:last-child { display: none; }
   h1 { font-size: 22px; }
   .desktop-steps { padding: 12px 32px 4px; }
@@ -1230,12 +1230,13 @@ h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
 }
 
 @media (max-width: 700px) {
-  .setup-shell { padding: 0; background: var(--bg-color-secondary); }
+  .setup-shell { --gutter:0px; background: var(--bg-color-secondary); }
   .setup-workspace { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
-  .setup-header { padding: 18px 16px; flex-wrap: wrap; gap: 12px; }
-  .setup-header-actions { width: 100%; margin-left: 0; align-items: flex-start; }
-  .brand-logo { width: 82px; height: 42px; }
-  .brand-block p:last-child, .state-badge { display: none; }
+  .setup-header { padding: 8px 14px; }
+  .setup-header-actions { margin-left: 8px; }
+  .brand-logo { width: 40px; height: 40px; }
+  .brand-kicker { display: none; }
+  h1 { font-size: 22px; }
   .claim-layout { display: block; min-height: 0; padding: 48px 22px; }
   .claim-form { margin-top: 34px; padding: 0; border: 0; }
   .desktop-steps { display: none; }
@@ -1246,8 +1247,25 @@ h1 { font-family: "fzrzFont", sans-serif; font-size: 25px; letter-spacing: 0; }
   .two-columns, .redis-fields, .database-choices, .network-choices, .mode-choices { grid-template-columns: 1fr; }
   .mode-layout { padding: 32px 18px 16px; }
   .choice-item { min-height: 70px; }
-  .setup-actions { grid-template-columns: 1fr 1fr; padding: 12px 18px max(12px, env(safe-area-inset-bottom)); background: var(--bg-color-secondary); }
+  .setup-actions { grid-template-columns: 1fr 1fr; padding: 12px 18px; }
   .setup-actions > span { display: none; }
   .setup-actions .el-button:last-child { grid-column: 2; }
+}
+@media (max-height: 480px) {
+  .setup-shell { --gutter:0px; }
+  .setup-workspace { border-radius:0; }
+  .setup-header, .setup-actions { padding:4px 12px; }
+  .brand-logo { width:32px; height:32px; }
+  h1 { font-size:19px; }
+  .desktop-steps { display:none; }
+  .mobile-progress { display:flex; gap:8px; align-items:center; flex:none; padding:6px 14px; font-size:13px; }
+  .mobile-progress span, .mobile-progress strong { margin:0; }
+  .mobile-progress .el-progress { flex:1; }
+  .step-body, .mode-layout, .pending-layout { padding:4px 14px 14px; }
+  .pending-layout { justify-content:safe center; }
+  .pending-layout > * { flex-shrink:0; }
+  .step-intro { margin:0 0 6px; }
+  .step-intro h2 { font-size:17px; margin:0; }
+  .setup-actions .el-button { min-height:44px; }
 }
 </style>

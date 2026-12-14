@@ -2,13 +2,13 @@
   <main class="policy-page" v-loading="loading">
     <header class="page-header">
       <div>
-        <h1 data-journal-label="03 / POLICY">启用策略</h1>
+        <h1>启用策略</h1>
         <el-button size="small" :disabled="saving" @click="openTransfer">导入 / 导出</el-button>
       </div>
       <div class="header-actions" v-if="policyScope === 'account'">
-        <el-button v-if="!editingPolicy" icon="el-icon-document-copy" @click="openCopyDialog" :disabled="!account">复制账号设置</el-button>
+        <el-button v-if="account && !editingPolicy" icon="el-icon-document-copy" @click="openCopyDialog">复制账号设置</el-button>
         <el-button icon="el-icon-collection" @click="policyDialogVisible = true">策略管理</el-button>
-        <el-button type="primary" icon="el-icon-plus" @click="openCreatePolicy">新建策略</el-button>
+        <el-button v-if="account" type="primary" icon="el-icon-plus" @click="openCreatePolicy">新建策略</el-button>
       </div>
     </header>
 
@@ -16,7 +16,7 @@
       <el-button slot="default" size="mini" @click="loadAll">重新加载</el-button>
     </el-alert>
 
-    <div class="mobile-account-select">
+    <div v-if="accounts.length" class="mobile-account-select">
       <el-select :value="selectedBotId" filterable @change="selectAccount" placeholder="选择机器人账号" :disabled="saving">
         <el-option v-for="item in accounts" :key="item.bot_id" :label="accountLabel(item)" :value="item.bot_id">
           <div class="identity-option"><el-avatar :size="24" :src="accountAvatar(item)" icon="el-icon-user-solid" /><span>{{ accountLabel(item) }}</span></div>
@@ -24,8 +24,8 @@
       </el-select>
     </div>
 
-    <div class="policy-workbench">
-      <aside class="account-pane">
+    <div v-if="accounts.length || editingPolicy" class="policy-workbench" :class="{ 'template-only': !accounts.length }">
+      <aside v-if="accounts.length" class="account-pane">
         <div class="pane-heading">
           <strong>机器人账号</strong>
           <span>{{ accounts.length }}</span>
@@ -170,10 +170,15 @@
 
         </template>
       </section>
-      <section v-else class="empty-editor">暂无机器人账号</section>
+      <section v-else class="empty-editor">请选择机器人账号</section>
     </div>
+    <section v-else-if="!loading && !loadError" class="empty-policy" role="status">
+      <palette-icon name="bot" :size="44" />
+      <strong>暂无机器人账号</strong>
+      <el-button v-if="menuAvailable('/protocol')" type="primary" size="small" @click="$router.push('/protocol')">接入机器人</el-button>
+    </section>
 
-    <el-dialog title="新建共享策略" :visible.sync="createDialogVisible" width="520px" custom-class="policy-dialog">
+    <el-dialog append-to-body title="新建共享策略" :visible.sync="createDialogVisible" width="520px" custom-class="policy-dialog">
       <el-form label-position="top">
         <el-form-item label="策略名称"><el-input v-model="createForm.name" maxlength="80" /></el-form-item>
         <el-form-item label="说明"><el-input v-model="createForm.description" maxlength="255" /></el-form-item>
@@ -183,7 +188,7 @@
       <span slot="footer"><el-button @click="createDialogVisible = false">取消</el-button><el-button type="primary" :loading="dialogSaving" @click="createPolicy">创建策略</el-button></span>
     </el-dialog>
 
-    <el-dialog title="共享策略管理" :visible.sync="policyDialogVisible" width="700px" custom-class="policy-dialog">
+    <el-dialog append-to-body title="共享策略管理" :visible.sync="policyDialogVisible" width="700px" custom-class="policy-dialog">
       <div class="policy-list">
         <div v-for="policy in policies" :key="policy.id" class="policy-list-row">
           <span>
@@ -201,7 +206,7 @@
       </div>
     </el-dialog>
 
-    <el-dialog title="添加策略账号" :visible.sync="bindDialogVisible" width="560px" custom-class="policy-dialog">
+    <el-dialog append-to-body title="添加策略账号" :visible.sync="bindDialogVisible" width="560px" custom-class="policy-dialog">
       <p class="dialog-copy">已绑定的其他账号不会被解除。</p>
       <el-select v-model="bindTargets" multiple filterable class="full-control" placeholder="选择机器人账号" @change="loadBindImpacts">
         <el-option v-for="item in bindCandidates" :key="item.bot_id" :label="accountLabel(item)" :value="item.bot_id" />
@@ -216,7 +221,7 @@
       <span slot="footer"><el-button @click="bindDialogVisible = false">取消</el-button><el-button type="primary" :loading="dialogSaving" :disabled="!bindTargets.length" @click="bindPolicy">确认分配</el-button></span>
     </el-dialog>
 
-    <el-dialog title="复制账号设置" :visible.sync="copyDialogVisible" width="560px" custom-class="policy-dialog">
+    <el-dialog append-to-body title="复制账号设置" :visible.sync="copyDialogVisible" width="560px" custom-class="policy-dialog">
       <p class="dialog-copy">源账号：{{ account ? account.nickname : "" }}。目标账号已有共享策略时将转为独立设置。</p>
       <el-select v-model="copyTargets" multiple filterable class="full-control" placeholder="选择目标账号" @change="loadCopyImpacts">
         <el-option v-for="item in copyCandidates" :key="item.bot_id" :label="accountLabel(item)" :value="item.bot_id" />
@@ -230,18 +235,20 @@
       </div>
       <span slot="footer"><el-button @click="copyDialogVisible = false">取消</el-button><el-button type="primary" :loading="dialogSaving" :disabled="!copyTargets.length" @click="copyAccount">确认复制</el-button></span>
     </el-dialog>
-    <el-dialog title="策略迁移与导入导出" :visible.sync="transferVisible" width="85%" custom-class="policy-dialog" :close-on-click-modal="false">
+    <el-dialog append-to-body title="策略迁移与导入导出" :visible.sync="transferVisible" width="85%" custom-class="policy-dialog" :close-on-click-modal="false">
       <p>仅支持导入本实例导出的策略（校验修订版本）；修改共享策略会影响所有绑定账号。</p>
       <el-button size="small" :disabled="transferBusy" @click="loadTransfer">重新读取数据库策略</el-button>
       <el-input v-model="transferText" type="textarea" :rows="12" :disabled="transferBusy" aria-label="策略 JSON" />
-      <el-table :data="migrationPreview" max-height="280">
-        <el-table-column prop="bot_id" label="Bot" />
-        <el-table-column prop="platform_scope" label="平台" :formatter="(row) => scopeName(row.platform_scope)" />
-        <el-table-column prop="group_id" label="群 / 场景" />
-        <el-table-column prop="channel_id" label="频道" />
-        <el-table-column prop="status" label="迁移状态" :formatter="(row) => migrationStatusName(row.status)" />
-        <el-table-column prop="reason" label="说明" />
-      </el-table>
+      <div class="migration-preview">
+        <el-table data-adaptive="" :cell-style="$tableLabel" :data="migrationPreview">
+          <el-table-column prop="bot_id" label="Bot" />
+          <el-table-column prop="platform_scope" label="平台" :formatter="(row) => scopeName(row.platform_scope)" />
+          <el-table-column prop="group_id" label="群 / 场景" />
+          <el-table-column prop="channel_id" label="频道" />
+          <el-table-column prop="status" label="迁移状态" :formatter="(row) => migrationStatusName(row.status)" />
+          <el-table-column prop="reason" label="说明" />
+        </el-table>
+      </div>
       <span slot="footer"><el-button :disabled="transferBusy" @click="transferVisible = false">关闭</el-button><el-button type="primary" :loading="transferBusy" @click="importTransfer">校验并导入</el-button></span>
     </el-dialog>
   </main>
@@ -255,6 +262,7 @@ const FEATURE_PAGE_SIZE = 30
 
 export default {
   name: "PluginPolicy",
+  inject: ["menuAvailable"],
   data() {
     return {
       loading: false, saving: false, dialogSaving: false, deleteConfirming: false, deletingPolicyId: null, loadError: "",
@@ -696,7 +704,7 @@ export default {
   .page-header > div, .header-actions { display: contents; }
   .page-header h1, .page-header p { grid-column: 1 / -1; }
   .page-header p { margin-bottom: 4px; }
-  .page-header .el-button { width: 100%; min-height: 40px; margin-left: 0; padding: 10px 8px; font-size: 13px; white-space: normal; }
+  .page-header .el-button { width: 100%; min-height: 44px; margin-left: 0; padding: 10px 8px; font-size: 13px; white-space: normal; }
   .feature-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 8px; }
   .feature-toolbar .el-radio-group { grid-column: 1 / -1; }
   .batch-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 4px 8px; padding: 4px 0 8px; }
@@ -709,5 +717,11 @@ export default {
   .feature-row .el-switch { height: auto; padding: 12px 4px; }
   .el-button--mini { min-height: 32px; padding: 8px 14px; }
   .load-more .el-button { width: 100%; min-height: 44px; }
+}
+.migration-preview { max-height:280px; overflow:auto; }
+.policy-workbench.template-only { grid-template-columns:minmax(0,1fr); }
+.empty-policy {
+  display:flex; flex-direction:column; align-items:center; gap:14px; padding:36px 12px;
+  border:1px solid var(--border-color-light); border-radius:var(--palette-radius); background:var(--palette-paper);
 }
 </style>

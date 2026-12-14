@@ -2,7 +2,7 @@
   <div class="plugin-list-container">
     <div class="plugin-grid">
       <article
-        v-for="data in dataList"
+        v-for="data in visiblePlugins"
         :key="data.module"
         class="plugin-card"
         :class="{ 'is-selected': isSelected(data.module), 'is-off': !data.status }"
@@ -11,12 +11,13 @@
         :aria-pressed="isSelected(data.module)"
         :aria-label="`${data.plugin_name}，${isSelected(data.module) ? '已选中' : '未选中'}`"
         @click="toggleSelection(data)"
-        @keydown.enter.prevent="toggleSelection(data)"
-        @keydown.space.prevent="toggleSelection(data)"
+        @keydown.enter.self.prevent="toggleSelection(data)"
+        @keydown.space.self.prevent="toggleSelection(data)"
       >
         <span v-if="isSelected(data.module)" class="selected-mark"><i class="el-icon-check"></i></span>
 
         <div class="card-head">
+          <palette-icon name="box" class="module-icon" />
           <div class="card-title">
             <h3 :title="data.plugin_name">{{ data.plugin_name }}</h3>
             <span class="version">v{{ data.version }}</span>
@@ -26,7 +27,7 @@
               :value="runState(data) === 'on'"
               :disabled="!data.allow_switch || data.switching"
               :title="data.parked ? '插件已停用，开启时自动加载' : '关闭后插件保持加载，超级群与超级用户仍可使用'"
-              aria-label="插件开关"
+              :aria-label="`${data.plugin_name || data.module} 插件开关`"
               @change="onStateChange(data, $event ? 'on' : 'off')"
             />
           </div>
@@ -74,7 +75,7 @@
         </div>
       </article>
     </div>
-    <el-empty v-if="loaded && !dataList.length" description="当前分类下没有插件" :image-size="90" />
+    <el-empty v-if="loaded && !visiblePlugins.length" :description="keyword ? '没有匹配的插件' : '当前分类下没有插件'" :image-size="90" />
 
     <UpdateDialog
       v-if="dialogVisible"
@@ -85,7 +86,7 @@
     <el-drawer
       :visible.sync="usageVisible"
       :title="usagePlugin ? `${usagePlugin.plugin_name} · 使用帮助` : '使用帮助'"
-      :size="usageDrawerSize"
+      size="min(520px, 96vw)"
       append-to-body
     >
       <div class="usage-drawer">
@@ -116,7 +117,7 @@ const PLUGIN_TYPE_GROUPS = {
 
 export default {
   name: "PluginListTemplate",
-  props: { pluginType: String, menuType: String },
+  props: { pluginType: String, menuType: String, keyword: String },
   components: { UpdateDialog },
   data() {
     return {
@@ -130,8 +131,14 @@ export default {
     }
   },
   computed: {
-    usageDrawerSize() {
-      return window.innerWidth <= 680 ? "94%" : "520px"
+    visiblePlugins() {
+      const term = this.keyword?.trim().toLowerCase()
+      if (!term) return this.dataList
+      return this.dataList.filter(plugin =>
+        [plugin.plugin_name, plugin.module, plugin.author].some(value =>
+          String(value || '').toLowerCase().includes(term)
+        )
+      )
     },
   },
   mounted() {
@@ -328,7 +335,7 @@ export default {
 
 .plugin-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%,286px), 1fr));
   gap: 12px;
   padding: 16px;
 }
@@ -340,7 +347,7 @@ export default {
   min-width: 0;
   padding: 14px 14px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: 15px;
   background: var(--bg-color-secondary);
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -384,6 +391,7 @@ export default {
 }
 
 .card-title {
+  flex:1;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -474,8 +482,10 @@ export default {
   background: var(--el-color-danger-light-9);
 }
 
+.module-icon { width:36px; height:36px; padding:7px; background:color-mix(in srgb,var(--gold) 20%,transparent); border-radius:12px; }
 .card-actions {
   display: flex;
+  flex-wrap:wrap;
   gap: 2px;
   margin-top: auto;
   padding-top: 6px;
@@ -546,5 +556,14 @@ export default {
   .card-actions .el-button {
     padding: 8px 10px;
   }
+}
+@container workspace (min-width:1080px) {
+  .plugin-grid { grid-template-columns:1fr; gap:3px; padding:8px; }
+  .plugin-card { display:grid; grid-template-columns:minmax(230px,1fr) minmax(145px,.65fr) minmax(300px,1fr); align-items:center; gap:3px 18px; padding:12px 16px; border-color:transparent; border-bottom-color:var(--border-color-light); }
+  .card-head { align-items:center; }
+  .card-module { grid-area:2/1; margin:-6px 54px 0 46px; }
+  .card-title h3 { white-space:normal; overflow-wrap:anywhere; }
+  .card-tags { grid-area:1/2/3/3; margin:0; }
+  .card-actions { grid-area:1/3/3/4; margin:0; padding:0; border:none; justify-content:flex-end; }
 }
 </style>

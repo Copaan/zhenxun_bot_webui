@@ -1,5 +1,5 @@
 <template>
-  <div class="system-page"><header><h1 data-journal-label="05 / SYSTEM">{{ taskTitle($route) }}</h1></header><ConfigurationCenter /></div>
+  <div class="system-page"><header><h1>{{ taskTitle($route) }}</h1></header><ConfigurationCenter /></div>
 </template>
 <script>
 import { taskTitle } from "@/utils/workspaces"

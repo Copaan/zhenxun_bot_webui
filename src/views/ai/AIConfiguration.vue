@@ -7,7 +7,7 @@
       <el-button :loading="loggingIn" @click="relogin">重新登录</el-button>
     </section>
     <header class="page-header">
-      <div><h1 data-journal-label="04 / MODELS">{{ pageTitle }}</h1></div>
+      <div><h1>{{ pageTitle }}</h1></div>
       <div class="header-status">
         <el-button :disabled="Boolean(saving) || !validationIssues.length" @click="previewRepair">修复失效引用</el-button>
         <el-tag v-if="dirtyCount" size="small" type="warning">{{ dirtyCount }} 项未保存</el-tag>
@@ -35,9 +35,6 @@
           <aside v-if="providers.length" class="provider-sidebar">
             <div class="sidebar-heading"><strong>服务商</strong><el-button type="text" icon="el-icon-plus" @click="createProvider">添加</el-button></div>
             <el-input v-model="providerSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索服务商" />
-            <el-select :value="selectedProviderName" class="mobile-provider-select" size="small" placeholder="选择服务商" @change="selectProvider">
-              <el-option v-for="provider in filteredProviders" :key="provider.name" :label="provider.name" :value="provider.name" />
-            </el-select>
             <div class="provider-list">
               <button v-for="provider in filteredProviders" :key="provider.name" :class="{ active: selectedProviderName === provider.name }" @click="selectProvider(provider.name)">
                 <strong :title="provider.name">{{ provider.name }}</strong>
@@ -47,7 +44,7 @@
           </aside>
 
           <button v-if="providers.length" class="pocket-return provider-return" type="button" @click="mobileDetail = false">← 服务商列表</button>
-          <main v-if="providerDraft" class="provider-main">
+          <main v-if="providerDraft" class="provider-main" @focusin="mobileDetail = true" @pointerdown="mobileDetail = true">
             <div class="provider-header">
               <div class="provider-title">
                 <h2>{{ providerDraft.isNew ? `添加服务商 · ${providerDraft.name || "未命名"}` : providerDraft.name }}</h2>
@@ -62,11 +59,11 @@
 
             <section v-show="connectionOpen" class="connection-panel">
               <el-form label-position="top" class="provider-form">
-                <el-form-item label="服务商名称" :error="operationError('providers.name')"><el-input v-model="providerDraft.name" maxlength="80" @input="markProviderDirty" /></el-form-item>
+                <el-form-item label="服务商名称" :error="operationError('providers.name')"><el-input v-model="providerDraft.name" label="服务商名称" maxlength="80" @input="markProviderDirty" /></el-form-item>
                 <el-form-item label="厂商预设"><el-select :value="providerDraft.preset || ''" clearable filterable placeholder="自定义" class="full-control" @change="setProviderScope({ preset: $event || null })"><el-option v-for="(item, key) in presets" :key="key" :label="item.label" :value="key" /></el-select></el-form-item>
                 <el-form-item label="接口协议" :error="operationError('providers.protocol')"><el-select :value="providerDraft.protocol" class="full-control" @change="setProviderScope({ protocol: $event })"><el-option v-for="item in protocols" :key="item" :label="protocolLabel(item)" :value="item" /></el-select></el-form-item>
                 <el-form-item label="接口地址" :error="operationError('providers.base_url')"><el-input v-model="providerDraft.base_url" :placeholder="presetBaseUrl(providerDraft.preset, providerDraft.protocol) || 'https://api.example.com/v1'" @input="markProviderDirty" /></el-form-item>
-                <el-form-item label="请求超时（秒）" :error="operationError('providers.timeout')"><el-input-number v-model="providerDraft.timeout" :min="1" :max="1800" controls-position="right" class="full-control" @change="markProviderDirty" /></el-form-item>
+                <el-form-item label="请求超时（秒）" :error="operationError('providers.timeout')"><el-input-number v-model="providerDraft.timeout" label="请求超时（秒）" :min="1" :max="1800" class="full-control" @change="markProviderDirty" /></el-form-item>
               </el-form>
               <div class="secret-section">
                 <div class="subheading"><div><h3>API Keys<a v-if="keyUrl" :href="keyUrl" target="_blank" rel="noopener noreferrer" class="external-link">前往 {{ presets[providerDraft.preset].label }} 获取 API Key<i class="el-icon-top-right"></i></a></h3><p>支持多密钥轮询；密钥失败默认不停用，需自动停用请勾选“自动熔断”。</p></div><el-button size="small" icon="el-icon-plus" @click="addKey">添加密钥</el-button></div>
@@ -106,7 +103,9 @@
             </section>
             <SectionAction :dirty="providerDirty || modelsDirty" :saving="saving === 'provider'" :invalid="providerInvalid" :effect="providerSaveEffect" reset-label="撤销修改" @reset="resetProvider" @save="saveProviderWithCheck" />
           </main>
-          <main v-else class="provider-main"><ProviderStarter :presets="presets" :first="!providers.length" @pick="startProvider" @cancel="cancelStarter" /></main>
+          <main v-else class="provider-main" @focusin="mobileDetail = true" @pointerdown="mobileDetail = true">
+            <ProviderStarter :presets="presets" :first="!providers.length" @pick="startProvider" @cancel="cancelStarter" />
+          </main>
         </div>
       </template>
 
@@ -249,8 +248,8 @@ export default {
       taskLabels: TASK_LABELS,
       defaultTasks: [{ key: "chat", label: "对话" }, { key: "vision", label: "视觉", tip: "对话模型不支持图片时，用视觉模型把图片转述成文字" }, { key: "embedding", label: "向量嵌入" }, { key: "tts", label: "语音合成" }, { key: "stt", label: "语音转文字" }, { key: "image", label: "图像生成" }, { key: "rerank", label: "文本重排" }],
       schemaTabs: [
-        { name: "context", label: "上下文", saveLabel: "保存上下文设置", effect: "保存后立即热加载", link: { text: "群聊背景消息数、分段发送与长回复在 AI 聊天的「聊天设置」中。", label: "打开聊天设置", route: { path: "/ai/chat", query: { settings: "ai_chat" } } } },
-        { name: "agent", label: "Agent", saveLabel: "保存 Agent 设置", effect: "保存后立即热加载", link: { text: "Agent 权限与沙箱在 AI 聊天的「Agent 权限与沙箱」页，MCP 服务在「MCP 服务」页。", label: "打开 Agent 权限与沙箱", route: { path: "/ai/chat", query: { tab: "agent" } } } },
+        { name: "context", label: "上下文", saveLabel: "保存上下文设置", effect: "保存后立即热加载", link: { text: "群聊背景、分段发送和长回复在聊天设置中调整。", label: "打开聊天设置", route: { path: "/ai/chat", query: { settings: "ai_chat" } } } },
+        { name: "agent", label: "Agent", saveLabel: "保存 Agent 设置", effect: "保存后立即热加载", link: { text: "工具连接在 MCP 服务中管理。", label: "打开 Agent 权限与沙箱", route: { path: "/ai/chat", query: { tab: "agent" } } } },
         { name: "web_search", label: "联网搜索", saveLabel: "保存联网搜索设置", effect: "保存后立即热加载" },
         { name: "deepseek_tools", label: "DeepSeek 工具", saveLabel: "保存 DeepSeek 工具设置", effect: "保存后立即热加载；按工具用量计费，不改变 DSH 原生工具" },
         { name: "advanced", label: "高级设置", saveLabel: "保存高级设置", effect: "保存后立即热加载" },
@@ -1044,9 +1043,8 @@ export default {
 .discovery-row small { font-size: 12px; line-height: 1.5; color: var(--text-color-secondary); text-align: right; }
 @media (max-width: 600px) { .discovery-toolbar { flex-wrap: wrap; }.discovery-row { align-items: flex-start; flex-direction: column; padding: 8px 0; }.discovery-row .el-checkbox { max-width: 100%; } }
 
-.ai-page { border-radius:16px; max-width:1600px; margin:0 auto; min-height: 100%; padding: 20px 22px 32px; overflow-y: auto; color: var(--text-color); background: var(--bg-color-secondary,#fff); }.page-header, .section-title, .subheading, .section-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.page-header { margin-bottom: 12px; }.configuration-warning { margin-bottom: 12px; }.configuration-warning code { margin-right: 6px; }.load-error { display: grid; min-height: 260px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 28px; border: 1px solid var(--danger-color); border-radius: 8px; background: var(--bg-color-secondary); }.load-error > i { color: var(--danger-color); font-size: 34px; }.load-error h2 { margin: 0; font-size: 18px; }.load-error p { margin: 8px 0 0; color: var(--text-color-secondary); }.page-header h1, .section-title h2, .subheading h3 { margin: 0; letter-spacing: 0; }.page-header h1 { font-size: 24px; }.page-header p, .section-title p, .subheading p { margin: 5px 0 0; color: var(--text-color-secondary); font-size: 13px; }.header-status { display: flex; align-items: center; gap: 8px; }.ai-tabs { min-height: 0; }.provider-workbench { display: grid; min-height: 650px; grid-template-columns: 250px minmax(0, 1fr); border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.provider-sidebar { min-width: 0; padding: 16px; border-right: 1px solid var(--border-color); }.sidebar-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }.provider-list { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }.provider-list button { display: flex; width: 100%; min-height: 58px; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; color: var(--text-color); background: transparent; text-align: left; cursor: pointer; }.provider-list button:hover { background: var(--bg-color-hover); }.provider-list button.active { border-color: var(--primary-color); background: var(--bg-color-hover); }.provider-list span { display: flex; min-width: 0; flex-direction: column; }.provider-list strong, .provider-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.provider-list small { margin-top: 4px; color: var(--text-color-secondary); }.provider-main { min-width: 0; padding: 20px 22px 26px; }.provider-form, .advanced-grid, .default-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }.full-control { width: 100%; }.secret-section, .models-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border-color-light); }.secret-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; margin-top: 10px; }.advanced-collapse { margin-top: 14px; border-bottom: 0; }.provider-empty { display: grid; place-content: center; color: var(--text-color-secondary); text-align: center; }.provider-empty i { font-size: 42px; }.settings-section { min-height: 480px; padding: 20px 22px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.section-action { position: sticky; bottom: 0; z-index: 3; margin-top: 10px; padding: 12px 0; border-top: 1px solid var(--border-color); background: var(--bg-color); }.section-action span { margin-right: auto; color: var(--text-color-secondary); font-size: 12px; }.empty-copy { padding: 30px 12px; color: var(--text-color-secondary); text-align: center; }.danger-text { color: var(--danger-color) !important; }.upstream-summary { margin: 8px 0 0; color: var(--text-color-secondary); font-size: 12px; }
-@media (max-width: 820px) { .ai-page { padding: 12px; }.page-header, .section-title, .subheading { align-items: flex-start; flex-direction: column; }.header-status { width: 100%; flex-wrap: wrap; }.load-error { min-height: 220px; grid-template-columns: auto minmax(0, 1fr); padding: 20px; }.load-error .el-button { grid-column: 1 / -1; }.provider-workbench { grid-template-columns: 1fr; }.provider-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }.provider-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }.provider-main { padding: 16px; }.provider-form, .advanced-grid, .default-grid { grid-template-columns: 1fr; } }
-.mobile-provider-select { display: none; width: 100%; margin-top: 10px; }
+.ai-page { border-radius:16px; min-height: 100%; padding: 20px 22px 32px; overflow-y: auto; color: var(--text-color); background: var(--bg-color-secondary,#fff); }.page-header, .section-title, .subheading, .section-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.page-header { margin-bottom: 12px; }.configuration-warning { margin-bottom: 12px; }.configuration-warning code { margin-right: 6px; }.load-error { display: grid; min-height: 260px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 28px; border: 1px solid var(--danger-color); border-radius: 8px; background: var(--bg-color-secondary); }.load-error > i { color: var(--danger-color); font-size: 34px; }.load-error h2 { margin: 0; font-size: 18px; }.load-error p { margin: 8px 0 0; color: var(--text-color-secondary); }.page-header h1, .section-title h2, .subheading h3 { margin: 0; letter-spacing: 0; }.page-header h1 { font-size: 24px; }.page-header p, .section-title p, .subheading p { margin: 5px 0 0; color: var(--text-color-secondary); font-size: 13px; }.header-status { display: flex; align-items: center; gap: 8px; }.ai-tabs { min-height: 0; }.provider-workbench { display: grid; min-height: 650px; grid-template-columns: 250px minmax(0, 1fr); border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.provider-sidebar { min-width: 0; padding: 16px; border-right: 1px solid var(--border-color); }.sidebar-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }.provider-list { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }.provider-list button { display: flex; width: 100%; min-height: 58px; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; color: var(--text-color); background: transparent; text-align: left; cursor: pointer; }.provider-list button:hover { background: var(--bg-color-hover); }.provider-list button.active { border-color: var(--primary-color); background: var(--bg-color-hover); }.provider-list span { display: flex; min-width: 0; flex-direction: column; }.provider-list strong, .provider-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.provider-list small { margin-top: 4px; color: var(--text-color-secondary); }.provider-main { min-width: 0; padding: 20px 22px 26px; }.provider-form, .advanced-grid, .default-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }.full-control { width: 100%; }.secret-section, .models-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border-color-light); }.secret-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; margin-top: 10px; }.advanced-collapse { margin-top: 14px; border-bottom: 0; }.provider-empty { display: grid; place-content: center; color: var(--text-color-secondary); text-align: center; }.provider-empty i { font-size: 42px; }.settings-section { min-height: 480px; padding: 20px 22px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.section-action { position: sticky; bottom: 0; z-index: 3; margin-top: 10px; padding: 12px 0; border-top: 1px solid var(--border-color); background: var(--bg-color); }.section-action span { margin-right: auto; color: var(--text-color-secondary); font-size: 12px; }.empty-copy { padding: 30px 12px; color: var(--text-color-secondary); text-align: center; }.danger-text { color: var(--danger-color) !important; }.upstream-summary { margin: 8px 0 0; color: var(--text-color-secondary); font-size: 12px; }
+@container workspace (max-width: 820px) { .ai-page { padding: 12px; }.page-header, .section-title, .subheading { align-items: flex-start; flex-direction: column; }.header-status { width: 100%; flex-wrap: wrap; }.load-error { min-height: 220px; grid-template-columns: auto minmax(0, 1fr); padding: 20px; }.load-error .el-button { grid-column: 1 / -1; }.provider-workbench { grid-template-columns: 1fr; }.provider-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }.provider-main { padding: 16px; }.provider-form, .advanced-grid, .default-grid { grid-template-columns: 1fr; } }
 
 .route-section { padding: 0; overflow: hidden; }
 .route-section > .section-title { padding: 20px 22px 16px; }
@@ -1073,9 +1071,8 @@ export default {
 .add-route-target, .route-issues { margin-top: 14px; }
 .provider-heading-actions { display: flex; align-items: center; gap: 10px; }.provider-probe-result { margin-top: 12px; }
 .secret-hint { margin: 10px 0 0; color: var(--text-color-secondary); font-size: 12px; line-height: 1.6; }.secret-section .field-error { margin-top: 8px; color: var(--danger-color); font-size: 12px; }.provider-main > .section-action { margin-top: 20px; }.setting-restart { margin: 6px 8px 0 0; }
-@media (max-width: 820px) { .mobile-provider-select { display: block; }.provider-list { display: none; } }
-@media (max-width: 820px) { .route-workbench { grid-template-columns: 1fr; }.route-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }.route-editor { padding: 16px; }.route-target-row { grid-template-columns: 54px 100px minmax(0, 1fr); padding: 10px 0; }.route-target-actions { grid-column: 2 / -1; justify-content: flex-end; } }
-@media (max-width: 460px) { .provider-list { grid-template-columns: 1fr; }.section-action { align-items: stretch; flex-direction: column; }.section-action span { margin: 0; }.secret-row { grid-template-columns: 1fr; } }
+@container workspace (max-width: 820px) { .route-workbench { grid-template-columns: 1fr; }.route-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }.route-editor { padding: 16px; }.route-target-row { grid-template-columns: 54px 100px minmax(0, 1fr); padding: 10px 0; }.route-target-actions { grid-column: 2 / -1; justify-content: flex-end; } }
+@media (max-width: 460px) { .section-action { align-items: stretch; flex-direction: column; }.section-action span { margin: 0; }.secret-row { grid-template-columns: 1fr; } }
 .provider-workbench.no-sidebar { grid-template-columns: 1fr; }
 .provider-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
 .provider-title { min-width: 0; flex: 1 1 240px; }
@@ -1096,16 +1093,27 @@ export default {
 .routing-defaults .default-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 12px; }
 .task-label { cursor: help; }.task-label i { color: var(--text-color-secondary); }
 .settings-switch { margin-bottom: 14px; }
-.settings-link { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; color: var(--text-color-secondary); font-size: 12px; }
-.settings-link .el-button { padding: 0; }
+@container workspace (max-width:560px) {
+  .settings-switch { display:flex; width:100%; flex-wrap:wrap; gap:4px; }
+  .settings-switch .el-radio-button { flex:1 1 30%; }
+  .settings-switch ::v-deep .el-radio-button__inner {
+    display:flex; justify-content:center; align-items:center; width:100%; height:100%; min-height:44px;
+    padding:6px; white-space:normal; line-height:1.4; border:1px solid var(--border-color); border-radius:10px; box-shadow:none;
+  }
+}
+.settings-link { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:0 6px; margin: 0 0 12px; color: var(--text-color-secondary); font-size: 12px; }
+.settings-link .el-button { flex:none; padding:0; }
+@container workspace (max-width:470px) {
+  .settings-link { grid-template-columns:auto minmax(0,1fr); align-items:baseline; }
+  .settings-link .el-button { grid-column:2; justify-self:start; }
+}
 .dirty-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--warning-color, #e6a23c); vertical-align: middle; }
-@media (max-width: 820px) {.connection-panel { padding: 12px; }.models-toolbar .model-search { width: 100%; order: 1; } }
+@container workspace (max-width: 820px) {.connection-panel { padding: 12px; }.models-toolbar .model-search { width: 100%; order: 1; } }
 
-@media (max-width:767px){
+@container workspace (max-width:820px){
   .provider-workbench { display:block; min-height:0; }
-  .provider-workbench .provider-list {display:flex;}
   .provider-workbench .provider-return { margin: 12px 16px 0; }
-  .provider-workbench .mobile-provider-select, .provider-workbench.editing-provider .provider-sidebar,
+  .provider-workbench.editing-provider .provider-sidebar,
   .provider-workbench:not(.editing-provider):not(.no-sidebar) .provider-main,
   .provider-workbench:not(.editing-provider) .provider-return {display:none;}
 }

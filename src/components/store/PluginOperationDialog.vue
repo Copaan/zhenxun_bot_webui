@@ -1,5 +1,6 @@
 <template>
   <el-dialog
+    append-to-body
     :visible="operation.visible"
     :show-close="!operation.active"
     :close-on-click-modal="false"

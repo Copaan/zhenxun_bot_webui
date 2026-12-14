@@ -10,11 +10,11 @@
         </el-radio-group>
         <span class="embedding-switch">
           <span class="muted">向量召回</span>
-          <el-switch :value="status.embedding_enabled" :disabled="switching" @change="toggleEmbedding" />
+          <el-switch :value="status.embedding_enabled" aria-label="向量召回" :disabled="switching" @change="toggleEmbedding" />
         </span>
         <span class="embedding-switch">
           <span class="muted">用户印象</span>
-          <el-switch :value="status.impression_enabled" :disabled="switching || status.mode === 'off'" @change="toggleImpression" />
+          <el-switch :value="status.impression_enabled" aria-label="用户印象" :disabled="switching || status.mode === 'off'" @change="toggleImpression" />
         </span>
         <span class="muted embedding-model">向量模型：<span class="mono">{{ status.embedding_enabled ? status.embedding_model || "未设置，只用关键词" : "已关闭，只用关键词" }}</span></span>
         <el-button size="small" icon="el-icon-refresh-right" :loading="rebuilding || status.rebuilding" :disabled="!status.embedding_enabled || !status.embedding_model" @click="rebuild">重算向量</el-button>
@@ -88,7 +88,7 @@
               <p class="wrap">{{ h.content }}</p>
             </div>
           </section>
-          <section v-else class="zx-panel"><p class="muted">未选择群或用户</p></section>
+          <section v-else-if="status.scopes.length" class="zx-panel"><p class="muted">选择群或用户查看记忆</p></section>
         </div>
       </el-tab-pane>
       <el-tab-pane label="印象" name="impressions" lazy>
@@ -102,12 +102,12 @@
           <el-form-item label="范围">
             <el-radio-group v-model="form.kind"><el-radio label="group">群</el-radio><el-radio label="user">私聊用户</el-radio></el-radio-group>
           </el-form-item>
-          <el-form-item :label="form.kind === 'group' ? '群号' : '用户 id'"><el-input v-model="form.target" maxlength="255" /></el-form-item>
+          <el-form-item :label="form.kind === 'group' ? '群号' : '用户 id'"><el-input v-model="form.target" :label="form.kind === 'group' ? '群号' : '用户 ID'" maxlength="255" /></el-form-item>
         </template>
         <el-form-item label="内容"><el-input v-model="form.content" type="textarea" :rows="5" maxlength="2000" show-word-limit placeholder="用第一人称写，提到别人时写名字加 QQ 号" /></el-form-item>
         <el-form-item label="要点"><el-select v-model="form.facts" multiple filterable allow-create default-first-option :multiple-limit="20" placeholder="一句话一条，输入后回车" class="full" /></el-form-item>
         <el-form-item label="话题"><el-select v-model="form.topics" multiple filterable allow-create default-first-option :multiple-limit="10" placeholder="输入后回车" class="full" /></el-form-item>
-        <el-form-item label="固定保留"><el-switch v-model="form.pinned" /><small class="muted">固定后不参与衰减；历史记录未明确设置时保留原规则。</small></el-form-item>
+        <el-form-item label="固定保留"><el-switch v-model="form.pinned" aria-label="固定保留" /><small class="muted">固定后不参与衰减；历史记录未明确设置时保留原规则。</small></el-form-item>
         <el-form-item label="重要度"><el-slider v-model="form.importance" :min="0" :max="1" :step="0.05" show-input :show-input-controls="false" input-size="mini" /></el-form-item>
       </el-form>
       <template #footer>

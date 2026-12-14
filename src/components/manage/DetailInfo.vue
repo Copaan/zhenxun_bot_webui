@@ -5,36 +5,14 @@
       background: 'var(--el-bg-color)',
     }"
   >
-    <!-- 空状态 -->
-    <div
-      v-if="!detailType"
-      class="flex flex-col items-center justify-center h-full"
-    >
-      <img
-        :src="emptyDetailUrl"
-        class="w-64 h-64 object-contain mb-4"
-        alt="空空如也"
-      />
-      <p
-        :style="{ color: 'var(--el-color-primary)' }"
-        class="text-lg font-medium"
-      >
-        空空如也 ┐(ﾟ～ﾟ)┌
-      </p>
-    </div>
-
-    <!-- 详细信息 -->
-    <template v-else>
+    <template v-if="detailType">
       <!-- 头像和信息区域 -->
       <div class="flex flex-col items-center mb-6">
         <el-avatar
           :src="data.ava_url"
           class="mb-4"
-          :style="{
-            height: sizeMana.avaSize + 'px',
-            width: sizeMana.avaSize + 'px',
-            border: '4px solid var(--el-color-primary-light-5)',
-          }"
+          :size="100"
+          style="border: 4px solid var(--el-color-primary-light-5)"
         ></el-avatar>
 
         <h2
@@ -44,13 +22,7 @@
           {{ data.name }}
         </h2>
 
-        <div
-          class="identity-badge px-4 py-2 text-sm"
-          :style="{
-            background: 'var(--el-color-primary)',
-            color: 'var(--el-color-white)',
-          }"
-        >
+        <div class="identity-badge px-4 py-2 text-sm">
           {{ data.user_id || data.group_id }}
         </div>
       </div>
@@ -206,17 +178,18 @@
         >
           最喜爱的插件
         </h3>
-        <div ref="likePluginChart" class="h-80 w-full"></div>
+        <p v-if="!hasChart" class="muted">暂无插件调用</p>
+        <div v-show="hasChart" ref="likePluginChart" class="h-80 w-full"></div>
       </div>
     </template>
   </div>
 </template>
 
 <script>
-import emptyDetailUrl from "@/assets/image/empty.png"
 import CuteButton from "../ui/CuteButton.vue"
 
 import { getChartOption } from "@/utils/template"
+import EventBus from "@/utils/event-bus"
 
 export default {
   components: { CuteButton },
@@ -224,143 +197,115 @@ export default {
   inject: { menuAvailable: { default: () => () => true } },
   data() {
     return {
-      emptyDetailUrl,
-      sizeMana: {
-        avaSize: 100,
-      },
       data: {},
-      botId: null,
+      botId: this.$store.state.botInfo?.self_id,
       detailType: null,
-      likePluginChart: null,
-      destroyed: false, detailRead: 0,
+      destroyed: false, detailRead: 0, saving: false,
     }
   },
-  created() {
-    this.botId = this.$store.state.botInfo?.self_id || null
+  computed: {
+    hasChart() { return Object.keys(this.data.like_plugin || {}).length > 0 },
   },
   mounted() {
-    window.addEventListener("resize", this.handleResize)
-    this.handleResize()
+    EventBus.$on("change-theme", this.paintChart)
+    this._chartLayout = new ResizeObserver(() => {
+      cancelAnimationFrame(this._chartFrame)
+      this._chartFrame = requestAnimationFrame(() => {
+        if (!this.$refs.likePluginChart?.offsetWidth) return
+        if (this._chart) this._chart.resize()
+        else this.paintChart()
+      })
+    })
   },
   methods: {
-    handleResize() {
-      this.sizeMana.avaSize = 100
-    },
     /**
      * 打开插件策略页面并定位到当前群
      */
     openPolicy() {
       this.$router.push({ path: "/plugin-policy", query: { bot_id: this.data.bot_id || this.botId, group_id: this.data.group_id } })
     },
-    commit() {
-      const origin = this.data.origin
-      const data = {
-        group_id: this.data.group_id,
-        status: this.data.status === origin.status ? null : this.data.status,
-        level: this.data.level === origin.level ? null : this.data.level,
-      }
+    async commit() {
+      if (this.saving || this.detailType !== "group") return
+      const { origin, status, level, group_id } = this.data
+      const seq = this.detailRead
       const loading = this.getLoading(".detail-info")
-
-      this.postRequest(`${this.$root.prefix}/manage/update_group`, data)
-        .then((resp) => {
-          if (resp.suc) {
-            this.$message.success(resp.info)
-            this.getGroup(data.group_id)
-          } else {
-            this.$message.error(resp.info)
-          }
+      this.saving = true
+      try {
+        const resp = await this.postRequest(`${this.$root.prefix}/manage/update_group`, {
+          group_id, status: status === origin.status ? null : status, level: level === origin.level ? null : level,
+        }).catch(() => null)
+        if (!resp || this.destroyed || seq !== this.detailRead) return
+        if (!resp.suc) return this.$message.error(resp.info)
+        if (resp.warning) return this.$message.warning(resp.info)
+        this.$message.success(resp.info)
+        await this.loadDetail("group", group_id, false)
+      } finally {
+        this.saving = false
+        loading.close()
+      }
+    },
+    cancelRead() { this.detailRead++ },
+    /** 只有当前选择对应的详情可以启动聊天；保存后的资料刷新不切换聊天目标。 */
+    async loadDetail(type, id, openChat = true) {
+      if (!this.botId) return false
+      const friend = type === "private"
+      const key = friend ? "user_id" : "group_id"
+      const path = friend ? "get_friend_detail" : "get_group_detail"
+      const seq = ++this.detailRead
+      const loading = this.getLoading(".detail-info")
+      try {
+        const resp = await this.getRequest(`${this.$root.prefix}/manage/${path}`, {
+          bot_id: this.botId, [key]: id,
+        }).catch(() => null)
+        if (!resp || this.destroyed || seq !== this.detailRead) return false
+        if (!resp.suc || resp.warning || String(resp.data?.[key]) !== String(id)) {
+          this.$message.warning(resp.info || (friend ? "好友信息不可用" : "群组信息不可用"))
+          return false
+        }
+        const data = resp.data
+        if (friend) data.name = data.remark || data.nickname
+        else data.origin = { status: data.status, level: data.level }
+        this.data = data
+        this.detailType = type
+        if (openChat) this.$emit("startChat", data)
+        this.$nextTick(() => {
+          if (this.destroyed || this.data !== data) return
+          this._chartLayout.observe(this.$refs.likePluginChart)
+          if (this._chart) this.paintChart()
         })
-        .finally(() => loading.close())
-    },
-    getFriend(user_id) {
-      if (!this.botId) return
-      const seq = ++this.detailRead
-      const loading = this.getLoading(".detail-info")
-
-      this.getRequest(`${this.$root.prefix}/manage/get_friend_detail`, {
-        bot_id: this.botId,
-        user_id: user_id,
-      }).then((resp) => {
-        if (this.destroyed || seq !== this.detailRead) return
-        if (resp.suc && resp.data) {
-          this.processFriendData(resp.data)
-        } else {
-          this.$message.warning(resp.warning || resp.info)
-        }
-      }).finally(() => loading.close())
-    },
-    getGroup(group_id) {
-      if (!this.botId) return
-      const seq = ++this.detailRead
-      const loading = this.getLoading(".detail-info")
-
-      this.getRequest(`${this.$root.prefix}/manage/get_group_detail`, {
-        bot_id: this.botId,
-        group_id: group_id,
-      }).then((resp) => {
-        if (this.destroyed || seq !== this.detailRead) return
-        if (resp.suc && resp.data) {
-          this.processGroupData(resp.data)
-        } else {
-          this.$message.warning(resp.warning || resp.info)
-        }
-      }).finally(() => loading.close())
-    },
-    processFriendData(data) {
-      data.name = data.remark || data.nickname
-      this.data = data
-      this.detailType = "private"
-      this.initChart(data.like_plugin)
-      this.$emit("startChat", this.data)
-    },
-    processGroupData(data) {
-      data.origin = { status: data.status, level: data.level }
-      this.data = data
-      this.detailType = "group"
-      this.initChart(data.like_plugin)
-      this.$emit("startChat", this.data)
-    },
-    async initChart(likePluginObj) {
-      const echarts = await this.$loadEcharts()
-      if (this.destroyed) return
-      this.$nextTick(() => {
-        if (this.destroyed || !this.$refs.likePluginChart) return
-        if (!this.likePluginChart) {
-          this.likePluginChart = echarts.init(this.$refs.likePluginChart)
-        }
-
-        const likePluginList = Object.keys(likePluginObj)
-        const chartOpt = getChartOption()
-
-        chartOpt.xAxis.data = likePluginList
-        chartOpt.series[0].data = likePluginList.map((e) => ({
-          name: e,
-          value: likePluginObj[e],
-        }))
-
-        this.likePluginChart.setOption(chartOpt)
-        window.addEventListener("resize", this.resizeChart)
-      })
-    },
-    resizeChart() {
-      if (this.likePluginChart) {
-        this.likePluginChart.resize()
+        return true
+      } finally {
+        loading.close()
       }
+    },
+    async paintChart() {
+      const el = this.$refs.likePluginChart
+      if (this.destroyed || !el || (!el.offsetWidth && !this._chart)) return
+      if (!this._chart) {
+        const echarts = await this.$loadEcharts()
+        if (this.destroyed || !el.offsetWidth || this._chart) return
+        this._chart = echarts.init(el)
+      }
+      const option = getChartOption()
+      const likes = this.data.like_plugin || {}
+      option.xAxis.data = Object.keys(likes)
+      option.series[0].data = option.xAxis.data.map(name => ({ name, value: likes[name] }))
+      this._chart.setOption(option)
     },
   },
   beforeDestroy() {
     this.destroyed = true
-    window.removeEventListener("resize", this.handleResize)
-    window.removeEventListener("resize", this.resizeChart)
-    if (this.likePluginChart) {
-      this.likePluginChart.dispose()
-      this.likePluginChart = null
-    }
+    EventBus.$off("change-theme", this.paintChart)
+    this._chartLayout.disconnect()
+    cancelAnimationFrame(this._chartFrame)
+    this._chart?.dispose()
   },
 }
 </script>
 
 <style scoped>
+.detail-info { overflow-wrap:anywhere; }
+.identity-badge { background:var(--palette-stamp); color:var(--palette-on-stamp); }
 .identity-badge,
 .detail-section {
   border-radius: 8px;

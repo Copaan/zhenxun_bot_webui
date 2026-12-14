@@ -1,9 +1,7 @@
 <template>
-  <section class="nonebot-store">
+  <section class="nonebot-store" @click.capture="focusAction">
     <header class="store-header">
-      <div>
-        <h1 data-journal-label="03 / CATALOGUE">发现插件</h1>
-      </div>
+      <strong>NoneBot 插件</strong>
       <el-button icon="el-icon-refresh" :loading="loading" @click="loadPlugins(true)">检查更新</el-button>
     </header>
 
@@ -215,7 +213,7 @@
         </div>
       </article>
       <div v-if="!loading && !plugins.length && !error" class="empty-state">
-        <img :src="searchIcon" alt="" class="journal-empty-icon">
+        <img :src="searchIcon" alt="" class="empty-art">
         <h2>没有符合条件的插件</h2>
       </div>
     </div>
@@ -234,7 +232,7 @@
     <el-drawer
       :visible.sync="analysisVisible"
       title="依赖分析"
-      :size="drawerSize"
+      size="min(600px, 94vw)"
       append-to-body
       :before-close="closeAnalysis"
     >
@@ -341,8 +339,8 @@
       </div>
     </el-drawer>
 
-    <el-drawer :visible.sync="detailVisible" :title="detail ? detail.name : '插件详情'" :size="drawerSize" append-to-body>
-      <div v-loading="detailLoading" class="detail-drawer">
+    <el-drawer :visible.sync="detailVisible" :title="detail ? detail.name : '插件详情'" size="min(600px, 94vw)" append-to-body>
+      <div v-loading="detailLoading" class="detail-drawer" @click.capture="focusAction">
         <template v-if="detail">
           <div class="detail-module">{{ detail.project_link }} · {{ detail.module_name }}</div>
           <h3>简介</h3><p>{{ detail.description || detail.pypi.summary || "暂无简介" }}</p>
@@ -370,7 +368,8 @@ import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restar
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { apiErrorDetail } from "@/utils/api-error"
 import { newOperationId, pluginOperationResult, reasonLabels, reasonText, rememberPluginOperation } from "@/utils/plugin-operation"
-import { journalAsset } from "@/utils/workspaces"
+import { paletteAsset } from "@/utils/workspaces"
+import { focusAction } from "@/utils/panel-focus"
 
 
 export default {
@@ -378,7 +377,7 @@ export default {
   props: { initialSearch: { type: String, default: "" } },
   data() {
     return {
-      searchIcon: journalAsset("search.svg"),
+      searchIcon: paletteAsset("search.svg"),
       plugins: [], total: 0, page: 1, pageSize: 30, loading: false, error: "",
       search: this.initialSearch, statusFilter: "all", typeFilter: "all", adapterFilter: "all", includeIncompatible: false, filtersOpen: false,
       enabledAdapters: [],
@@ -398,7 +397,6 @@ export default {
     environmentIssues() {
       return this.coreSummary.issues || []
     },
-    drawerSize() { return window.innerWidth <= 680 ? "94%" : "600px" },
     /**
      * 统计偏离默认值的筛选项数量
      * @returns {number} 已启用的筛选项数量
@@ -462,6 +460,7 @@ export default {
   deactivated() { this.inactive = true; this.pauseReads() },
   beforeDestroy() { this.componentDestroyed = true; this.pauseReads(); this.unsubscribeNetwork?.(); document.removeEventListener('visibilitychange', this.onVisibility); window.removeEventListener('zhenxun-auth-expired', this.onExpired) },
   methods: {
+    focusAction,
     async cancelPreparedRepair() {
       if (this.repairing || this.readsPaused || this.authExpired) return
       const epoch = this.readEpoch
@@ -818,7 +817,7 @@ export default {
 .analysis-section { margin: 18px 0; }.analysis-section h3 { margin: 0 0 10px; font-size: 14px; }.analysis-section p { margin: 3px 0; color: var(--text-color-secondary); line-height: 1.55; }.core-ok { display: flex; gap: 10px; padding: 13px; border: 1px solid var(--success-color); border-radius: 6px; }.core-ok > i { color: var(--success-color); font-size: 22px; }.core-ok h3 { margin: 0; }
 .reason-item { display: flex; flex-direction: column; gap: 5px; margin: 7px 0; overflow-wrap: anywhere; }.reason-item > code { width: fit-content; }.reason-item > span { line-height: 1.5; }.drift-list { margin-top: 5px; padding: 0 10px; border: 1px solid rgba(245,108,108,.22); border-radius: 5px; }.shared-changes { padding: 12px; border: 1px solid rgba(230,162,60,.4); border-radius: 6px; }
 .dependency-change { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color); }.dependency-change code { overflow-wrap: break-word; word-break: normal; } .dependency-change span { min-width: 0; overflow-wrap: anywhere; }.dependency-change span { color: var(--text-color-secondary); }.dependency-note, .muted { color: var(--text-color-secondary); font-size: 12px; }.confirmations { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
-.reason-item { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; overflow-wrap: anywhere; }.drawer-actions { position: absolute; right: 0; bottom: 0; left: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border-color); background: var(--bg-color); }.detail-drawer h3 { margin: 20px 0 7px; font-size: 14px; }.detail-drawer p { color: var(--text-color-secondary); line-height: 1.65; }
+.reason-item { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; overflow-wrap: anywhere; }.drawer-actions { position: absolute; right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left); display: flex; justify-content: flex-end; flex-wrap:wrap; gap: 10px; padding: 14px 16px; border-top: 1px solid var(--border-color); background: var(--bg-color); }.detail-drawer h3 { margin: 20px 0 7px; font-size: 14px; }.detail-drawer p { color: var(--text-color-secondary); line-height: 1.65; }
 @media (max-width: 900px) { .store-toolbar { grid-template-columns: 1fr 1fr; }.plugin-row { grid-template-columns: 1fr; }.plugin-actions { justify-content: flex-end; } }
 .store-filters { display: contents; }.filter-toggle { display: none; }
 .filter-count { display: inline-block; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; color: #fff; background: var(--primary-color); font-size: 11px; line-height: 18px; text-align: center; box-sizing: border-box; }

@@ -1,7 +1,7 @@
 <template>
   <section class="dsh-connection" aria-label="DSH 连接配置">
     <div v-if="loaded" class="executor-row">
-      <strong>全局回复执行器</strong>
+      <strong>当前回复：{{ executorLabel }}</strong>
       <el-radio-group :value="activeExecutor" size="small" aria-label="全局回复执行器" :disabled="formDisabled || sdkBusy || !runner || uncertain || Boolean(serverSnapshot)" @input="switchExecutor">
         <el-radio-button label="local">内置 Agent</el-radio-button>
         <el-radio-button label="desktop" :disabled="!dshSelectable">DSH 桌面端</el-radio-button>
@@ -10,6 +10,7 @@
       <small role="status">{{ runnerMessage || (!runner ? '执行器状态未确认，请刷新。' : !dshSelectable && runner !== 'dsh' ? '当前后端不支持切换前验证，请先更新真寻本体。' : '切到 DSH 前会验证连接，不影响各入口 Agent 开关。') }}</small>
     </div>
     <el-form v-if="loaded" label-position="top" size="small" :disabled="formDisabled" @submit.native.prevent="save">
+      <strong class="editing-label">正在配置：{{ draft.transport === 'sdk' ? 'DSH 独立 SDK' : 'DSH 桌面端' }}</strong>
       <div class="transport-options" role="radiogroup" aria-label="连接方式">
         <button v-for="item in transports" :key="item.value" type="button" role="radio" :aria-checked="String(draft.transport === item.value)" :class="['transport-option', { 'is-active': draft.transport === item.value }]" :disabled="formDisabled" @click="draft.transport = item.value">
           <i :class="['option-icon', item.icon]" /><span class="option-text"><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span><i v-if="draft.transport === item.value" class="el-icon-success option-check" />
@@ -67,6 +68,10 @@ export default {
   data: () => ({ runner: '', canVerify: false, runnerMessage: '', loaded: false, loading: false, saving: false, disposed: false, seq: 0, available: false, ownerToken: '', revision: '', original: {}, baseline: '', draft: {}, error: '', notice: '', noticeWarning: false, uncertain: false, advanced: [], customSdk: false, serverSnapshot: null, sdkInfo: null, sdkLoading: false, sdkBusy: false, sdkError: '', sdkSeq: 0, installUncertain: false }),
   computed: {
     activeExecutor() { if (!this.runner) return ''; if (this.runner === 'local') return 'local'; const saved = this.baseline ? JSON.parse(this.baseline).transport : this.draft.transport; return saved === 'sdk' ? 'sdk' : 'desktop' },
+    executorLabel() {
+      const names = { local: "内置 Agent", desktop: "DSH 桌面端", sdk: "DSH 独立 SDK" }
+      return !this.uncertain && names[this.activeExecutor] || "待确认"
+    },
     dshSelectable() { return this.canVerify },
     dirty() { return this.loaded && JSON.stringify(this.draft) !== this.baseline },
     formDisabled() { return this.disabled || this.saving || this.loading || !this.available },
@@ -284,6 +289,7 @@ export default {
 <style scoped>
 .executor-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color-light); }
 .executor-row small { color: var(--text-color-secondary); }
+.editing-label { display:block; margin-bottom:10px; }
 .dsh-connection { min-width: 0; }
 .transport-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
 .transport-option { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 36px 14px 16px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-color-secondary); color: var(--text-color); text-align: left; font: inherit; cursor: pointer; transition: border-color .15s, background-color .15s, box-shadow .15s; }
@@ -329,7 +335,7 @@ small { display: block; margin-top: 5px; }
 .draft-label { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; color: var(--warning-color); font-size: 12px; }
 .install-detail { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-color); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; font-size: 12px; }
 .loading-text { padding: 12px 0; }
-@media (max-width: 680px) {
+@container workspace (max-width: 760px) {
   .transport-options, .connection-fields { grid-template-columns: minmax(0, 1fr); }
   .sdk-install { grid-template-columns: auto minmax(0, 1fr); padding: 12px; }
   .install-actions { grid-column: 1 / -1; justify-content: flex-end; }
@@ -338,7 +344,7 @@ small { display: block; margin-top: 5px; }
   .draft-label { width: 100%; }
 }
 .permission-item { margin-bottom: 14px; }
-.permission-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; width: 100%; }
+.permission-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; width: 100%; }
 .permission-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color); color: var(--text-color); font: inherit; text-align: left; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
 .permission-option:hover:not(:disabled) { border-color: var(--primary-color); }
 .permission-option.is-active { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color) inset; }
@@ -346,4 +352,9 @@ small { display: block; margin-top: 5px; }
 .permission-option i { margin-top: 2px; font-size: 16px; color: var(--primary-color); }
 .permission-option span { display: flex; flex-direction: column; gap: 2px; line-height: 1.5; }
 .permission-option small { color: var(--text-color-secondary); font-size: 12px; }
+@container workspace (max-width: 540px) {
+  .executor-row ::v-deep .el-radio-group { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .executor-row ::v-deep .el-radio-button__inner { display:grid; place-items:center; width:100%; white-space:normal; height:52px; line-height:1.3; padding:4px; }
+  .transport-option { overflow-wrap:anywhere; }
+}
 </style>

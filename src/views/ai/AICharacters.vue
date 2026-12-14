@@ -1,12 +1,13 @@
 <template>
   <div class="ai-characters">
     <div class="tier-grid">
-      <button v-for="t in tiers" :key="t.key" type="button" class="zx-panel tier" :class="{ active: form.tier === t.key }" @click="form.tier = t.key">
-        <strong>{{ t.title }}</strong>
-        <small v-if="t.description" class="muted">{{ t.description }}</small>
+      <button v-for="t in tiers" :key="t.key" type="button" class="tier" :aria-pressed="form.tier === t.key" @click="form.tier = t.key">
+        <strong>{{ t.title }} <i v-if="form.tier === t.key" class="el-icon-check" aria-hidden="true"></i></strong>
+        <small v-if="t.description" class="tier-note muted">{{ t.description }}</small>
         <el-tag v-if="t.local" size="mini" :type="status.local.tiers[t.key] ? 'success' : 'info'">{{ status.local.tiers[t.key] ? "模型已就绪" : "模型未下载" }}</el-tag>
       </button>
     </div>
+    <p v-if="selectedTier && selectedTier.description" class="tier-summary muted">{{ selectedTier.description }}</p>
 
     <section v-if="localTier" class="zx-panel block">
       <div class="block-head">
@@ -32,12 +33,12 @@
 
     <section class="zx-panel block">
       <div class="block-head"><strong>识别来源</strong><small class="muted">融合分 = Σ 权重 × 来源分数，来源分数在该来源的可信阈值处为 0.625、满分为 1。</small></div>
-      <el-table :data="sourceRows" size="small">
+      <el-table data-adaptive="" :cell-style="$tableLabel" :data="sourceRows" size="small">
         <el-table-column label="来源" min-width="170">
           <template #default="{ row }"><span>{{ row.title }}</span> <el-tag v-if="row.local" size="mini" type="info">本地</el-tag></template>
         </el-table-column>
-        <el-table-column label="启用" width="80"><template #default="{ row }"><el-switch v-model="form.sources[row.key].enabled" :disabled="row.local && !localTier" /></template></el-table-column>
-        <el-table-column label="权重" width="150"><template #default="{ row }"><el-input-number v-model="form.sources[row.key].weight" :min="0" :max="1" :step="0.1" :precision="2" size="mini" /></template></el-table-column>
+        <el-table-column label="启用" width="80"><template #default="{ row }"><el-switch v-model="form.sources[row.key].enabled" :aria-label="`启用 ${row.title}`" :disabled="row.local && !localTier" /></template></el-table-column>
+        <el-table-column label="权重" width="174"><template #default="{ row }"><el-input-number v-model="form.sources[row.key].weight" :label="`${row.title} 权重`" :min="0" :max="1" :step="0.1" :precision="2" size="mini" /></template></el-table-column>
         <el-table-column label="说明" min-width="260"><template #default="{ row }"><small class="muted wrap">{{ notes[row.key] }}</small></template></el-table-column>
       </el-table>
       <el-form label-width="130px" size="small" class="form" @submit.native.prevent>
@@ -45,7 +46,7 @@
           <el-input v-model="form.saucenao_key" type="password" show-password clearable :placeholder="status.saucenao_key_set ? '已设置，留空不修改' : '未设置时不使用 SauceNAO'" class="field" />
           <el-button v-if="status.saucenao_key_set" type="text" size="mini" @click="clearKey">清除</el-button>
         </el-form-item>
-        <el-form-item label="最低融合分"><el-input-number v-model="form.min_score" :min="0" :max="3" :step="0.05" :precision="2" /></el-form-item>
+        <el-form-item label="最低融合分"><el-input-number v-model="form.min_score" label="最低融合分" :min="0" :max="3" :step="0.05" :precision="2" /></el-form-item>
         <el-form-item label="模型下载地址"><el-input v-model="form.hf_endpoint" placeholder="https://hf-mirror.com" class="field" /></el-form-item>
       </el-form>
       <el-button size="small" type="primary" :loading="saving" @click="save">保存设置</el-button>
@@ -68,7 +69,7 @@
             <small class="muted">{{ c.sources.map(([s, raw]) => `${sourceTitle(s)} ${raw}`).join("、") }}</small>
           </div>
           <p v-if="!result.candidates.length" class="muted">没有达到最低融合分的候选。</p>
-          <el-table :data="result.sources" size="mini" class="source-table">
+          <el-table data-adaptive="" :cell-style="$tableLabel" :data="result.sources" size="mini" class="source-table">
             <el-table-column label="来源" prop="title" width="150" />
             <el-table-column label="耗时" width="90"><template #default="{ row }">{{ row.ms }} ms</template></el-table-column>
             <el-table-column label="结果" min-width="240">
@@ -127,6 +128,7 @@ export default {
       const labels = { preparing: "角色识别组件正在准备，请等待任务结果。", verifying: "正在验证角色识别组件生效结果。", attention_required: "角色识别依赖需要处理，请查看任务诊断。", recovery_required: "角色识别依赖需要恢复处理，请查看任务诊断。", unknown: "角色识别依赖状态暂不可确认，请刷新任务状态。" }
       return labels[state] || "需要先准备角色识别组件依赖；可与知识库组件一起准备，最后手动重启一次生效，再下载模型。"
     },
+    selectedTier() { return this.tiers.find(item => item.key === this.form.tier) },
     localTier() { return ["lite", "full"].includes(this.form.tier) },
     sourceRows() { return Object.entries(this.status.sources).map(([key, s]) => ({ key, ...s })).filter((row) => this.form.sources[row.key]) },
     task() { return this.status.local.task },
@@ -218,9 +220,24 @@ export default {
 </script>
 
 <style scoped>
-.tier-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; margin-bottom: 14px; }
-.tier { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid transparent; color: var(--text-color); text-align: left; cursor: pointer; }
-.tier.active { border-color: var(--primary-color); }
+@media (pointer:coarse), (max-width:699px) { .el-input-number--mini { width:150px; } }
+.tier-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+.tier {
+  display:flex; flex-direction:column; align-items:flex-start; gap:8px; padding:14px; min-height:48px;
+  border:1px solid var(--border-color); border-radius:14px; background:var(--palette-paper);
+  color:var(--text-color); text-align:left; cursor:pointer;
+}
+.tier[aria-pressed=true] { border-color:var(--primary-color); background:color-mix(in srgb,var(--primary-color) 7%,var(--palette-paper)); }
+.tier[aria-pressed=true] strong { color:var(--primary-color); }
+.tier-summary { display:none; }
+@container workspace (max-width:920px) {
+  .tier-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+}
+@container workspace (max-width:600px) {
+  .tier { padding:10px; justify-content:center; font-size:13px; }
+  .tier-note { display:none; }
+  .tier-summary { display:block; margin:8px 0; font-size:13px; }
+}
 .block { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .block-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

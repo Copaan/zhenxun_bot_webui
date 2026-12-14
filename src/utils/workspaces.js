@@ -1,10 +1,10 @@
 // 目录只索引服务端提供的菜单。子任务使用原页面的查询参数，不另建权限入口。
 const book = [
-  ['desk', '值班', 'date', [['今日值班', '/dashboard', '', '运行总览']]],
+  ['desk', '总览', 'home', [['总览', '/dashboard', '', '运行总览']]],
   [
     'bot',
     '机器人',
-    'cpu',
+    'bot',
     [
       ['账号与接入', '/protocol', '', '机器人接入'],
       ['账号与接入', '/manage', '', '好友与群组'],
@@ -24,7 +24,7 @@ const book = [
   [
     'ai',
     'AI',
-    'chat-dot-round',
+    'ai',
     [
       ...[
         ['对话与记录', 'console', '对话控制台'],
@@ -35,12 +35,12 @@ const book = [
         ['聊天行为', 'persona', '人设'],
         ['聊天行为', 'groups', '按群设置'],
         ['聊天行为', 'proactive', '主动对话'],
-        ['知识与工具', 'knowledge', '知识库'],
-        ['知识与工具', 'memory', '长期记忆'],
-        ['知识与工具', 'social', '表情库'],
-        ['知识与工具', 'characters', '角色识别'],
-        ['知识与工具', 'skills', '技能'],
-        ['知识与工具', 'mcp', 'MCP 服务'],
+        ['知识与记忆', 'knowledge', '知识库'],
+        ['知识与记忆', 'memory', '长期记忆'],
+        ['工具与媒体', 'social', '表情库'],
+        ['工具与媒体', 'characters', '角色识别'],
+        ['工具与媒体', 'skills', '技能'],
+        ['工具与媒体', 'mcp', 'MCP 服务'],
       ].map(([group, tab, name]) => [group, '/ai/chat', `tab=${tab}`, name]),
       ...[
         ['providers', '服务商与模型'],
@@ -58,8 +58,8 @@ const book = [
   ],
   [
     'maintenance',
-    '维护',
-    'setting',
+    '系统',
+    'sys',
     [
       ['系统与网络', '/system', '', '系统配置'],
       ['系统与网络', '/network-proxy', '', '网络代理'],
@@ -72,11 +72,10 @@ const book = [
     ],
   ],
 ]
-const tasks = book.map(([id, name, icon, rows], index) => ({
+const tasks = book.map(([id, name, icon, rows]) => ({
   id,
   name,
   icon,
-  number: `0${index + 1}`,
   items: rows.map(([group, path, query, name]) => ({
     group,
     path,
@@ -108,8 +107,8 @@ export function surfaceKey(route) {
     return JSON.stringify([key, route.query.persona, route.query.settings])
   return key
 }
-export function journalAsset(name) {
-  return `${process.env.BASE_URL}journal/${name}`
+export function paletteAsset(name) {
+  return `${process.env.BASE_URL}palette/${name}`
 }
 
 export function availableSpaces(menus) {

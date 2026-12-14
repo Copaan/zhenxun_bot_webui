@@ -1,198 +1,51 @@
 <template>
-  <div
-    class="fg-list p-4 h-full overflow-hidden"
-    :style="{
-      background: 'var(--el-bg-color-page)',
-    }"
-  >
-    <!-- 好友/群组切换标签 -->
-    <div
-      class="flex rounded-lg shadow-inner p-1 mb-4"
-      :style="{ background: 'var(--el-bg-color)' }"
-    >
-      <div
-        :class="[
-          'flex-1 text-center py-2 rounded-md cursor-pointer transition-all',
-        ]"
-        :style="{
-          background:
-            activeBtn === 'private' ? 'var(--el-color-primary)' : 'transparent',
-          color:
-            activeBtn === 'private'
-              ? 'var(--el-color-white)'
-              : 'var(--el-color-primary)',
-          boxShadow:
-            activeBtn === 'private' ? 'var(--el-box-shadow-light)' : 'none',
-        }"
-        @click="clickListType('private')"
-      >
-        好友({{ botInfo.friend_count }})
-      </div>
-      <div
-        class="w-px mx-1 my-2"
-        :style="{ background: 'var(--el-border-color)' }"
-      ></div>
-      <div
-        :class="[
-          'flex-1 text-center py-2 rounded-md cursor-pointer transition-all',
-        ]"
-        :style="{
-          background:
-            activeBtn === 'group' ? 'var(--el-color-primary)' : 'transparent',
-          color:
-            activeBtn === 'group'
-              ? 'var(--el-color-white)'
-              : 'var(--el-color-primary)',
-          boxShadow:
-            activeBtn === 'group' ? 'var(--el-box-shadow-light)' : 'none',
-        }"
-        @click="clickListType('group')"
-      >
-        群组({{ botInfo.group_count }})
-      </div>
+  <div class="fg-list">
+    <div class="contact-kinds" role="group" aria-label="联系人类型">
+      <button type="button" :aria-pressed="activeBtn === 'private'" @click="clickListType('private')">好友<span v-if="botInfo.friend_count != null"> ({{ botInfo.friend_count }})</span></button>
+      <button type="button" :aria-pressed="activeBtn === 'group'" @click="clickListType('group')">群组<span v-if="botInfo.group_count != null"> ({{ botInfo.group_count }})</span></button>
     </div>
 
-    <!-- 列表内容 -->
-    <div
-      class="data-list-container p-2 overflow-y-auto"
-      :style="{
-        height: 'calc(100% - 65px)',
-        background: 'var(--el-fill-color-blank)',
-        border: '1px solid var(--el-border-color-light)',
-      }"
-    >
-      <div
-        v-for="data in dataList"
-        :key="data.id"
-        :class="[
-          'data-item flex items-center p-3 rounded-lg mb-2 transition-all',
-          { selected: detailId === data.id },
-        ]"
-        :style="{
-          background:
-            detailId === data.id
-              ? 'var(--el-color-primary-light-3)'
-              : 'var(--el-fill-color-blank)',
-          borderLeft:
-            detailId === data.id ? '4px solid var(--el-color-primary)' : 'none',
-          color:
-            detailId === data.id
-              ? 'var(--el-color-white)'
-              : 'var(--el-text-color-primary)',
-        }"
-      >
-        <!-- 头像和基本信息 -->
-        <div class="flex items-center flex-1 min-w-0" @click="getDetail(data)">
-          <el-avatar
-            :src="data.ava_url"
-            :size="50"
-            class="flex-shrink-0 shadow-sm"
-            :style="{ border: '2px solid var(--el-border-color-light)' }"
-          >
-            <i class="el-icon-user" v-if="!data.ava_url"></i>
-          </el-avatar>
-
-          <div class="ml-3 min-w-0 flex-1">
-            <p
-              class="font-semibold truncate"
-              :style="{
-                color:
-                  detailId === data.id
-                    ? 'var(--el-color-white)'
-                    : 'var(--el-text-color-primary)',
-              }"
-            >
-              {{ data.remark || data.nickname || data.group_name }}
-            </p>
-            <p
-              class="text-sm mt-1 truncate"
-              :style="{
-                color:
-                  detailId === data.id
-                    ? 'var(--el-color-white)'
-                    : 'var(--el-text-color-secondary)',
-              }"
-            >
-              ID: {{ data.id }}
-            </p>
-          </div>
-        </div>
-
-        <!-- 未读消息标记 -->
-        <div
-          v-if="getUnreadCount(data.id)"
-          class="text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center mr-2"
-          :style="{
-            background:
-              detailId === data.id
-                ? 'var(--el-color-white)'
-                : 'var(--el-color-danger)',
-            color:
-              detailId === data.id
-                ? 'var(--el-color-primary)'
-                : 'var(--el-color-white)',
-          }"
-        >
-          {{ getUnreadCount(data.id) }}
-        </div>
-
-        <!-- 更多操作菜单 -->
-        <el-dropdown
-          trigger="click"
-          @command="(c) => handleCommand(c, data)"
-          class="ml-2"
-        >
-          <div
-            class="p-1 rounded-full transition-colors"
-            :style="{
-              color:
-                detailId === data.id
-                  ? 'var(--el-color-white)'
-                  : 'var(--el-text-color-secondary)',
-            }"
-          >
-            <svg-icon icon-class="more" class="w-5 h-5" />
-          </div>
-
-          <el-dropdown-menu
-            slot="dropdown"
-            class="rounded-lg"
-            :style="{
-              boxShadow: 'var(--el-box-shadow)',
-              border: '1px solid var(--el-border-color-light)',
-            }"
-          >
-            <el-dropdown-item
-              command="delete"
-              :style="{
-                color: 'var(--el-color-danger)',
-                '&:hover': {
-                  background: 'var(--el-color-danger-light-9)',
-                },
-              }"
-            >
-              <i class="el-icon-delete mr-2"></i>
-              {{ activeBtn == "private" ? "删除好友" : "退出群聊" }}
+    <div class="data-list-container" :aria-busy="String(listLoading)">
+      <div v-for="data in dataList" :key="activeBtn + ':' + data.id" class="data-item" :class="{ selected: isSelected(data) }">
+        <button type="button" class="contact-open" :aria-pressed="isSelected(data)" @click="getDetail(data)">
+          <span class="contact-avatar">
+            <el-avatar :src="data.ava_url" :size="40"><i class="el-icon-user" /></el-avatar>
+            <span v-if="getUnreadCount(data.id)" class="unread" :aria-label="'未读 ' + getUnreadCount(data.id)">{{ getUnreadCount(data.id) }}</span>
+          </span>
+          <span class="contact-label">
+            <strong class="contact-name" :title="displayName(data)">{{ displayName(data) }}</strong>
+            <span class="contact-id" :title="String(data.id)">{{ data.id }}</span>
+          </span>
+        </button>
+        <el-dropdown trigger="click" @command="command => handleCommand(command, data)">
+          <button type="button" class="contact-more" :aria-label="displayName(data) + ' 的更多操作'">
+            <i class="el-icon-more" aria-hidden="true" />
+          </button>
+          <el-dropdown-menu slot="dropdown">
+            <el-dropdown-item command="open" icon="el-icon-chat-dot-round">打开对话</el-dropdown-item>
+            <el-dropdown-item command="delete" icon="el-icon-delete" divided :style="{ color: 'var(--danger-color)' }">
+              {{ activeBtn === "private" ? "删除好友" : "退出群聊" }}
             </el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
       </div>
+      <p v-if="!listLoading && !dataList.length" class="list-empty">{{ activeBtn === "private" ? "暂无好友" : "暂无群组" }}</p>
     </div>
   </div>
 </template>
 
 <script>
-import SvgIcon from "../SvgIcon/SvgIcon.vue"
+import { contactKey } from "@/utils/websocket/chat-websocket"
 
 export default {
   name: "DataList",
-  components: { SvgIcon },
   data() {
     return {
       dataList: [],
       activeBtn: "private",
       botInfo: {},
       detailId: null,
+      detailType: null,
       listLoading: false,
       listSequence: 0,
       deletingId: null,
@@ -212,21 +65,21 @@ export default {
     }
   },
   methods: {
+    displayName(data) { return data.remark || data.nickname || data.group_name || String(data.id) },
+    isSelected(data) { return this.detailType === this.activeBtn && String(this.detailId) === String(data.id) },
     sortFriendGroupList(type) {
       if (type == this.activeBtn && this.dataList.length) {
         this.dataList.forEach((e) => {
-          const chat = this.$store.state.chatObj[e.id]
+          const chat = this.$store.state.chatObj[contactKey(this.botInfo, type, e.id)]
           if (chat) {
             e.time = chat.time
           }
         })
-        this.dataList = this.dataList.sort((a, b) => {
-          return a.time < b.time ? 1 : -1
-        })
+        this.dataList.sort((a, b) => b.time - a.time)
       }
     },
     getUnreadCount(id) {
-      const chat = this.$store.state.chatObj[id]
+      const chat = this.$store.state.chatObj[contactKey(this.botInfo, this.activeBtn, id)]
       if (chat) {
         const unreadCount = chat.unreadCount
         if (unreadCount > 99) {
@@ -236,9 +89,12 @@ export default {
       }
     },
     getDetail(data) {
-      this.detailId = data.id
+      if (this.listLoading) return
       this.$emit("getDetail", this.activeBtn, data.id)
-      this.$store.commit("READ_CHAT", data.id)
+    },
+    select(type, id) {
+      this.detailType = type
+      this.detailId = id
     },
     refresh() {
       if (!this.botInfo.self_id) return
@@ -249,6 +105,10 @@ export default {
       }
     },
     clickListType(type) {
+      if (type !== this.activeBtn) {
+        this.$emit("change-kind")
+        this.dataList = []
+      }
       this.activeBtn = type
       if (type == "private") {
         this.getFriendList()
@@ -257,29 +117,31 @@ export default {
       }
     },
     handleCommand(command, data) {
-      if (command == "delete") {
+      if (!this.dataList.includes(data) || this.listLoading) return
+      if (command === "open") this.getDetail(data)
+      else if (command === "delete") {
         this.deleteHandle(data)
       }
     },
     async deleteHandle(target) {
       if (this.deletingId) return
       const id = target.id
-      const name = target.remark || target.nickname || target.group_name || id
+      const name = this.displayName(target)
+      const isFriend = this.activeBtn === "private"
+      const action = isFriend ? "删除好友" : "退出群聊"
       this.deletingId = id
       const listSequence = this.listSequence
       try {
-        await this.$confirm(this.activeBtn == "private" ? `确认删除好友「${name}」（${id}）？` : `确认退出群聊「${name}」（${id}）？`, "提示", {
-        confirmButtonText: "确认",
-        cancelButtonText: "取消",
-        showClose: true,
-        type: "warning",
-        customClass: "confirm-box",
-        confirmButtonClass: "el-button--danger",
-        iconClass: "el-icon-warning text-red-500",
+        await this.$confirm(`确认${action}「${name}」（${id}）？`, action, {
+          confirmButtonText: action,
+          cancelButtonText: "取消",
+          type: "warning",
+          confirmButtonClass: "el-button--danger",
         })
+        if (listSequence !== this.listSequence || !this.dataList.includes(target)) return
         let url = null
         let data = null
-        if (this.activeBtn == "private") {
+        if (isFriend) {
           url = "delete_friend"
           data = { bot_id: this.botInfo.self_id, user_id: id }
         } else {
@@ -300,7 +162,7 @@ export default {
           this.$message.error(resp.info)
         }
       } catch (error) {
-        if (error !== "cancel") this.$message.error(error.response?.data?.detail || error.message || (this.activeBtn == "private" ? "删除好友失败" : "退出群聊失败"))
+        if (error !== "cancel" && error !== "close") this.$message.error(error.response?.data?.detail || error.message || action + "失败")
       } finally {
         this.deletingId = null
       }
@@ -366,79 +228,30 @@ export default {
 </script>
 
 <style scoped>
-.data-list-container {
-  border-radius: 8px;
+.fg-list { display:flex; min-height:0; flex-direction:column; padding:12px; gap:10px; }
+.contact-kinds { display:flex; padding:4px; gap:4px; border-radius:14px; background:var(--bg-color); }
+.contact-kinds button { flex:1; min-height:38px; border-radius:10px; font-size:14px; font-weight:600; color:var(--text-color-secondary); }
+.contact-kinds button[aria-pressed="true"] { background:var(--palette-paper); color:var(--primary-color); box-shadow:var(--palette-shadow); }
+.data-list-container { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.data-item { display:flex; align-items:center; gap:4px; margin-bottom:4px; border-radius:13px; }
+.data-item:hover { background:var(--bg-color-hover); }
+.data-item.selected { background:var(--palette-tint); box-shadow:inset 3px 0 var(--primary-color); }
+.contact-open { display:flex; gap:10px; flex:1; min-width:0; align-items:center; padding:10px 0 10px 10px; text-align:left; border-radius:12px; }
+.contact-avatar { position:relative; display:flex; flex:none; }
+.unread { position:absolute; top:-5px; right:-6px; padding-inline:4px; min-width:19px; line-height:19px; text-align:center; font-size:12px; border-radius:12px; background:var(--danger-color); color:var(--palette-paper); }
+.contact-label { display:grid; flex:1; min-width:0; grid-template-columns:minmax(0,1fr); gap:2px; }
+.contact-name { font-size:15px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.contact-id,.list-empty { color:var(--text-color-secondary); font-size:13px; overflow-wrap:anywhere; }
+.list-empty { text-align:center; padding:12px; }
+.contact-more { display:grid; place-items:center; width:44px; height:44px; color:var(--text-color-secondary); border-radius:12px; }
+.contact-more:hover { color:var(--primary-color); background:var(--palette-paper); }
+.fg-list button:focus-visible { outline:2px solid var(--primary-color); outline-offset:-2px; }
+@media(pointer:coarse),(max-width:699px) {
+  .contact-kinds button { min-height:44px; }
 }
-
-/* 二次元风格弹窗 */
-.confirm-box {
-  border-radius: 16px !important;
-  border: 2px solid var(--el-border-color) !important;
-  background-color: var(--el-bg-color) !important;
-}
-
-/* 滚动条美化 */
-.data-list-container::-webkit-scrollbar {
-  width: 6px;
-}
-
-.data-list-container::-webkit-scrollbar-track {
-  background: var(--el-color-primary-light-9);
-  border-radius: 3px;
-}
-
-.data-list-container::-webkit-scrollbar-thumb {
-  background: var(--el-color-primary-light-5);
-  border-radius: 3px;
-}
-
-.data-list-container::-webkit-scrollbar-thumb:hover {
-  background: var(--el-color-primary-light-3);
-}
-
-/* 响应式调整 */
-@media (max-width: 768px) {
-  .fg-list {
-    padding: 12px;
-  }
-}
-
-/* 悬停效果 */
-.data-item:not(.selected):hover {
-  background: var(--el-fill-color-light) !important;
-}
-
-/* 选中项的悬停效果 */
-.data-item.selected:hover {
-  opacity: 0.95;
-}
-
-/* 列表容器背景 */
-.data-list-container {
-  background: var(--el-fill-color-blank) !important;
-}
-
-/* 亮色主题特殊处理 */
-:root[data-theme="light"] .data-item:not(.selected) {
-  background: var(--el-fill-color-blank);
-  border: 1px solid var(--el-border-color-lighter);
-}
-
-:root[data-theme="light"] .data-item:not(.selected):hover {
-  background: var(--el-fill-color-light) !important;
-  border-color: var(--el-border-color);
-}
-
-/* 暗色主题特殊处理 */
-:root[data-theme="dark"] .data-item:not(.selected),
-:root[data-theme="one-dark"] .data-item:not(.selected) {
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-darker);
-}
-
-:root[data-theme="dark"] .data-item:not(.selected):hover,
-:root[data-theme="one-dark"] .data-item:not(.selected):hover {
-  background: var(--el-fill-color-dark) !important;
-  border-color: var(--el-border-color);
+@media(max-height:480px) {
+  .fg-list { padding:5px 8px; gap:4px; }
+  .contact-kinds { padding:0; }
+  .contact-open { padding-block:7px; }
 }
 </style>

@@ -45,10 +45,11 @@ const chartOption = {
   },
   tooltip: {
     trigger: "item",
-    formatter: (params) => `
+    confine: true,
+    formatter: `
 <div class="chart-tooltip">
-  <div class="tooltip-title">${params.name}</div>
-  <div class="tooltip-value">${params.value}次</div>
+  <div class="tooltip-title">{b}</div>
+  <div class="tooltip-value">{c}次</div>
 </div>
 `,
     backgroundColor: getCssVar("--echarts-bg-overlay"),

@@ -2,14 +2,17 @@
   <el-dialog
     :visible.sync="innerVisible"
     :title="title"
-    :width="dialogWidth"
-    custom-class="kawaii-dialog"
+    width="min(1100px, 95vw)"
+    top="4vh"
+    append-to-body
+    @opened="$refs.editor.refresh()"
+    custom-class="palette-file-dialog"
     :before-close="confirmClose"
     @closed="handleClosed"
   >
-    <div class="kawaii-editor-container">
+    <div class="file-editor">
       <!-- 文件信息展示 -->
-      <div v-if="showFilePath" class="file-info-banner">
+      <div v-if="showFilePath && filePath !== title" class="file-info-banner">
         <div class="file-path-display flex justify-center">
           <svg-icon
             :iconClass="icon"
@@ -22,9 +25,9 @@
 
       <!-- 编辑器工具栏 -->
       <div v-if="!readOnly" class="editor-toolbar">
-        <CuteButton type="primary" icon="save" @click="handleSave">保存</CuteButton>
-        <CuteButton type="danger" icon="clear4" @click="handleClear">清空</CuteButton>
-        <CuteButton v-if="language === 'json'" type="secondary" icon="format" @click="handleFormat">格式化</CuteButton>
+        <el-button type="primary" icon="el-icon-document-checked" @click="handleSave">保存</el-button>
+        <el-button type="danger" plain icon="el-icon-delete" @click="handleClear">清空</el-button>
+        <el-button v-if="language === 'json'" icon="el-icon-s-operation" @click="handleFormat">格式化</el-button>
       </div>
 
       <!-- 代码编辑器 -->
@@ -42,11 +45,9 @@
       <!-- 状态栏 -->
       <div class="editor-status-bar">
         <div class="status-item">
-          <span class="status-icon">🌐</span>
           <span class="status-text">{{ languageDisplay }}</span>
         </div>
         <div class="status-item">
-          <span class="status-icon">📍</span>
           <span class="status-text"
             >行 {{ cursorLine }}, 列 {{ cursorCol }}</span
           >
@@ -68,7 +69,6 @@ export default {
   name: "CodeEditor",
   components: {
     CodeMirror,
-    CuteButton,
     SvgIcon,
   },
   props: {
@@ -105,10 +105,9 @@ export default {
       innerVisible: true,
       cursorLine: 1,
       cursorCol: 1,
-      dialogWidth: "70%",
       editorOptions: {
         mode: this.getModeFromLanguage(this.language),
-        theme: "kawaii",
+        theme: "palette",
         lineNumbers: true,
         lineWrapping: true,
         indentUnit: 2,
@@ -155,11 +154,8 @@ export default {
   },
   mounted() {
     this.loadFileContent()
-    this.setupResponsive()
-    window.addEventListener("resize", this.setupResponsive)
   },
   beforeDestroy() {
-    window.removeEventListener("resize", this.setupResponsive)
     clearDirtyState(this.dirtySource)
   },
   methods: {
@@ -174,8 +170,8 @@ export default {
       }
     },
     handleSave() {
-      if (!this.validateContent()) return
-      const loading = this.getLoading(".kawaii-dialog")
+      if (this.readOnly || !this.validateContent()) return
+      const loading = this.getLoading(".palette-file-dialog")
       this.postRequest(`${this.$root.prefix}/system/save_file`, {
         full_path: this.filePath,
         content: this.editorContent,
@@ -192,7 +188,7 @@ export default {
       }).finally(() => loading.close())
     },
     loadFileContent() {
-      const loading = this.getLoading(".kawaii-dialog")
+      const loading = this.getLoading(".palette-file-dialog")
 
       this.getRequest(`${this.$root.prefix}/system/read_file`, {
         full_path: this.filePath,
@@ -226,10 +222,6 @@ export default {
       return modeMap[lang.toLowerCase()] || "text"
     },
 
-    setupResponsive() {
-      this.dialogWidth = window.innerWidth < 768 ? "90%" : "70%"
-    },
-
     onEditorReady(editor) {
       editor.on("cursorActivity", () => {
         const cursor = editor.getCursor()
@@ -261,6 +253,7 @@ export default {
     },
 
     handleFormat() {
+      if (this.readOnly) return
       if (this.language === "json") {
         if (this.$refs.editor.formatJson()) {
           this.$message.success("JSON格式化完成！")
@@ -308,395 +301,15 @@ export default {
 }
 </script>
 
-<style scoped>
-/* ================= 二次元对话框整体样式 ================= */
-.kawaii-dialog {
-  border-radius: 18px !important;
-  overflow: hidden;
-  background: var(--bg-color-secondary) !important;
-  border: 2px solid var(--border-color) !important;
-  box-shadow: 0 12px 35px var(--el-box-shadow-light) !important;
-  transform-origin: center;
-  animation: dialog-pop 0.3s ease-out;
-}
-
-@keyframes dialog-pop {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.8;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-/* 对话框头部 */
-.kawaii-dialog >>> .el-dialog__header {
-  background: var(--primary-color);
-  padding: 16px 24px;
-  border-bottom: 2px dashed var(--el-color-white);
-  position: relative;
-}
-
-.kawaii-dialog >>> .el-dialog__header::after {
-  content: "";
-  position: absolute;
-  bottom: -6px;
-  left: 0;
-  right: 0;
-  height: 6px;
-  background: repeating-linear-gradient(
-    45deg,
-    transparent,
-    transparent 10px,
-    var(--el-color-white) 10px,
-    var(--el-color-white) 20px
-  );
-}
-
-.kawaii-dialog >>> .el-dialog__title {
-  color: var(--el-color-white) !important;
-  font-weight: bold;
-  font-size: 18px;
-  text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.2);
-  font-family: "Comic Neue", "M PLUS Rounded 1c", cursive;
-  letter-spacing: 1px;
-}
-
-.kawaii-dialog >>> .el-dialog__headerbtn {
-  top: 18px;
-  right: 20px;
-}
-
-.kawaii-dialog >>> .el-dialog__headerbtn .el-dialog__close {
-  color: var(--el-color-white) !important;
-  font-size: 20px;
-  transition: all 0.3s ease;
-}
-
-.kawaii-dialog >>> .el-dialog__headerbtn:hover .el-dialog__close {
-  color: var(--primary-color-light) !important;
-  transform: rotate(90deg) scale(1.2);
-  text-shadow: 0 0 5px var(--el-color-white);
-}
-
-/* 对话框内容区 */
-.kawaii-dialog >>> .el-dialog__body {
-  padding: 0 !important;
-  background: var(--bg-color);
-  position: relative;
-}
-
-/* ================= 文件信息展示区 ================= */
-.file-info-banner {
-  padding: 12px 20px;
-  background: var(--bg-color-secondary);
-  border-bottom: 1px dashed var(--border-color);
-  position: relative;
-}
-
-.file-info-banner::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(
-    to right,
-    transparent,
-    var(--primary-color),
-    var(--primary-color-light),
-    transparent
-  );
-  opacity: 0.5;
-}
-
-.file-path-display {
-  font-size: 14px;
-  color: var(--text-color);
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: "Comic Neue", "M PLUS Rounded 1c", cursive;
-  padding-left: 24px;
-  position: relative;
-}
-
-/* ================= 编辑器工具栏 ================= */
-.editor-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 20px;
-  background: var(--bg-color-secondary);
-  border-bottom: 1px solid var(--border-color-light);
-}
-
-.kawaii-toolbar-btn {
-  display: flex;
-  align-items: center;
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: bold;
-  transition: all 0.3s ease;
-  border: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  position: relative;
-  overflow: hidden;
-  font-family: "Comic Neue", "M PLUS Rounded 1c", cursive;
-}
-
-.kawaii-toolbar-btn::before {
-  content: "";
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: linear-gradient(
-    to bottom right,
-    rgba(255, 255, 255, 0.3),
-    rgba(255, 255, 255, 0)
-  );
-  transform: rotate(30deg);
-}
-
-.kawaii-toolbar-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.kawaii-toolbar-btn:active {
-  transform: translateY(0);
-}
-
-/* ================= 代码编辑器区域 ================= */
-.code-editor-wrapper {
-  height: 41vh;
-  min-height: 300px;
-  max-height: 70vh;
-  position: relative;
-  margin: 0 10px 10px;
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: inset 0 0 10px var(--el-box-shadow-lighter),
-    0 4px 15px var(--el-box-shadow-light);
-  border: 1px solid var(--border-color);
-  background: var(--bg-color-secondary);
-}
-
-/* 编辑器滚动区域 */
-.code-editor-wrapper >>> .CodeMirror {
-  height: 100%;
-  font-family: "Comic Neue", "M PLUS Rounded 1c", cursive, monospace;
-  background: transparent !important;
-  font-size: 14px;
-  color: var(--text-color) !important;
-}
-
-/* 编辑器内容样式 */
-.code-editor-wrapper >>> .CodeMirror-lines {
-  color: var(--text-color) !important;
-}
-
-.code-editor-wrapper >>> .CodeMirror pre.CodeMirror-line {
-  color: var(--text-color) !important;
-}
-
-/* 行号区域 */
-.code-editor-wrapper >>> .CodeMirror-gutters {
-  background: var(--bg-color-hover) !important;
-  border-right: 1px solid var(--border-color) !important;
-}
-
-.code-editor-wrapper >>> .CodeMirror-linenumber {
-  color: var(--text-color-secondary) !important;
-  padding: 0 5px !important;
-  min-width: 24px;
-}
-
-/* 选中文本样式 */
-.code-editor-wrapper >>> .CodeMirror-selected {
-  background: var(--primary-color-light) !important;
-}
-
-/* 光标样式 */
-.code-editor-wrapper >>> .CodeMirror-cursor {
-  border-left: 2px solid var(--primary-color) !important;
-}
-
-/* 匹配括号样式 */
-.code-editor-wrapper >>> .CodeMirror-matchingbracket {
-  color: var(--primary-color) !important;
-  font-weight: bold;
-}
-
-/* 搜索高亮样式 */
-.code-editor-wrapper >>> .CodeMirror-searching {
-  background: var(--primary-color-light) !important;
-  color: var(--text-color) !important;
-}
-
-/* 暗色主题特定样式 */
-[data-theme="dark"] .code-editor-wrapper >>> .CodeMirror,
-[data-theme="one-dark"] .code-editor-wrapper >>> .CodeMirror {
-  background: var(--bg-color) !important;
-}
-
-[data-theme="dark"] .code-editor-wrapper >>> .CodeMirror-gutters,
-[data-theme="one-dark"] .code-editor-wrapper >>> .CodeMirror-gutters {
-  background: var(--bg-color-secondary) !important;
-  border-right: 1px solid var(--border-color) !important;
-}
-
-[data-theme="dark"] .code-editor-wrapper >>> .CodeMirror-linenumber,
-[data-theme="one-dark"] .code-editor-wrapper >>> .CodeMirror-linenumber {
-  color: var(--text-color-secondary) !important;
-}
-
-[data-theme="dark"] .code-editor-wrapper >>> .CodeMirror-selected,
-[data-theme="one-dark"] .code-editor-wrapper >>> .CodeMirror-selected {
-  background: var(--primary-color-light) !important;
-}
-
-/* 滚动条样式 */
-.code-editor-wrapper >>> .CodeMirror-vscrollbar {
-  width: 10px;
-  right: 0;
-}
-
-.code-editor-wrapper >>> .CodeMirror-vscrollbar::-webkit-scrollbar-thumb {
-  background: var(--primary-color);
-  border-radius: 5px;
-  border: 1px solid var(--border-color-light);
-}
-
-.code-editor-wrapper >>> .CodeMirror-hscrollbar {
-  height: 10px;
-  bottom: 0;
-}
-
-.code-editor-wrapper >>> .CodeMirror-hscrollbar::-webkit-scrollbar-thumb {
-  background: var(--primary-color-light);
-  border-radius: 5px;
-}
-
-/* ================= 状态栏 ================= */
-.editor-status-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 16px;
-  background: var(--bg-color-hover);
-  border-top: 1px dashed var(--border-color);
-  font-family: "Comic Neue", "M PLUS Rounded 1c", cursive;
-  font-size: 13px;
-}
-
-.status-item {
-  display: flex;
-  align-items: center;
-}
-
-.status-icon {
-  margin-right: 6px;
-  font-size: 14px;
-}
-
-.status-text {
-  color: var(--text-color);
-}
-
-/* 暗色主题下的状态栏 */
-[data-theme="dark"] .editor-status-bar,
-[data-theme="one-dark"] .editor-status-bar {
-  background: var(--bg-color-secondary);
-  border-top: 1px dashed var(--border-color);
-}
-
-[data-theme="dark"] .status-text,
-[data-theme="one-dark"] .status-text {
-  color: var(--text-color);
-}
-
-/* ================= 动画效果 ================= */
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes sparkle {
-  0% {
-    opacity: 0.3;
-    transform: scale(0.8);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.1);
-  }
-  100% {
-    opacity: 0.3;
-    transform: scale(0.8);
-  }
-}
-
-/* 装饰元素 */
-.kawaii-dialog::after {
-  content: "";
-  position: absolute;
-  top: -10px;
-  right: -10px;
-  width: 60px;
-  height: 60px;
-  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23ff6b88"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"/><circle cx="8.5" cy="10.5" r="1.5"/><circle cx="15.5" cy="10.5" r="1.5"/><path d="M12 16c-1.48 0-2.75-.81-3.45-2H6.88c.8 2.05 2.79 3.5 5.12 3.5s4.32-1.45 5.12-3.5h-1.67c-.7 1.19-1.97 2-3.45 2z"/></svg>');
-  background-size: contain;
-  opacity: 0.1;
-  z-index: 0;
-  animation: sparkle 3s infinite;
-}
-
-/* ================= 移动端适配 ================= */
-@media (max-width: 768px) {
-  .kawaii-dialog {
-    width: 90% !important;
-    border-radius: 14px !important;
-  }
-
-  .file-info-banner {
-    padding: 10px 16px;
-  }
-
-  .editor-toolbar {
-    padding: 10px 16px;
-    justify-content: center;
-  }
-
-  .kawaii-toolbar-btn {
-    padding: 6px 12px;
-    font-size: 13px;
-  }
-
-  .code-editor-wrapper {
-    height: 50vh;
-    margin: 0 8px 8px;
-  }
-
-  .editor-status-bar {
-    padding: 6px 12px;
-    font-size: 12px;
-  }
-}
-</style>
-
 <style>
-/* 全局字体 */
+.palette-file-dialog .el-dialog__body { padding:12px 18px 16px; }
+.palette-file-dialog .file-path-display { justify-content:flex-start; color:var(--text-color-secondary); overflow-wrap:anywhere; }
+.palette-file-dialog .editor-toolbar { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.palette-file-dialog .editor-toolbar .el-button { margin:0; }
+.palette-file-dialog .code-editor-wrapper { height:clamp(160px, 68dvh, 900px); border:1px solid var(--border-color); border-radius:12px; overflow:hidden; }
+.palette-file-dialog .editor-status-bar { display:flex; justify-content:space-between; font-size:12px; color:var(--text-color-secondary); padding:10px 4px 0; }
+@media(max-width:700px), (max-height:600px) {
+  .palette-file-dialog .code-editor-wrapper { height:max(160px, calc(90dvh - 200px)); }
+  .palette-file-dialog .editor-toolbar .el-button { padding:8px; min-height:44px; }
+}
 </style>

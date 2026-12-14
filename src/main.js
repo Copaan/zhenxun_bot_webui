@@ -4,12 +4,12 @@ import router from "./router"
 import store from "./store"
 import ElementUI from "element-ui"
 import "element-ui/lib/theme-chalk/index.css"
-import "default-passive-events"
 import "./assets/icons/index"
 import "./assets/css/global.css"
 import "@/styles/theme.scss"
 import "@/assets/tailwind.css" // 引入 Tailwind
-import "./assets/css/journal.css"
+import "./assets/css/palette.css"
+import PaletteIcon from "./components/ui/PaletteIcon"
 import "@/utils/components"
 import { message, notify } from "@/utils/message"
 import { loading } from "@/utils/loading"
@@ -26,8 +26,13 @@ import {
 } from "@/utils/api"
 import { startWebuiRevisionPolling } from "@/utils/webui-revision"
 import { startSessionActivity } from "@/utils/session-activity"
+import { installPickerLayout } from "@/utils/picker-layout"
+import { installPanelFocus } from "@/utils/panel-focus"
 
 Vue.use(ElementUI)
+installPickerLayout(Vue)
+installPanelFocus(Vue)
+Vue.component("PaletteIcon", PaletteIcon)
 Vue.config.productionTip = false
 Vue.prototype.postRequest = postRequest
 Vue.prototype.putRequest = putRequest
@@ -46,6 +51,8 @@ Vue.prototype.$chatWebSocket = chatWebSocket
 Vue.prototype.$statusWebSocket = statusWebSocket
 Vue.prototype.$logWebSocket = logWebSocket
 Vue.prototype.$isMobile = isMobile
+// 窄屏表格直接复用列标签，保留行内表单实例及选择状态。
+Vue.prototype.$tableLabel = ({ column }) => ({ "--field-label": JSON.stringify(column.label || "") })
 startWebuiRevisionPolling()
 startSessionActivity()
 

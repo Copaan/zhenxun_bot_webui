@@ -95,7 +95,7 @@
           </el-radio-group>
           <el-button size="small" icon="el-icon-refresh" @click="loadRaw(rawFile)">重新读取</el-button>
         </div>
-        <el-input v-model="rawContent" type="textarea" :rows="22" resize="vertical" class="raw-editor" spellcheck="false" />
+        <el-input v-model="rawContent" label="配置原文" type="textarea" :rows="22" resize="vertical" class="raw-editor" spellcheck="false" />
         <div v-if="rawError" class="inline-error">{{ rawError }}</div>
         <ul v-if="rawIssues.length" class="validation-issues">
           <li v-for="(issue, index) in rawIssues" :key="`${issue.code}-${index}`">
@@ -116,7 +116,6 @@
 </template>
 
 <script>
-import FileTable from "@/components/system/FileTable.vue"
 import { environmentCategories } from "@/components/config/settings-ui"
 import ConfigGroupEditor from "@/components/config/ConfigGroupEditor.vue"
 import SchemaField from "@/components/config/SchemaField.vue"
@@ -132,7 +131,10 @@ import { TLS_ACCEPT, uploadTlsFile } from "@/utils/tls-upload"
 export default {
   name: "ConfigurationCenter",
   inject: { menuAvailable: { default: () => () => true } },
-  components: { DisplayAddressSettings, ConfigGroupEditor, SchemaField, NetworkStatus, FileTable },
+  components: {
+    DisplayAddressSettings, ConfigGroupEditor, SchemaField, NetworkStatus,
+    FileTable: () => import(/* webpackChunkName: "files" */ "@/components/system/FileTable.vue"),
+  },
   data() {
     return {
       advanced: ["raw", "files"].includes(this.$route.query.section) ? this.$route.query.section : "", networkOpen: false,
@@ -514,7 +516,7 @@ export default {
 .configuration-center { min-width:0; color:var(--text-color); }
 .configuration-toolbar { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:12px; margin-bottom:18px; }
 .configuration-workspace { display:grid; grid-template-columns:230px minmax(0,1fr); gap:28px; align-items:start; }.configuration-directory { position:sticky; top:12px; min-width:0; max-height:calc(100vh - 160px); padding-right:16px; overflow-y:auto; border-right:1px solid var(--border-color-light); }.mobile-directory { display:none; }
-.directory-part h3 { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:18px 8px 7px; font-size:12px; font-weight:500; color:var(--text-color-secondary); }.directory-part h3 .el-button { width:auto; min-height:0; padding:0; font-size:11px; }.directory-part button { display:flex; align-items:center; gap:8px; width:100%; min-height:38px; padding:9px 10px; border:0; border-radius:6px; font:inherit; font-size:13px; color:var(--text-color); background:transparent; text-align:left; cursor:pointer; }.directory-part button:hover, .directory-part button.active { background:var(--bg-color-hover); }.directory-part button.active { color:var(--primary-color); font-weight:600; }.directory-part button span { flex:1; min-width:0; overflow-wrap:anywhere; }.directory-part button small { flex:none; color:var(--text-color-secondary); font-size:10px; }.directory-part button:focus-visible { outline:2px solid var(--primary-color); outline-offset:-2px; }.unsaved-dot { display:inline-block; flex:none; width:6px; height:6px; border-radius:50%; background:var(--primary-color); }.directory-empty, .directory-drafts { margin:12px 8px; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.directory-drafts { padding-top:12px; border-top:1px solid var(--border-color-light); }
+.directory-part h3 { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:18px 8px 7px; font-size:12px; font-weight:500; color:var(--text-color-secondary); }.directory-part h3 .el-button { width:auto; min-height:0; padding:0; font-size:11px; }.directory-part button { display:flex; align-items:center; gap:8px; width:100%; min-height:44px; padding:9px 10px; border:0; border-radius:6px; font:inherit; font-size:13px; color:var(--text-color); background:transparent; text-align:left; cursor:pointer; }.directory-part button:hover, .directory-part button.active { background:var(--bg-color-hover); }.directory-part button.active { color:var(--primary-color); font-weight:600; }.directory-part button span { flex:1; min-width:0; overflow-wrap:anywhere; }.directory-part button small { flex:none; color:var(--text-color-secondary); font-size:10px; }.directory-part button:focus-visible { outline:2px solid var(--primary-color); outline-offset:-2px; }.unsaved-dot { display:inline-block; flex:none; width:6px; height:6px; border-radius:50%; background:var(--primary-color); }.directory-empty, .directory-drafts { margin:12px 8px; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.directory-drafts { padding-top:12px; border-top:1px solid var(--border-color-light); }
 .configuration-content { min-width:0; }.configuration-empty, .current-config-empty { padding:60px 14px; color:var(--text-color-secondary); text-align:center; font-size:13px; }.configuration-connection { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:12px; color:var(--text-color-secondary); font-size:12px; }.configuration-connection details { min-width:0; }.configuration-connection summary { cursor:pointer; }.environment-source { margin:4px 0 16px; color:var(--text-color-secondary); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }.environment-source code { margin-left:6px; }
 .settings-group-heading, .group-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px 0 16px; margin-bottom:8px; border-bottom:1px solid var(--border-color-light); }.settings-group-heading > div, .group-heading > div { flex:1; min-width:0; }.settings-group-heading h3, .group-heading h3 { margin:0; font-size:18px; }.settings-group-heading p, .group-heading p { margin:6px 0 0; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.category-empty { padding:40px 0; color:var(--text-color-secondary); font-size:13px; }
 .field-effect { margin-top:8px; font-size:11px; }.changed-indicator { color:var(--primary-color); }.setting-runtime { display:flex; flex-wrap:wrap; gap:4px 9px; margin-top:12px; color:var(--text-color-secondary); font-size:11px; line-height:1.6; }.setting-runtime code { min-width:0; overflow-wrap:anywhere; font-family:inherit; }.setting-status-note { margin:6px 0 0; color:var(--warning-color); font-size:11px; line-height:1.6; }.setting-status-note.neutral { color:var(--text-color-secondary); }

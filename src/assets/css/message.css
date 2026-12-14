@@ -1,20 +1,24 @@
-/* 提示与通知共享纸签外观；图标和边线区分状态，不改消息正文。 */
+/* 提示与通知共享主题；图标和边线区分状态，不改消息正文。 */
 html :is(.el-message,.el-notification) {
   --notice-ink: var(--info-color);
   box-sizing: border-box;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 2 * var(--safe-side));
+  margin-top: calc(var(--panel-offset) + env(safe-area-inset-top));
   border: 1px solid var(--border-color);
   border-inline-start: 4px solid var(--notice-ink);
-  border-radius: var(--journal-radius);
+  border-radius: var(--palette-radius);
   color: var(--text-color);
-  background: var(--journal-paper);
-  box-shadow: var(--journal-shadow);
+  background: var(--palette-paper);
+  box-shadow: var(--palette-shadow);
 }
-html .el-message { min-width: min(200px, calc(100vw - 32px)); width: max-content; }
+html .el-message { min-width: min(320px, 100vw - 2 * var(--safe-side)); width: max-content; }
+html .el-notification.right { margin-right: env(safe-area-inset-right); }
+html .el-notification.left { margin-left: env(safe-area-inset-left); }
 html .el-message--success, html .el-notification:has(.el-icon-success) { --notice-ink: var(--success-color); }
 html .el-message--warning, html .el-notification:has(.el-icon-warning) { --notice-ink: var(--warning-color); }
 html .el-message--error, html .el-notification:has(.el-icon-error) { --notice-ink: var(--danger-color); }
 html .el-message .el-message__content, html .el-notification .el-notification__content {
-  min-width: 0; color: var(--text-color); line-height: 1.5; overflow-wrap: anywhere;
+  min-width: 0; max-height: min(40dvh, var(--panel-height) / 2); overflow:auto;
+  color: var(--text-color); line-height: 1.5; overflow-wrap: anywhere;
 }
 html .el-message .el-message__icon, html .el-notification .el-notification__icon { color: var(--notice-ink); }

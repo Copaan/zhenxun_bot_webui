@@ -9,7 +9,7 @@
         <el-button size="small" type="primary" icon="el-icon-plus" @click="edit(null)">添加服务</el-button>
       </div>
     </div>
-    <el-table v-loading="loading" :data="servers" size="small" row-key="name" empty-text="还没有 MCP 服务">
+    <el-table data-adaptive="" :cell-style="$tableLabel" v-loading="loading" :data="servers" size="small" row-key="name" empty-text="还没有 MCP 服务">
       <el-table-column type="expand">
         <template #default="{ row }">
           <p v-if="!row.tools" class="muted">尚未连接，点击“测试连接”获取工具列表。</p>
@@ -46,7 +46,7 @@
         </el-form-item>
         <template v-if="form.transport === 'stdio'">
           <el-form-item label="启动命令" required><el-input v-model="form.command" placeholder="npx / uvx / python" /></el-form-item>
-          <el-form-item label="参数"><el-input v-model="form.args" type="textarea" :rows="3" placeholder="每行一个参数，如&#10;-y&#10;@modelcontextprotocol/server-everything" /></el-form-item>
+          <el-form-item label="参数"><el-input v-model="form.args" type="textarea" :rows="4" :placeholder="'每行一个参数，如\n-y\n@modelcontextprotocol/server-everything'" /></el-form-item>
           <el-form-item label="环境变量"><el-input v-model="form.env" type="textarea" :rows="3" placeholder="每行一个 KEY=VALUE" /></el-form-item>
           <el-form-item label="工作目录"><el-input v-model="form.cwd" placeholder="可留空" /></el-form-item>
           <el-form-item label="安装命令"><el-input v-model="form.install_command" placeholder="首次启动前在工作目录执行，可留空" /></el-form-item>

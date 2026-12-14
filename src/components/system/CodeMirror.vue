@@ -1,5 +1,5 @@
 <template>
-  <div class="kawaii-codemirror-container">
+  <div class="palette-editor">
     <textarea ref="textarea" :value="value"></textarea>
   </div>
 </template>
@@ -53,7 +53,7 @@ export default {
       editor: null,
       defaultOptions: {
         mode: 'text',
-        theme: 'kawaii',
+        theme: 'palette',
         lineNumbers: true,
         lineWrapping: true,
         indentUnit: 2,
@@ -98,9 +98,11 @@ export default {
   },
   mounted() {
     this.initializeEditor()
-    this.setupCustomTheme()
+    this.resizeObserver = new ResizeObserver(() => this.refresh())
+    this.resizeObserver.observe(this.$el)
   },
   beforeDestroy() {
+    this.resizeObserver?.disconnect()
     if (this.editor) {
       this.editor.toTextArea()
       this.editor = null
@@ -128,104 +130,6 @@ export default {
       })
 
       this.$emit('ready', this.editor)
-    },
-
-    setupCustomTheme() {
-      // 动态添加自定义主题样式
-      if (document.getElementById('kawaii-codemirror-theme')) return
-      const style = document.createElement('style')
-      style.id = 'kawaii-codemirror-theme'
-      style.textContent = `
-          /* 二次元可爱风格主题 */
-          .CodeMirror {
-            font-family: 'Comic Neue', 'M PLUS Rounded 1c', cursive, monospace;
-            font-size: 14px;
-            height: 100% !important;
-            background-color: #fff9fb !important;
-            border-radius: 12px;
-            padding: 8px;
-            transition: all 0.3s ease;
-          }
-          
-          .CodeMirror:hover {
-            box-shadow: 0 0 0 2px #ffb6c1;
-          }
-          
-          .CodeMirror-gutters {
-            background-color: #fff0f5 !important;
-            border-right: 1px solid #ffd6e7 !important;
-            border-radius: 12px 0 0 12px;
-          }
-          
-          .CodeMirror-linenumber {
-            color: #ff85a2 !important;
-            padding: 0 8px !important;
-            text-align: center;
-          }
-          
-          .CodeMirror-foldgutter {
-            width: 15px;
-          }
-          
-          .CodeMirror-activeline-background {
-            background: rgba(255, 182, 193, 0.1) !important;
-          }
-          
-          .CodeMirror-focused .CodeMirror-selected {
-            background: #ffd6e7 !important;
-          }
-          
-          /* 语法高亮 */
-          .cm-s-kawaii .cm-keyword { color: #ff6b88; font-weight: bold; }
-          .cm-s-kawaii .cm-string { color: #a37acc; }
-          .cm-s-kawaii .cm-string-2 { color: #c97fff; }
-          .cm-s-kawaii .cm-number { color: #ff9e3d; }
-          .cm-s-kawaii .cm-atom { color: #6bd9e9; }
-          .cm-s-kawaii .cm-attribute { color: #ff8e8e; }
-          .cm-s-kawaii .cm-comment { color: #9ba6a5; font-style: italic; }
-          .cm-s-kawaii .cm-meta { color: #7fdbca; }
-          .cm-s-kawaii .cm-variable { color: #6b88ff; }
-          .cm-s-kawaii .cm-variable-2 { color: #8a6bff; }
-          .cm-s-kawaii .cm-variable-3 { color: #b399ff; }
-          .cm-s-kawaii .cm-def { color: #6bd9e9; }
-          .cm-s-kawaii .cm-property { color: #ff8e8e; }
-          .cm-s-kawaii .cm-operator { color: #ff6b88; }
-          .cm-s-kawaii .cm-builtin { color: #ff9e3d; }
-          .cm-s-kawaii .cm-tag { color: #ff6b88; }
-          .cm-s-kawaii .cm-bracket { color: #a37acc; }
-          .cm-s-kawaii .cm-link { color: #a37acc; text-decoration: underline; }
-          .cm-s-kawaii .cm-error { background-color: #ff6b88; color: white; }
-          
-          /* 折叠图标 */
-          .CodeMirror-foldmarker {
-            color: #ff85a2;
-            background: rgba(255, 182, 193, 0.2);
-            border-radius: 50%;
-            padding: 0 4px;
-            margin: 0 2px;
-          }
-          
-          /* 提示框 */
-          .CodeMirror-hints {
-            font-family: 'Comic Neue', 'M PLUS Rounded 1c', cursive, monospace;
-            border: 1px solid #ffb6c1;
-            background: #fff9fb;
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(255, 182, 193, 0.3);
-          }
-          
-          .CodeMirror-hint {
-            color: #a37acc;
-            padding: 4px 8px;
-            border-radius: 4px;
-          }
-          
-          li.CodeMirror-hint-active {
-            background: #ffd6e7;
-            color: #ff6b88;
-          }
-        `
-      document.head.appendChild(style)
     },
 
     formatJson() {
@@ -266,28 +170,22 @@ export default {
 }
 </script>
 
-<style scoped>
-.kawaii-codemirror-container {
-  @apply h-full w-full;
-}
-
-.kawaii-codemirror-container ::v-deep .CodeMirror {
-  height: 100%;
-  min-height: 300px;
-}
-
-/* 移动端适配 */
-@media (max-width: 768px) {
-  .kawaii-codemirror-container ::v-deep .CodeMirror {
-    font-size: 13px;
-  }
-
-  .kawaii-codemirror-container ::v-deep .CodeMirror-linenumber {
-    padding: 0 5px !important;
-  }
-}
-</style>
-
 <style>
-/* 全局字体 */
+.palette-editor { min-width:0; height:100%; }
+.palette-editor .CodeMirror {
+  height:100%;
+  color:var(--text-color);
+  background:var(--palette-paper);
+  font:14px/1.65 Consolas, "Cascadia Mono", monospace;
+}
+.palette-editor .CodeMirror-gutters { background:var(--bg-color); border-color:var(--border-color-light); }
+.palette-editor .CodeMirror-linenumber, .palette-editor .cm-comment { color:var(--text-color-secondary); }
+.palette-editor .CodeMirror-foldgutter { width:14px; }
+.palette-editor .CodeMirror-cursor { border-color:var(--text-color); }
+.palette-editor .CodeMirror-activeline-background { background:var(--palette-tint); }
+.palette-editor .CodeMirror-selected { background:color-mix(in srgb, var(--sky) 35%, transparent); }
+.palette-editor .CodeMirror :is(.cm-string,.cm-string-2,.cm-tag) { color:var(--success-color); }
+.palette-editor .CodeMirror :is(.cm-keyword,.cm-atom,.cm-operator) { color:var(--primary-color); }
+.palette-editor .CodeMirror :is(.cm-number,.cm-def,.cm-attribute) { color:var(--warning-color); }
+.palette-editor .CodeMirror .CodeMirror-matchingbracket { color:var(--primary-color); text-decoration:underline; }
 </style>

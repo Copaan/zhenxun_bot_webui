@@ -1,96 +1,20 @@
 <template>
-  <div ref="midInfo" class="mid-info text-gray-800 p-4 flex flex-col h-full">
-    <!-- 消息接收 / 功能调用区域 -->
-    <div
-      v-for="group in metricGroups"
-      :key="group.className"
-      ref="metricPanels"
-      class="metric-panel p-4 mb-3"
-      :class="group.className"
-      :style="{
-        height: compact ? 'auto' : areaHeight + 'px',
-        backgroundColor: 'var(--bg-color-secondary)',
-        border: '1px solid var(--border-color-light)',
-      }"
-    >
-      <div class="title-box flex items-center mb-3">
-        <p
-          class="text-md font-bold flex items-center"
-          :style="{ color: 'var(--primary-color)' }"
-        >
-          {{ group.title }}
-        </p>
-      </div>
-
-      <div v-if="compact" class="stat-grid">
-        <div v-for="(item, key) in progressItems" :key="key" class="stat-cell">
-          <p
-            class="stat-value"
-            :style="{ color: item.color }"
-            :title="String(group.counts[key])"
-          >
-            {{ group.counts[key] }}
-          </p>
-          <p class="stat-label">{{ item.label }}</p>
-        </div>
-      </div>
-
-      <div
-        v-else
-        class="progress-grid"
-        :style="{ height: areaHeight - 80 + 'px' }"
-      >
-        <div
-          v-for="(item, key) in progressItems"
-          :key="key"
-          class="progress-item flex flex-col p-1 justify-center"
-        >
-          <div
-            class="progress-container flex-col w-full flex justify-center items-center"
-          >
-            <div
-              class="progress-container w-full flex justify-center items-center"
-            >
-              <el-progress
-                type="circle"
-                :percentage="percentage(group.counts, key)"
-                :width="progressWidth"
-                :stroke-width="strokeWidth"
-                :color="item.color"
-                :format="() => String(group.counts[key])"
-                :style="{
-                  '--progress-font-size': fontSize + 'px',
-                  'max-width': '100%',
-                }"
-              />
-            </div>
-            <p
-              class="text-sm font-medium mt-2 text-center truncate w-full"
-              :style="{ color: 'var(--text-color-secondary)' }"
-            >
-              {{ item.label }}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 图表区域 -->
-    <div
-      class="metric-panel chart-area p-4"
-      ref="chartArea"
-      :style="{
-        backgroundColor: 'var(--bg-color-secondary)',
-        border: '1px solid var(--border-color-light)',
-        background:
-          'linear-gradient(to bottom right, var(--bg-color), var(--bg-color-hover))',
-      }"
-    >
-      <div
-        ref="chart"
-        class="chart-canvas w-full"
-        :style="{ height: compact ? '240px' : '100%' }"
-      ></div>
+  <div ref="midInfo" class="mid-info">
+    <table class="stat-grid" aria-label="消息与功能调用统计">
+      <thead>
+        <tr><th scope="col">时间</th><th scope="col">消息接收</th><th scope="col">功能调用</th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="(label, key) in periods" :key="key" :class="{ today: key === 'day' }">
+          <th scope="row">{{ label }}</th>
+          <td>{{ count(chCnt[key]) }}</td>
+          <td>{{ count(callCnt[key]) }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <small v-if="countsError" role="status">{{ countsError }}</small>
+    <div ref="chartArea" class="chart-area">
+      <div ref="chart" class="chart-canvas"></div>
     </div>
   </div>
 </template>
@@ -137,20 +61,11 @@ export default {
   name: "MidInfo",
   data() {
     return {
-      progressWidth: 80,
-      strokeWidth: 8,
-      fontSize: 14,
-      areaHeight: 300,
-      compact: window.innerWidth < 768,
-      chCnt: { num: 0, day: 0, week: 0, month: 0, year: 0 },
-      callCnt: { num: 0, day: 0, week: 0, month: 0, year: 0 },
-      progressItems: {
-        num: { label: "总数", color: "#f97316" },
-        day: { label: "今日", color: "#ec4899" },
-        week: { label: "近7天", color: "#a855f7" },
-        month: { label: "近30天", color: "#3b82f6" },
-        year: { label: "近一年", color: "#10b981" },
-      },
+      compact: false,
+      chCnt: {},
+      callCnt: {},
+      countsError: "",
+      periods: { day: "今日", week: "近 7 天", month: "近 30 天", year: "近一年", num: "累计" },
       countInterval: null,
       destroyed: false,
       sidebarResizeHandler: null,
@@ -161,9 +76,7 @@ export default {
   created() {
     this.chart = null
     this.chartObserver = null
-    this.groupChart = null
-    this.hotPluginChart = null
-    this._viewActive = true
+    this._viewActive = false
     this._viewEpoch = 0
     this._requests = new Map()
     this._chartSizes = new Map()
@@ -172,7 +85,13 @@ export default {
     window.addEventListener("resize", this.handleResize)
     this.handleResize()
     if (window.ResizeObserver) {
-      this.chartObserver = new ResizeObserver(this.handleResize)
+      this.chartObserver = new ResizeObserver(() => {
+        if (this._resizeFrame != null) return
+        this._resizeFrame = window.requestAnimationFrame(() => {
+          this._resizeFrame = null
+          this.handleResize()
+        })
+      })
       this.chartObserver.observe(this.$refs.midInfo)
       this.chartObserver.observe(this.$refs.chartArea)
     }
@@ -180,14 +99,14 @@ export default {
     const echarts = await this.$loadEcharts()
     if (this.destroyed || !this.$refs.chart) return
     this.chart = echarts.init(this.$refs.chart, null, chartDisplayOptions())
-    this._stopView = observeViewActivity(this.$el, active => {
+    this._stopView = observeViewActivity(this.$el, (active, refresh) => {
       this._viewActive = active
-      this._viewEpoch += 1
       clearInterval(this.countInterval)
       if (active) {
-        this.loadCounts(this.statsBotId, true)
-        this.loadMonth(this.statsBotId)
-        this.countInterval = setInterval(() => this.loadCounts(this.statsBotId, true, Date.now() - this._lastFull < 300000), 30000)
+        if (refresh) this._viewEpoch += 1
+        if (refresh || !this._lastCount || Date.now() - this._lastCount >= 30000) this.loadCounts(this.statsBotId)
+        if (refresh || !this._lastMonth || Date.now() - this._lastMonth >= 300000) this.loadMonth(this.statsBotId)
+        this.countInterval = setInterval(() => this.loadCounts(this.statsBotId, Date.now() - this._lastFull < 300000), 30000)
         this.handleResize()
       }
     })
@@ -202,26 +121,21 @@ export default {
     statsBotId() {
       this._viewEpoch += 1
       this._lastFull = 0
-      this.chCnt = this.callCnt = { num: 0, day: 0, week: 0, month: 0, year: 0 }
+      this._lastCount = this._lastMonth = 0
+      this._statsDay = null
+      this.chCnt = {}
+      this.callCnt = {}
+      this.countsError = ""
       this.chatAndCallMonth = {}
       this.renderChart()
       if (this._viewActive && this._stopView && this.statsBotId) {
-        this.loadCounts(this.statsBotId, true)
+        this.loadCounts(this.statsBotId)
         this.loadMonth(this.statsBotId)
       }
     },
   },
   computed: {
     statsBotId() { const bot = this.$store.state.botInfo; return bot?.storage_bot_id || bot?.self_id },
-    /**
-     * 消息接收与功能调用两组统计数据
-     */
-    metricGroups() {
-      return [
-        { title: "消息接收", className: "message-area", counts: this.chCnt },
-        { title: "功能调用", className: "function-area", counts: this.callCnt },
-      ]
-    },
   },
   beforeDestroy() {
     this._viewEpoch += 1
@@ -253,50 +167,20 @@ export default {
       this._chartSizes.set(name, size)
       this[name]?.resize()
     },
-    updateAreaHeight() {
-      if (this.$isMobile()) {
-        // 移动端使用固定高度
-        this.areaHeight = 500
-      } else {
-        // 桌面端保持原有动态计算逻辑
-        const height = window.innerHeight
-        this.areaHeight = height * 0.2
-        if (height > 1080) {
-          this.areaHeight = height * 0.25
-        }
-        if (height > 1440) {
-          this.areaHeight = height * 0.3
-        }
-        // 确保最小高度
-        this.areaHeight = Math.max(this.areaHeight, 200)
-      }
-    },
-
-    /** 按统计卡片可用空间调整圆环和紧凑布局，并刷新图表尺寸。 */
+    /** 按趋势图实际宽度设置坐标和图例。 */
     handleResize() {
       if (this.destroyed) return
-      const panel = this.$refs.metricPanels?.[0]
-      const style = panel && window.getComputedStyle(panel)
-      const width = panel ? panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) : 0
-      const compact = window.innerWidth < 768 || width < 340
+      const width = this.$refs.chart?.clientWidth
+      if (!width) return
+      const compact = width < 440
       if (compact !== this.compact) {
         this.compact = compact
         this.renderChart()
+      } else {
+        this.resizeChart("chart")
       }
-
-      this.updateAreaHeight()
-      this.progressWidth = Math.max(40, Math.min(120, this.areaHeight - 120, Math.floor((width - 48) / 5) - 8))
-      this.strokeWidth = Math.max(6, Math.min(12, Math.round(this.progressWidth / 10)))
-      this.fontSize = Math.max(10, Math.min(18, Math.round(this.progressWidth / 6)))
-
-      this.$nextTick(() => {
-        if (!this.destroyed && this.chart) this.resizeChart("chart")
-      })
     },
-    percentage(counts, key) {
-      if (!counts.num) return 0
-      return Math.min(100, (counts[key] / counts.num) * 100)
-    },
+    count(value) { return Number.isFinite(value) ? value.toLocaleString() : "—" },
     async loadMonth(botId) {
       if (!botId || !this._viewActive || this._requests.has("loadMonth")) return
       const epoch = this._viewEpoch
@@ -304,11 +188,12 @@ export default {
       const loading = this.getLoading(".chart-area")
       try {
         const resp = await this.getRequest(`${this.$root.prefix}/dashboard/get_chat_and_call_month`, { bot_id: botId }).catch(() => null)
-        if (this.destroyed || epoch !== this._viewEpoch || !resp) return
+        if (this.destroyed || !this._viewActive || epoch !== this._viewEpoch || !resp) return
         if (!resp.suc) this.$message.error(resp.info)
         else if (resp.warning) this.$message.warning(resp.warning)
         else {
           this.chatAndCallMonth = resp.data
+          this._lastMonth = Date.now()
           this.renderChart()
         }
       } finally {
@@ -317,35 +202,38 @@ export default {
         loading.close()
       }
     },
-    async loadCounts(botId, silent = false, todayOnly = false) {
+    async loadCounts(botId, todayOnly = false) {
       if (!botId || !this._viewActive || this._requests.has("loadCounts")) return
       const epoch = this._viewEpoch
       this._requests.set("loadCounts", true)
-      const loadings = silent ? [] : [this.getLoading(".message-area"), this.getLoading(".function-area")]
+      const current = () => !this.destroyed && this._viewActive && epoch === this._viewEpoch
+      const read = path => this.getRequest(`${this.$root.prefix}/main/${path}`, { bot_id: botId }, { suppressErrorToast: true })
       try {
-        let resp = await this.getRequest(`${this.$root.prefix}/main/${todayOnly ? "today_counts" : "get_chat_and_call_count"}`, { bot_id: botId }, { suppressErrorToast: silent }).catch(() => null)
-        if (this.destroyed || epoch !== this._viewEpoch || !resp) return
-        if (resp.suc && !resp.warning) {
-          if (todayOnly && resp.data.day === this._statsDay) {
+        if (todayOnly) {
+          const resp = await read("today_counts")
+          if (!current()) return
+          if (!resp.suc || resp.warning) throw new Error()
+          if (resp.data.day === this._statsDay) {
+            this._lastCount = Date.now()
             this.chCnt = { ...this.chCnt, day: resp.data.chat }
             this.callCnt = { ...this.callCnt, day: resp.data.call }
+            this.countsError = ""
             return
           }
-          if (todayOnly) {
-            resp = await this.getRequest(`${this.$root.prefix}/main/get_chat_and_call_count`, { bot_id: botId }, { suppressErrorToast: true }).catch(() => null)
-            if (this.destroyed || epoch !== this._viewEpoch || !resp?.suc || resp.warning) return
-          }
-          this._lastFull = Date.now()
-          this._statsDay = resp.data.stats_day
-          this.chCnt = resp.data.chat
-          this.callCnt = resp.data.call
-        } else if (!silent) {
-          this.$message[resp.suc ? "warning" : "error"](resp.warning || resp.info)
         }
+        const resp = await read("get_chat_and_call_count")
+        if (!current()) return
+        if (!resp.suc || resp.warning || !resp.data?.chat || !resp.data.call) throw new Error()
+        this._lastFull = this._lastCount = Date.now()
+        this._statsDay = resp.data.stats_day
+        this.chCnt = resp.data.chat
+        this.callCnt = resp.data.call
+        this.countsError = ""
+      } catch {
+        if (current()) this.countsError = this._statsDay ? "统计更新失败，显示上次结果" : "统计暂不可用"
       } finally {
         this._requests.delete("loadCounts")
-        loadings.forEach((item) => item.close())
-        if (!this.destroyed && this._viewActive && epoch !== this._viewEpoch) this.loadCounts(this.statsBotId, true)
+        if (!this.destroyed && this._viewActive && epoch !== this._viewEpoch) this.loadCounts(this.statsBotId)
       }
     },
     chartOption() {
@@ -415,152 +303,40 @@ export default {
 
 <style scoped>
 .mid-info {
-  background-color: var(--bg-color);
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+  min-height:100%;
+  padding:clamp(12px,1.4cqi,24px);
+  color:var(--text-color);
 }
-
-.metric-panel {
-  border: 1px solid var(--border-color-light);
-  border-radius: 8px;
-  background: var(--bg-color-secondary);
-}
-
-.message-area,
-.function-area {
-  transition: height 0.3s ease, font-size 0.3s ease;
-}
-
-.chart-area {
-  flex: 1 1 0;
-  min-height: 180px;
-}
-
-@media (max-width: 1024px) {
-  .chart-area {
-    flex: none;
-    height: 320px;
-  }
-}
-
-@media (max-width: 767px) {
-  .chart-area {
-    height: auto;
-    min-height: 0;
-  }
-}
-
-.title-box {
-  display: flex;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.text-md {
-  font-size: 1rem;
-  line-height: 1.5;
-}
-
-.text-sm {
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
-.text-xs {
-  font-size: 0.75rem;
-  line-height: 1.5;
-}
-
-.progress-container {
-  display: flex;
-  min-width: 0;
-  justify-content: center;
-  align-items: center;
-}
-
-.progress-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-.progress-item { min-width: 0; }
-
 .stat-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  width:100%;
+  border-collapse:separate;
+  border-spacing:0;
+  table-layout:fixed;
+  font-size:14px;
+  font-variant-numeric:tabular-nums;
 }
-
-.stat-cell {
-  min-width: 0;
-  padding: 8px 4px;
-  text-align: center;
-  border: 1px solid var(--border-color-light);
-  border-radius: 6px;
-  background: var(--bg-color);
+.stat-grid th,.stat-grid td {
+  text-align:right;
+  overflow-wrap:anywhere;
+  padding:10px 6px;
+  border-bottom:1px solid var(--border-color-light);
 }
-
-.stat-value {
-  overflow: hidden;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stat-label {
-  margin-top: 2px;
-  color: var(--text-color-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-/* 移动端响应式样式 */
-@media (max-width: 767px) {
-  .mid-info {
-    height: auto;
-    padding: 0;
-  }
-
-  .metric-panel {
-    padding: 12px;
-  }
-
-  .title-box {
-    margin-bottom: 8px;
-  }
-}
-
-/* 平板响应式样式 */
-@media (max-width: 1024px) and (min-width: 768px) {
-  .message-area,
-  .function-area {
-    padding: 12px;
-  }
-}
-
-/* 自定义滚动条 */
-.mid-info::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.mid-info::-webkit-scrollbar-thumb {
-  background-color: var(--scrollbar-thumb-color);
-  border-radius: 9999px;
-}
-
-.mid-info::-webkit-scrollbar-track {
-  background-color: var(--bg-color);
-}
-
-/* 打印样式 */
-@media print {
-  .mid-info {
-    background-color: white !important;
-  }
-
-  .message-area,
-  .function-area,
-  .chart-area {
-    border: 1px solid var(--border-color) !important;
-    box-shadow: none !important;
-  }
+.stat-grid th:first-child { width:27%; text-align:left; }
+.stat-grid th { font-size:13px; font-weight:500; color:var(--text-color-secondary); }
+.stat-grid thead th { border:0; }
+.stat-grid td { font-weight:650; }
+.today { background:color-mix(in srgb,var(--primary-color) 8%,var(--palette-paper)); }
+.today th,.today td { border:0; color:var(--primary-color); font-weight:700; }
+.today th { border-radius:12px 0 0 12px; }
+.today td:last-child { border-radius:0 12px 12px 0; }
+.mid-info small { color:var(--warning-color); }
+.chart-area { flex:1 1 auto; min-height:250px; position:relative; }
+.chart-canvas { position:absolute; inset:0; }
+@container workspace (max-width:1020px) {
+  .mid-info { height:auto; }
+  .chart-area { height:clamp(250px,38cqi,340px); }
 }
 </style>

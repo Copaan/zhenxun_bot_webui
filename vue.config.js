@@ -45,7 +45,7 @@ module.exports = defineConfig({
   },
   chainWebpack: (config) => {
     config.plugin("html").tap((args) => {
-      args[0].title = "真寻酱的后台捏"
+      args[0].title = "真寻 Bot · 管理面板"
       args[0].chunks = ["chunk-vendors", "app"]
       return args
     })
