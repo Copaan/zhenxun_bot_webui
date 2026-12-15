@@ -14,7 +14,7 @@
       </template>
       <button type="button" :disabled="running" @click="$emit('sessions')"><palette-icon name="book" :size="17" /> 管理全部会话</button>
     </aside>
-    <section class="conversation" :inert="overlay ? '' : null">
+    <section class="conversation" :inert="overlay ? '' : null" @mousedown.left="keepComposerFocus">
       <div class="console-toolbar">
         <button ref="sessionsOpener" type="button" class="show-sessions" aria-label="会话列表" :aria-expanded="String(panel === 'sessions')" @click="panel = 'sessions'"><palette-icon name="msg" /></button>
         <el-switch :value="agent" aria-label="使用共享 Agent" active-text="共享 Agent" inactive-text="普通聊天" :disabled="historyLoading || running || changing || !!overlay" @change="toggleEntry" />
@@ -227,6 +227,10 @@ export default {
     this.removeNetworkListener?.()
   },
   methods: {
+    keepComposerFocus(event) {
+      // 保持输入焦点，避免软键盘收起时按钮在 click 前移位。
+      if (event.target.closest("button") && event.currentTarget.querySelector("textarea:focus")) event.preventDefault()
+    },
     readLayout() {
       this.stacked = Boolean(this.$refs.sessionsOpener?.getClientRects().length)
       if (!this.stacked && this.panel === 'sessions') this.panel = ''
@@ -591,7 +595,7 @@ export default {
 .current-session small { color:var(--text-color-secondary); font-size:12px; }
 .muted, .shared-note { color:var(--text-color-secondary); font-size:12px; }
 .shared-note { padding:6px 14px 0; }
-.conversation { display:flex; flex:1; flex-direction:column; overflow:hidden; }
+.conversation { display:flex; flex:1; flex-direction:column; overflow:clip; }
 .conversation > .el-alert { flex:none; max-height:36%; overflow:auto; }
 .console-toolbar { padding:6px 14px; border-bottom:1px solid var(--border-color-light); flex-wrap:wrap; }
 .console-options { display:flex; align-items:center; gap:6px; font-size:13px; }
@@ -623,7 +627,7 @@ export default {
 .question.is-approval { border-color: var(--warning-color); }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .approval-actions .el-button { margin: 0; }
-.console-input { display:flex; align-items:flex-end; gap:10px; margin:10px max(14px, (100% - 70rem) / 2) 14px; padding:8px; border:1px solid var(--border-color); border-radius:16px; }
+.console-input { flex:none; display:flex; align-items:flex-end; gap:10px; margin:10px max(14px, (100% - 70rem) / 2) 14px; padding:8px; border:1px solid var(--border-color); border-radius:16px; }
 .console-input:focus-within { border-color:var(--primary-color); box-shadow:0 0 0 3px var(--palette-tint); }
 .console-input ::v-deep .el-textarea__inner { border:none !important; outline:none; padding:8px; min-height:44px !important; max-height:18dvh; box-shadow:none; transition:none; }
 .console-input ::v-deep .el-textarea__inner:placeholder-shown { height:44px !important; }

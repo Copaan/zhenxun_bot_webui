@@ -11,6 +11,16 @@ Vue.use(Vuex)
 
 const chatMessageKey = item => item.message_id != null && String(item.message_id) !== "" ? "message:" + item.message_id : item.history_id != null ? "history:" + item.history_id : null
 
+// 只合并公开资料，保留选中账号、能力、开关和会话。
+function mergeBotProfiles(bots, profiles) {
+  for (const bot of bots) {
+    const profile = profiles.find(item =>
+      item.platform === bot.platform && String(item.self_id) === bot.runtime_bot_id)
+    if (profile?.nickname) bot.nickname = profile.nickname
+    if (profile?.ava_url) bot.ava_url = profile.ava_url
+  }
+}
+
 export default new Vuex.Store({
   modules: { restartStatus },
   plugins: [
@@ -27,6 +37,7 @@ export default new Vuex.Store({
     botType: null,
     botInfo: null,
     botIdentities: [],
+    refreshedProfiles: [],
     selectedBotKey: null,
     chatObj: {}, // 聊天ws信息存储
     _chatId: null,
@@ -69,8 +80,18 @@ export default new Vuex.Store({
       state.botInfo = botInfo
       if (botInfo && botInfo.bot_key) state.selectedBotKey = botInfo.bot_key
     },
-    SET_BOT_IDENTITIES(state, bots) {
-      state.botIdentities = (bots || []).map(({ storage_bot_id, runtime_bot_id, platform, nickname, ava_url }) => ({ storage_bot_id, runtime_bot_id, platform, nickname, ava_url }))
+    SET_BOT_IDENTITIES(state, { bots, previousProfiles }) {
+      // 基础信息还在等好友、群组统计时，手动刷新的账号资料可能先返回。
+      if (previousProfiles !== state.refreshedProfiles) mergeBotProfiles(bots, state.refreshedProfiles)
+      state.botIdentities = bots
+    },
+    REFRESH_BOT_PROFILES(state, profiles) {
+      state.refreshedProfiles = profiles
+      mergeBotProfiles(state.botIdentities, profiles)
+    },
+    SET_BOT_STATUS(state, { key, status }) {
+      const bot = state.botIdentities.find(item => item.bot_key === key)
+      if (bot) bot.status = status
     },
     START_PLUGIN_OPERATION(state, payload) {
       state.pluginOperation = {

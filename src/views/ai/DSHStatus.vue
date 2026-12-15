@@ -53,18 +53,27 @@
     <section v-if="status" class="dsh-card bindings">
       <div class="card-heading">
         <h2><palette-icon name="book" /> 会话绑定</h2>
-        <span class="muted">{{ transportLabel }}</span>
+        <span class="muted">{{ transportLabel }}<template v-if="bindings.length"> · {{ bindings.length }} 个</template></span>
       </div>
       <div class="binding-actions">
         <el-button size="small" icon="el-icon-s-operation" @click="$emit('manage')">会话管理</el-button>
         <el-button size="small" icon="el-icon-link" :loading="choice.loading" :disabled="!canSelect || loading || configSaving || Boolean(busy) || choice.busy" @click="openChoice">接入已有远端会话</el-button>
       </div>
-      <div v-if="!status.sessions?.length" class="empty-bindings">
+      <div v-if="!bindings.length" class="empty-bindings">
         <img src="/palette/records.svg" alt="">
-        <span>{{ selectionReason || '暂无绑定，首次对话时自动建立。' }}</span>
+        <span>{{ status.mapping_trusted === false ? '会话绑定读取失败，请刷新重试。' : selectionReason || '暂无绑定，首次对话时自动建立。' }}</span>
       </div>
       <p v-else-if="selectionReason" class="muted">{{ selectionReason }}</p>
-      <article v-for="row in status.sessions || []" :key="row.local_id" class="binding">
+      <div v-if="bindings.length > bindingSize" class="binding-tools">
+        <el-input v-model="bindingQuery" size="small" placeholder="会话、群号或 ID" aria-label="搜索会话绑定" prefix-icon="el-icon-search" clearable />
+        <nav v-if="bindingPages > 1" aria-label="会话绑定分页">
+          <el-button size="small" icon="el-icon-arrow-left" aria-label="上一页绑定" :disabled="bindingPage <= 1" @click="bindingPage--" />
+          <span class="muted" aria-live="polite">{{ bindingPage }} / {{ bindingPages }}</span>
+          <el-button size="small" icon="el-icon-arrow-right" aria-label="下一页绑定" :disabled="bindingPage >= bindingPages" @click="bindingPage++" />
+        </nav>
+      </div>
+      <p v-if="bindings.length && !visibleBindings.length" class="empty-bindings">没有匹配的会话</p>
+      <article v-for="row in visibleBindings" :key="row.local_id" class="binding">
         <div class="binding-title">
           <strong><i :class="ownerIcon(row)" /> {{ owner(row) }}</strong>
           <el-tag v-if="row.current" size="mini" type="success" effect="plain">当前</el-tag>
@@ -101,8 +110,24 @@ const QUIET = { suppressErrorToast: true }
 export default {
   name: "DSHStatus",
   components: { DSHConnection },
-  data: () => ({ runner: "", status: null, statusStale: false, configSaving: false, infoNotice: "", error: "", loading: false, busy: "", seq: 0, disposed: false, choice: { visible: false, loading: false, busy: false, seq: 0, items: [], selected: null, revision: 0, current: null, allowed_actions: [], listError: '', detailError: '', detailLoading: false, detailSeq: 0 } }),
+  data: () => ({
+    bindingQuery: "", bindingPage: 1, bindingSize: 4,
+    runner: "", status: null, statusStale: false, configSaving: false, infoNotice: "", error: "", loading: false, busy: "", seq: 0, disposed: false, choice: { visible: false, loading: false, busy: false, seq: 0, items: [], selected: null, revision: 0, current: null, allowed_actions: [], listError: '', detailError: '', detailLoading: false, detailSeq: 0 } }),
   computed: {
+    bindings() { return this.status?.sessions || [] },
+    matchedBindings() {
+      const query = this.bindingQuery.trim().toLowerCase()
+      const priority = row => row.local_running ? 0 : row.current ? 1 : row.archived ? 3 : 2
+      return this.bindings.filter(row => !query || [
+        this.owner(row), row.name, row.local_id, row.remote_id, row.identity?.bot_id,
+      ].some(value => String(value || "").toLowerCase().includes(query)))
+        .sort((a, b) => priority(a) - priority(b))
+    },
+    bindingPages() { return Math.max(1, Math.ceil(this.matchedBindings.length / this.bindingSize)) },
+    visibleBindings() {
+      const start = (this.bindingPage - 1) * this.bindingSize
+      return this.matchedBindings.slice(start, start + this.bindingSize)
+    },
     profile() { return this.status?.desktop_profile },
     sdk() { return this.status?.transport === "sdk" },
     transportLabel() { return replyName({ executor: "dsh", transport: this.status?.transport }) },
@@ -153,6 +178,12 @@ export default {
       return check.agent ? "普通聊天、共享 Agent 均通过" : check.agent === false ? "普通聊天通过，共享 Agent 未通过" : "普通聊天通过，未检查共享 Agent"
     },
     selectedSession() { return this.choice.items.find(item => item.remote_id === this.choice.selected) },
+  },
+  watch: {
+    bindingQuery() { this.bindingPage = 1 },
+    bindingPages(pages) { this.bindingPage = Math.min(this.bindingPage, pages) },
+    "status.transport"() { this.bindingQuery = ""; this.bindingPage = 1 },
+    "bindings.length"(n) { if (n <= this.bindingSize) this.bindingQuery = "" },
   },
   mounted() {
     this.load()
@@ -319,9 +350,17 @@ export default {
 .card-heading h2 { --wash:var(--sky); margin-right:auto; font-size:17px; }
 .binding-actions { margin-block:14px; }
 .binding-actions .el-button { margin:0; }
+.binding-tools,.binding-tools nav { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.binding-tools { margin:10px 0; }
+.binding-tools .el-input { flex:1 1 184px; }
+.binding-tools nav { margin-left:auto; }
+.binding-tools .el-button { margin:0; padding-inline:10px; }
+@media (pointer:coarse), (max-width:699px) {
+  .binding-tools .el-button { min-width:44px; }
+}
 .empty-bindings { display:grid; justify-items:center; gap:12px; text-align:center; padding:34px 0; border-top:1px solid var(--border-color-light); font-size:14px; color:var(--text-color-secondary); }
 .empty-bindings img { width:64px; }
-.binding { border-top:1px solid var(--border-color-light); padding-block:14px; font-size:14px; }
+.binding { border-top:1px solid var(--border-color-light); padding-block:10px; font-size:14px; }
 .binding-title strong { margin-right:auto; }
 .binding code { user-select:all; }
 .run-state { color:var(--text-color-secondary); font-size:13px; justify-content:space-between; }

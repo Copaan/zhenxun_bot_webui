@@ -10,11 +10,13 @@
       <div class="bot-numbers">
         <span><b>{{ botInfo.friend_count ?? "—" }}</b>好友</span>
         <span><b>{{ botInfo.group_count ?? "—" }}</b>群组</span>
-        <button class="switch-border" type="button" role="switch" :aria-checked="String(Boolean(botInfo.status))"
-          :disabled="statusBusy || botInfo.status == null"
+      </div>
+      <div class="global-status">
+        <span aria-live="polite">全局状态 <b :class="{ enabled: botInfo.status === true }">{{ statusKnown ? (botInfo.status ? "已开启" : "已关闭") : "未知" }}</b></span>
+        <button v-if="statusKnown" class="switch-border" type="button" :disabled="statusBusy"
           :aria-label="botInfo.status ? '关闭 Bot 全局开关' : '开启 Bot 全局开关'" @click="handleBotStatus">
           <i :class="statusBusy ? 'el-icon-loading' : 'el-icon-switch-button'" />
-          {{ botInfo.status == null ? "状态未知" : botInfo.status ? "全局开启" : "全局关闭" }}
+          {{ botInfo.status ? "关闭" : "开启" }}
         </button>
       </div>
       <dl>
@@ -46,12 +48,13 @@ export default {
     return {
       policySummary: null,
       policyLoading: false,
-      botInfo: this.$store.state.botInfo || {},
       connectTime: "",
       statusBusy: false,
     }
   },
   computed: {
+    botInfo() { return this.$store.state.botInfo || {} },
+    statusKnown() { return typeof this.botInfo.status === "boolean" },
     showPolicy() { return Boolean(this.botInfo.self_id && this.menuAvailable("/plugin-policy")) },
   },
   watch: {
@@ -85,26 +88,27 @@ export default {
         .map(value => String(value).padStart(2, "0")).join(":")
     },
     handleBotStatus() {
-      if (!this.botInfo.self_id || this.statusBusy) return
+      if (!this.botInfo.self_id || !this.statusKnown || this.statusBusy) return
+      const key = this.botInfo.bot_key
       this.statusBusy = true
       const status = !this.botInfo.status
       this.postRequest(`${this.$root.prefix}/main/change_bot_status`, {
         bot_id: this.botInfo.storage_bot_id || this.botInfo.self_id,
         status,
       }).then((resp) => {
-        if (this._isDestroyed) return
+        if (this._isDestroyed || key !== this.botInfo.bot_key) return
         if (resp.suc) {
           if (resp.warning) {
             this.$message.warning(resp.warning)
           } else {
             this.$message.success(resp.info)
-            this.botInfo.status = status
+            this.$store.commit("SET_BOT_STATUS", { key, status })
           }
         } else {
           this.$message.error(resp.info)
         }
       }).catch((error) => {
-        this.$message.error(error.response?.data?.detail || error.message || "Bot 状态切换失败")
+        if (!this._isDestroyed && key === this.botInfo.bot_key) this.$message.error(error.response?.data?.detail || error.message || "Bot 状态切换失败")
       }).finally(() => {
         this.statusBusy = false
       })
@@ -163,12 +167,14 @@ export default {
 }
 .identity h2 { font-size:19px; line-height:1.38; }
 .identity small,.plugin-section small { color:var(--text-color-secondary); font-size:13px; }
-.bot-numbers { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
+.bot-numbers { display:grid; grid-template-columns:repeat(2,1fr); gap:4px; }
 .bot-numbers > * { display:grid; justify-items:center; gap:4px; font-size:13px; color:var(--text-color-secondary); padding:6px 0; }
-.bot-numbers b,.switch-border i { color:var(--text-color); font-size:20px; line-height:1.25; }
-.switch-border { border-radius:13px; background:var(--palette-tint); }
-.switch-border i { color:inherit; }
-.switch-border[aria-checked=true] { color:var(--success-color); background:color-mix(in srgb,var(--mint) 24%,var(--palette-paper)); }
+.bot-numbers b { color:var(--text-color); font-size:20px; line-height:1.25; }
+.global-status { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; font-size:13px; }
+.global-status b { margin-left:4px; color:var(--text-color-secondary); }
+.global-status b.enabled { color:var(--success-color); }
+.switch-border { display:flex; align-items:center; gap:5px; padding:7px 12px; min-height:38px; border-radius:11px; color:var(--primary-color); background:var(--palette-tint); }
+@media (pointer:coarse), (max-width:699px) { .switch-border { min-height:44px; } }
 .switch-border:hover { box-shadow:inset 0 0 0 1px currentColor; }
 dl { display:grid; gap:12px; font-size:13px; }
 dl div { display:flex; justify-content:space-between; align-items:center; gap:10px; }

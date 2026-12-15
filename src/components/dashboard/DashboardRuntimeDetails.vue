@@ -230,8 +230,8 @@ export default {
 </script>
 
 <style scoped>
-.runtime-details { padding: 0 24px 24px; border-top: 1px solid var(--border-color); }
-.runtime-facts { display: grid; grid-template-columns: repeat(4, 1fr); margin: 20px 0; border: 1px solid var(--border-color); }
+.runtime-details { min-width:0; }
+.runtime-facts { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 20px; border: 1px solid var(--border-color); }
 .runtime-facts > div { min-width: 0; padding: 14px; border-right: 1px solid var(--border-color); }
 .runtime-facts > div:last-child { border-right: 0; }
 .runtime-facts span, .runtime-facts strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -254,6 +254,6 @@ export default {
 .log-panel .detail-title { flex-wrap: wrap; gap: 8px; padding-top: 8px; padding-bottom: 8px; }
 .log-panel.is-expanded { position: fixed; inset: 16px; z-index: 1990; display: flex; flex-direction: column; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45); }
 .log-panel.is-expanded .log-box { flex: 1; height: auto; }
-@media (max-width: 900px) { .runtime-facts { grid-template-columns: 1fr 1fr; } .runtime-facts > div:nth-child(2) { border-right: 0; } .runtime-facts > div:nth-child(-n + 2) { border-bottom: 1px solid var(--border-color); } .detail-grid { grid-template-columns: 1fr; } }
-@media (max-width: 600px) { .runtime-details { padding: 0 14px 14px; } .runtime-facts { grid-template-columns: 1fr; } .runtime-facts > div { border-right: 0; border-bottom: 1px solid var(--border-color); } .history-list > div { grid-template-columns: 10px 1fr 45px; } .history-list time { display: none; } .action-label { display: none; } }
+@container runtime (max-width: 900px) { .runtime-facts { grid-template-columns: 1fr 1fr; } .runtime-facts > div:nth-child(2) { border-right: 0; } .runtime-facts > div:nth-child(-n + 2) { border-bottom: 1px solid var(--border-color); } .detail-grid { grid-template-columns: 1fr; } }
+@container runtime (max-width: 600px) { .runtime-facts { grid-template-columns: 1fr; } .runtime-facts > div { border-right: 0; border-bottom: 1px solid var(--border-color); } .history-list > div { grid-template-columns: 10px 1fr 45px; } .history-list time { display: none; } .action-label { display: none; } }
 </style>

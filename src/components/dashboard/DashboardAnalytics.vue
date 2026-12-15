@@ -2,7 +2,7 @@
   <div class="analytics-wrap">
     <section class="summary-card trend-panel">
       <header>
-        <h2><palette-icon name="chart" />近 30 天统计</h2>
+        <h2><palette-icon name="chart" />消息与调用趋势</h2>
         <span class="muted">全部机器人</span>
       </header>
       <div v-if="error" class="feedback is-error">
@@ -86,7 +86,6 @@ export default {
     },
   },
   mounted() {
-    this.$emit("visible")
     this.load()
   },
   beforeDestroy() { this.controller?.abort() },
@@ -130,9 +129,8 @@ export default {
 </script>
 
 <style scoped>
-.analytics-wrap { display:contents; }
-.trend-panel,.ranking-grid { grid-column:1 / -1; }
-.trend-panel { --wash:var(--sky); order:-1; container:trend / inline-size; }
+.analytics-wrap { display:grid; gap:var(--gap); grid-template-columns:minmax(0,1fr); }
+.trend-panel { --wash:var(--sky); container:trend / inline-size; }
 .trend-panel,.ranking-panel { padding:var(--pad); }
 header,h2,.panel-title,.feedback { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 header,.panel-title { justify-content:space-between; }
@@ -152,7 +150,7 @@ h2 { font-size:1.12em; font-weight:700; margin:0; }
 .trend-day small { position:absolute; inset:auto auto 0 var(--tick); translate:-50% 0; white-space:nowrap; font-size:max(11px,.73em); color:var(--muted); }
 .trend-day:first-child small { left:0; translate:0 0; }
 .trend-day:last-of-type small { left:auto; right:0; translate:0 0; }
-.ranking-grid { order:3; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap); }
+.ranking-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap); }
 .ranking-list { display:flex; flex-direction:column; gap:16px; margin-top:18px; }
 .ranking-row { display:grid; grid-template-columns:minmax(0,1fr) 1.5fr minmax(50px,auto); gap:10px; align-items:center; font-size:.94em; }
 .ranking-row>div { height:6px; overflow:hidden; background:var(--bg-color); border-radius:4px; }
@@ -161,10 +159,10 @@ h2 { font-size:1.12em; font-weight:700; margin:0; }
 .ranking-row strong { text-align:right; font-variant-numeric:tabular-nums; }
 .feedback { min-height:120px; justify-content:center; color:var(--muted); }
 .feedback.is-error { color:var(--danger-color); }
-@container workspace (min-width:1560px) {
-  .has-bots .trend-panel { grid-column:auto; }
+@container stats (min-width:1320px) {
+  .analytics-wrap:has(.ranking-grid) { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
-@container workspace (max-width:680px) {
+@container stats (max-width:630px) {
   .ranking-grid { grid-template-columns:minmax(0,1fr); }
   .ranking-row { grid-template-columns:minmax(0,1.35fr) 1fr auto; }
 }

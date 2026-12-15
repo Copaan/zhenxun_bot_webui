@@ -51,7 +51,7 @@
                   <button class="space-title" :data-workspace="space.id" type="button" :class="{ current: space === currentSpace, 'is-collapsed': isCollapsed }" :aria-label="space.name" :title="space.name" @click="enterSpace(space)">
                     <palette-icon :name="space.icon" /><b>{{ space.name }}</b>
                   </button>
-                  <div v-if="!isCollapsed && space === currentSpace && space.items.length > 1" class="task-list">
+                  <div v-if="!isCollapsed && space === currentSpace && space.items.length > 1" class="task-list" :data-workspace="space.id">
                     <template v-for="(task, n) in space.items">
                       <small v-if="space.grouped && (!n || task.group !== space.items[n-1].group)" :key="task.router + ':group'">{{ task.group }}</small>
                       <button :key="task.router" type="button" :aria-current="activeMenu === task.router ? 'page' : null" @click="handleSelect(task.router)">{{ task.name }}</button>
@@ -297,7 +297,7 @@
             />
           </transition>
         </main>
-        <nav v-if="isMobile && !asideShow && !keyboardOpen && activeMenu !== '/ai/chat?tab=console'" class="pocket-spaces" aria-label="切换工作区">
+        <nav v-if="isMobile && !asideShow && !keyboardOpen" class="pocket-spaces" aria-label="切换工作区">
           <button v-for="space in spaces" :key="space.id" type="button" :data-workspace="space.id" :aria-label="space.name" :aria-current="space === currentSpace ? 'true' : null" @click="enterSpace(space)"><palette-icon :name="space.icon" />{{ space.name }}</button>
         </nav>
       </div>
@@ -490,7 +490,6 @@ export default {
       compact: false,
       collapsePreference: null,
       menus: [], keyboardOpen: false,
-      botList: [],
       botState: "loading",
       botInitialized: false,
       botRequestSequence: 0,
@@ -537,6 +536,7 @@ export default {
     botInfo() {
       return this.$store.state.botInfo || {}
     },
+    botList() { return this.$store.state.botIdentities },
     routeRequiresBot() {
       return this.$route.matched.some((record) => record.meta.requiresBot)
     },
@@ -649,6 +649,8 @@ export default {
     this.$store.dispatch("initStatusSocket")
     window.visualViewport?.addEventListener("resize", this.handleResize)
     window.visualViewport?.addEventListener("scroll", this.fitViewport)
+    document.addEventListener("focusin", this.onFieldFocus)
+    document.addEventListener("focusout", this.onFieldFocus)
     window.addEventListener("resize", this.handleResize)
     window.addEventListener("zhenxun-websocket-state", this.handleSocketState)
     window.addEventListener("zhenxun-auth-expired", this.closeSockets)
@@ -667,6 +669,9 @@ export default {
     this._stopNetworkWatch?.()
     window.visualViewport?.removeEventListener("resize", this.handleResize)
     window.visualViewport?.removeEventListener("scroll", this.fitViewport)
+    document.removeEventListener("focusin", this.onFieldFocus)
+    document.removeEventListener("focusout", this.onFieldFocus)
+    window.clearTimeout(this._keyboardTimer)
     document.body.style.removeProperty("--panel-height")
     document.body.style.removeProperty("--panel-offset")
     document.body.classList.remove("compact-calendar", "short-panel")
@@ -1076,14 +1081,24 @@ export default {
       }
       return this.asideShow ? "translateX(0)" : "translateX(-1%)"
     },
+    onFieldFocus(event) {
+      if (!window.visualViewport || !event.target.matches("input, textarea, [contenteditable]")) return
+      // Safari 有时在最后一次 resize 之后才完成键盘的位移。
+      window.clearTimeout(this._keyboardTimer)
+      this._keyboardTimer = window.setTimeout(this.fitViewport, 400)
+    },
     fitViewport() {
       const viewport = window.visualViewport
-      this.keyboardOpen = viewport?.scale === 1 && window.innerHeight - viewport.height > 100
-      this.windowHeight = viewport?.scale === 1 ? Math.round(viewport.height) : window.innerHeight
+      const unzoomed = viewport && viewport.height > 0 && Math.abs(viewport.scale - 1) < 0.01
+      const layout = Math.max(document.documentElement.clientHeight, window.innerHeight)
+      this.windowHeight = unzoomed ? Math.round(viewport.height) : window.innerHeight
+      this.keyboardOpen = !!unzoomed && layout - this.windowHeight > 100
+      const offset = this.keyboardOpen
+        ? Math.max(0, Math.min(layout - this.windowHeight, Math.round(viewport.offsetTop))) : 0
       // Element 的浮层挂在 body 下，软键盘出现时与工作区共享可视高度。
       const style = document.body.style
       style.setProperty("--panel-height", this.keyboardOpen ? this.windowHeight + "px" : "")
-      style.setProperty("--panel-offset", this.keyboardOpen ? Math.round(viewport.offsetTop) + "px" : "")
+      style.setProperty("--panel-offset", offset ? offset + "px" : "")
       document.body.classList.toggle("compact-calendar", this.keyboardOpen || this.windowHeight <= 550)
       document.body.classList.toggle("short-panel", this.windowHeight < 250)
     },
@@ -1147,6 +1162,7 @@ export default {
     },
     async getBotInfo(botKey) {
       const requestSequence = ++this.botRequestSequence
+      const previousProfiles = this.$store.state.refreshedProfiles
       if (!this.botInfo.self_id) this.botState = "loading"
       try {
         const resp = await this.getRequest(
@@ -1156,8 +1172,8 @@ export default {
         )
         if (requestSequence !== this.botRequestSequence) return
         if (resp.suc) {
-          this.botList = resp.data || []
-          this.$store.commit("SET_BOT_IDENTITIES", this.botList)
+          const previousKey = this.botInfo.bot_key
+          this.$store.commit("SET_BOT_IDENTITIES", { bots: resp.data || [], previousProfiles })
           if (!this.botList.length) {
             this.$store.commit("SET_BOT", null)
             this.botState = "empty"
@@ -1170,13 +1186,10 @@ export default {
               ) ||
               this.botList.find((bot) => bot.is_select) ||
               this.botList[0]
-            this.botList.forEach((bot) => {
-              this.$set(bot, "is_select", bot.bot_key === selected.bot_key)
-            })
             this.$store.commit("SET_BOT", selected)
             this.botState = "ready"
           }
-          this.$store.commit("CLEAR_CHAT")
+          if (this.botInfo.bot_key !== previousKey) this.$store.commit("CLEAR_CHAT")
         } else {
           this.botState = this.botInfo.self_id ? "ready" : "error"
         }
@@ -1612,7 +1625,11 @@ export default {
   .startup-diagnostic-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
 
-.palette-shell { --rail-width:calc(84px + env(safe-area-inset-left)); padding-top:var(--panel-offset); }
+.palette-shell { --rail-width:calc(84px + env(safe-area-inset-left)); }
+.palette-shell > .flex { position:relative; top:var(--panel-offset); }
+@media (any-pointer:coarse), (max-width:699px) {
+  .palette-shell > .flex:has(.console-page) { position:fixed; inset-inline:0; overscroll-behavior:none; }
+}
 .palette-brand { display:flex; align-items:center; gap:10px; font-weight:750; font-size:21px; white-space:nowrap; }
 .palette-brand small { display:block; font:700 10px/1.35 var(--ui-font); color:var(--primary-color); letter-spacing:.25em; }
 .sidebar-directory { padding:0 8px; }
@@ -1627,7 +1644,15 @@ export default {
   box-shadow:inset 4px 0 var(--wash);
 }
 .task-list { margin:6px 0 12px 23px; padding-left:10px; border-left:1px solid var(--border-color-light); }
-.task-list small { display:block; color:var(--text-color-secondary); margin:13px 0 4px 9px; font-size:12px; }
+.task-list small {
+  display:flex; align-items:center; gap:7px; margin:14px 8px 4px 5px;
+  color:color-mix(in srgb,var(--wash) 39%,var(--text-color)); font-size:12px; line-height:1.6; font-weight:700;
+}
+.task-list[data-workspace="ai"] small { color:var(--palette-violet-ink); }
+.task-list[data-workspace="maintenance"] small { color:var(--info-color); }
+.task-list small:first-child { margin-top:5px; }
+.task-list small::before { content:""; width:7px; height:7px; background:var(--wash); transform:rotate(45deg); border-radius:2px; }
+.task-list small::after { content:""; flex:1; height:1px; background:color-mix(in srgb,var(--wash) 36%,var(--border-color-light)); }
 .task-list button { display:block; width:100%; padding:8px 10px; border-radius:10px; text-align:left; font-size:14px; }
 .task-list button[aria-current] { color:var(--primary-color); background:var(--palette-tint); font-weight:650; }
 .pocket-spaces { display:flex; flex:none; border-top:1px solid var(--border-color-light); background:var(--palette-paper); padding:5px 6px; z-index:2; }

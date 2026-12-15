@@ -1,5 +1,5 @@
 <template>
-  <div class="runtime-page" @scroll.passive="onScroll">
+  <div class="runtime-page">
     <div class="dashboard-board">
       <div class="dashboard-lead" :class="{ pending: !overview }">
         <section class="runtime-hero" :class="'is-' + overallStatus">
@@ -10,7 +10,7 @@
                 <template v-if="showOnline">{{ overview.protocols.connection_count }} 个机器人在线</template>
                 <span :class="{ 'secondary-time': showOnline }">{{ updatedAt }}</span>
               </div>
-              <h1 aria-live="polite" :class="{ 'dynamic-title': !!primaryIssue && primaryIssue.code !== 'protocol_not_connected' }">{{ overallTitle }}</h1>
+              <h1 aria-live="polite" :class="{ 'dynamic-title': overallTitle.length > 9 || (!!primaryIssue && primaryIssue.code !== 'protocol_not_connected') }">{{ overallTitle }}</h1>
               <div v-if="overview || loadError" class="hero-actions">
                 <button v-if="primaryAction" type="button" class="hero-primary" @click="goTo(primaryAction.route)">{{ primaryAction.label }} <i class="el-icon-right" /></button>
                 <button type="button" :class="primaryAction ? 'recheck' : 'hero-primary'" :disabled="refreshing" aria-label="重新检查" @click="loadOverview(true)">
@@ -50,8 +50,7 @@
           </button>
         </nav>
 
-        <div class="runtime-grid" :class="{ expanded: analyticsVisible, 'has-bots': overview.bots.length, 'has-start': showGettingStarted }">
-          <dashboard-analytics v-if="analyticsMounted" v-show="analyticsVisible" @visible="onAnalyticsMounted" />
+        <div class="runtime-grid" :class="{ 'has-bots': overview.bots.length, 'has-start': showGettingStarted }">
           <section class="summary-card desk-card services">
             <header><h2><palette-icon name="bot" class="mint" />服务状态</h2><span v-if="loadError" class="muted">上次检查</span></header>
             <div v-for="service in services" :key="service.key" class="service-item desk-row" :class="'is-' + (loadError ? 'unknown' : service.status)">
@@ -65,8 +64,8 @@
             <header><h2><palette-icon name="people" class="gold" />机器人</h2><span class="muted">{{ loadError ? "上次检查" : overview.bots.length + " 个在线" }}</span></header>
             <div class="bot-list">
               <article v-for="bot in overview.bots" :key="bot.platform + ':' + bot.self_id" class="bot-row">
-                <el-avatar :src="botIdentity(bot).ava_url || ''" :size="40" class="runtime-bot-avatar">{{ platformMark(bot) }}</el-avatar>
-                <div><strong>{{ botIdentity(bot).nickname || '昵称暂未获取' }}</strong><span>{{ bot.self_id }} · {{ platformName(bot) }}</span></div>
+                <el-avatar :src="bot.ava_url || botIdentity(bot).ava_url || ''" :size="40" class="runtime-bot-avatar">{{ platformMark(bot) }}</el-avatar>
+                <div><strong>{{ bot.nickname || botIdentity(bot).nickname || '昵称暂未获取' }}</strong><span>{{ bot.self_id }} · {{ platformName(bot) }}</span></div>
                 <span class="muted">已连接 {{ formatDuration(bot.connect_seconds) }}</span>
               </article>
             </div>
@@ -81,19 +80,22 @@
           </section>
         </div>
 
-        <div class="dashboard-bottom">
-          <div ref="analyticsAnchor" class="deferred-section">
-            <button type="button" class="summary-card details-toggle" :aria-expanded="String(analyticsVisible)" @click="toggleAnalytics">
-              <strong><palette-icon name="chart" class="sky" />近 30 天统计</strong>
-              <small>{{ analyticsVisible ? '收起统计' : '加载统计' }} <i :class="analyticsVisible ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" /></small>
-            </button>
+        <div class="dashboard-bottom" :class="{ both: analyticsVisible && detailsOpen }">
+          <button type="button" class="summary-card details-toggle" aria-controls="monthly-stats" :aria-expanded="String(analyticsVisible)" @click="toggleSection('analyticsVisible', $event)">
+            <strong><palette-icon name="chart" class="sky" />近 30 天统计</strong>
+            <small>{{ analyticsVisible ? '收起' : '展开' }} <i :class="analyticsVisible ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" /></small>
+          </button>
+          <div v-show="analyticsVisible" id="monthly-stats" class="stats-expanded">
+            <dashboard-analytics v-if="analyticsMounted" />
           </div>
-          <button type="button" class="summary-card details-toggle" :aria-expanded="String(detailsOpen)" @click="detailsOpen = !detailsOpen">
+          <button type="button" class="summary-card details-toggle runtime-toggle" aria-controls="runtime-info" :aria-expanded="String(detailsOpen)" @click="toggleSection('detailsOpen', $event)">
             <strong><palette-icon name="log" class="lilac" />运行详情与实时日志</strong>
             <small>{{ detailsOpen ? '收起' : '展开' }} <i :class="detailsOpen ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" /></small>
           </button>
+          <div v-if="detailsOpen" id="runtime-info" class="runtime-expanded summary-card">
+            <dashboard-runtime-details :overview="overview" />
+          </div>
         </div>
-        <dashboard-runtime-details v-if="detailsOpen" class="runtime-expanded summary-card" :overview="overview" />
       </template>
     </div>
   </div>
@@ -129,8 +131,6 @@ export default {
     metrics: {},
     metricsReadAt: 0,
     metricsSettled: false,
-    hasScrolled: false,
-    supportsObserver: typeof window.IntersectionObserver === "function",
     loadError: "",
     refreshing: false,
     analyticsVisible: false,
@@ -143,7 +143,6 @@ export default {
     pageActive: true,
     pageDisposed: false,
     networkUnsubscribe: null,
-    analyticsObserver: null,
     gettingStartedHidden: window.localStorage.getItem(GETTING_STARTED_KEY) === "1",
   }),
   computed: {
@@ -164,6 +163,8 @@ export default {
 
       if (this.primaryIssue?.code === "protocol_not_connected") return "暂无机器人连接"
       if (this.primaryIssue?.code === "protocol_status_unavailable") return "协议状态待确认"
+      const name = this.overview?.getting_started?.self_nickname?.trim()
+      if (!this.primaryIssue && this.overallStatus === "ok" && name) return name + "运行正常"
       return this.primaryIssue?.title || RUNTIME_TITLES[this.overallStatus] || "正在检查运行状态"
     },
     countsCurrent() {
@@ -291,7 +292,6 @@ export default {
     this.stopOverviewPolling()
     document.removeEventListener("visibilitychange", this.syncOverviewPolling)
     this.networkUnsubscribe?.()
-    this.disconnectAnalytics()
   },
   methods: {
     stopOverviewPolling() {
@@ -307,8 +307,7 @@ export default {
         !document.hidden && !isBusinessNetworkFrozen()
     },
     syncOverviewPolling() {
-      if (!this.canPollOverview()) { this.stopOverviewPolling(); this.disconnectAnalytics(); return }
-      this.$nextTick(this.observeAnalytics)
+      if (!this.canPollOverview()) { this.stopOverviewPolling(); return }
       if (this.overviewTimer) return
       this.loadOverview(false, Date.now() - this.metricsReadAt >= 30000)
       this.overviewTimer = window.setInterval(() => this.loadOverview(false), 30000)
@@ -344,8 +343,8 @@ export default {
         if (!validOverview(response.data)) throw new Error("运行状态不完整")
         const previousDay = this.overview?.generated_at.slice(0, 10)
         this.overview = response.data
+        if (force) this.$store.commit("REFRESH_BOT_PROFILES", this.overview.bots)
         this.loadError = ""
-        this.$nextTick(this.observeAnalytics)
         // 只在服务端日期变化时补读，日常健康轮询不增加统计查询。
         if (!withCounts && previousDay !== this.overview.generated_at.slice(0, 10)) {
           this.metrics = {}
@@ -370,50 +369,23 @@ export default {
           this.metrics = metrics
           this.metricsReadAt = metrics.chat == null ? 0 : Date.now()
           this.metricsSettled = true
-          this.$nextTick(this.observeAnalytics)
         }
       }
     },
-    disconnectAnalytics() {
-      this.analyticsObserver?.disconnect()
-      this.analyticsObserver = null
-    },
-    showAnalytics() {
-      if (!this.canPollOverview() || this.analyticsVisible) return
-      this.disconnectAnalytics()
-      this.analyticsMounted = true
-      this.analyticsVisible = true
-    },
-    toggleAnalytics() {
-      if (this.analyticsVisible) { this.analyticsVisible = false; return }
-      this.revealWhenMounted = !this.analyticsMounted
-      this.showAnalytics()
-      if (!this.revealWhenMounted) this.revealAnalytics()
-    },
-    onAnalyticsMounted() {
-      if (this.revealWhenMounted) this.revealAnalytics()
-      this.revealWhenMounted = false
-    },
-    revealAnalytics() {
+    toggleSection(key, event) {
+      if (!this[key] && !this.canPollOverview()) return
+      this[key] = !this[key]
+      if (!this[key]) return
+      if (key === "analyticsVisible") this.analyticsMounted = true
+      const button = event.currentTarget
       this.$nextTick(() => {
-        if (this.analyticsVisible) this.$el.querySelector(".trend-panel")?.scrollIntoView({ block: "nearest" })
+        if (!button.isConnected) return
+        // 仅在按钮靠近底部时露出下方内容，保留收起入口。
+        const page = this.$el.getBoundingClientRect()
+        const rect = button.getBoundingClientRect()
+        const delta = Math.min(rect.top - page.top - 8, rect.bottom + 240 - page.bottom)
+        if (delta > 0) this.$el.scrollTop += delta
       })
-    },
-    onScroll(event) {
-      if (event.target.scrollTop > 0) {
-        this.hasScrolled = true
-        this.observeAnalytics()
-      }
-    },
-    observeAnalytics() {
-      if (!this.hasScrolled || this.analyticsMounted) return
-      if (!this.canPollOverview() || !this.overview || !this.metricsSettled ||
-          this.analyticsVisible || this.analyticsObserver || !this.supportsObserver ||
-          !this.$refs.analyticsAnchor) return
-      this.analyticsObserver = new IntersectionObserver((entries, observer) => {
-        if (observer === this.analyticsObserver && entries.some(entry => entry.isIntersecting)) this.showAnalytics()
-      })
-      this.analyticsObserver.observe(this.$refs.analyticsAnchor)
     },
     hideGettingStarted() {
       window.localStorage.setItem(GETTING_STARTED_KEY, "1")
@@ -550,14 +522,22 @@ export default {
 .runtime-bot-avatar { flex:none; }
 .details-toggle { width:100%; padding-block:1.1em; }
 .details-toggle small { flex:none; }
+.details-toggle[aria-expanded="true"] { box-shadow:inset 0 -3px var(--primary-color); }
+.dashboard-bottom { align-items:start; grid-template-columns:minmax(0,1fr); }
+.stats-expanded,.runtime-expanded { min-width:0; min-height:240px; }
+.stats-expanded { container:stats / inline-size; }
+.runtime-expanded { container:runtime / inline-size; }
+@container workspace (min-width:900px) {
+  .dashboard-bottom { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .runtime-toggle { grid-area:1/2; }
+  .dashboard-bottom:not(.both) > :is(.stats-expanded,.runtime-expanded) { grid-column:1/-1; }
+}
 .runtime-grid:not(.has-bots):not(.has-start) .services,.runtime-grid.has-bots .getting-started { grid-column:1/-1; }
 .runtime-grid:not(.has-bots):not(.has-start) .services { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:var(--pad); }
 .runtime-grid .services header { grid-column:1/-1; }
 @container workspace (min-width:1560px) {
-  .runtime-grid.expanded.has-bots { grid-template-columns:minmax(0,1.9fr) repeat(2,minmax(0,1fr)); }
-  .runtime-grid.expanded.has-bots .bot-row .muted { white-space:nowrap; }
-  .runtime-grid.has-bots.has-start:not(.expanded) { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  .runtime-grid.has-bots.has-start:not(.expanded) .getting-started { grid-column:auto; }
+  .runtime-grid.has-bots.has-start { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .runtime-grid.has-bots.has-start .getting-started { grid-column:auto; }
 }
 @container workspace (max-width:1100px) {
   .dashboard-lead { grid-template-columns:minmax(0,1fr) 334px; }

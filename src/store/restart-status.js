@@ -16,6 +16,11 @@ export function restartChangeText(item) {
   if (reason.startsWith("configuration_component_failed:")) return `相关组件 ${reason.split(":").slice(1).join(":")} 未就绪，请查看启动诊断。`
   if (reason.startsWith("configuration_plugin_unavailable:")) return "相关插件尚未完成初始化，请查看启动诊断。"
   if (reason === "configuration_target_changed") return "配置在提交后发生变化，请重新核对目标配置。"
+  if (reason.startsWith("environment_effective_value_unknown:")) return `无法核实 ${reason.split(":")[1]} 的运行值，请检查系统配置。`
+  if (reason.startsWith("environment_not_applied:")) return `配置 ${reason.split(":")[1]} 尚未生效，请检查系统配置。`
+  if (reason === "restart_evidence_missing" || reason === "restart_worker_identity_unconfirmed") return "缺少生效记录，请核对当前配置。"
+  if (reason === "update_record_unreadable") return "无法读取更新记录，请检查任务文件。"
+  if (reason === "update_failed" && item.state === "recovery_required") return "更新失败，请核对当前版本和恢复备份。"
   return labels[item.state] || "结果待核验"
 }
 

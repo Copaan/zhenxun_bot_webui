@@ -312,6 +312,10 @@ html .el-radio-button__orig-radio:focus-visible + .el-radio-button__inner { outl
   .app-main :is(.el-checkbox,.el-radio) { white-space:normal; }
   .app-main :is(.el-checkbox__label,.el-radio__label) { overflow-wrap:anywhere; }
 }
+@media (any-pointer:coarse), (max-width:699px) {
+  /* 触控输入保持可读字号，避免 iOS 聚焦时自动放大页面。 */
+  html body :is(.el-textarea__inner, .el-input__inner, .el-select__input, .el-range-input):not([readonly]) { font-size:16px; }
+}
 @media (pointer:coarse), (max-width:699px) {
   html .el-button:not(.is-circle),html .el-switch,html .el-input:not(.el-input-number__input) .el-input__inner,html .el-range-editor,html .el-drawer__close-btn { min-height:44px; }
   html .el-switch,html .app-main .el-button--text { min-width:44px; }

@@ -1,8 +1,11 @@
 <template>
   <main class="about-page">
     <template v-if="backupOnly">
-      <header><h1>备份与迁移</h1><p>只改连接地址，请到「数据库与缓存」。</p></header>
-      <BackupPanel :launcher-managed="restartStatus.launcher_managed" />
+      <header class="backup-header">
+        <h1>备份与迁移</h1>
+        <router-link v-if="menuAvailable('/database')" to="/database">数据库与缓存 <i class="el-icon-arrow-right" /></router-link>
+      </header>
+      <BackupPanel :launcher-managed="restartStatusKnown ? restartStatus.launcher_managed : null" />
     </template>
     <template v-else>
     <header class="about-heading">
@@ -27,7 +30,7 @@
         <ul v-if="restartStatus.pending_items && restartStatus.pending_items.length" class="pending-items">
           <li v-for="(item, index) in restartStatus.pending_items" :key="item.operation_id || `${item.source}-${index}`">
             <span>{{ pendingItemLabel(item) }}</span>
-            <code>{{ item.store_key || item.source }}</code>
+            <code v-if="item.store_key">{{ item.store_key }}</code>
           </li>
         </ul>
       </div>
@@ -40,7 +43,12 @@
     <div v-if="restartStatusKnown && restartStatus.reconciliation_pending" class="inline-alert warning">正在确认生效结果，请勿重复提交应用；普通手动重启仍可使用。</div>
     <ul v-if="restartChanges.length" class="pending-items restart-changes" aria-live="polite">
       <li v-for="(item, index) in restartChanges" :key="item.change_id || item.operation_id || item.source + index">
-        <span>{{ restartChangeText(item) }}</span><code>{{ item.store_key || item.source }}</code>
+        <strong>{{ pendingItemLabel(item) }}</strong>
+        <span>{{ restartChangeText(item) }}</span>
+        <code v-if="item.store_key">{{ item.store_key }}</code>
+        <details v-else-if="item.source && item.source.startsWith('webui.update:')">
+          <summary>任务编号</summary><code>{{ item.source.split(':')[1] }}</code>
+        </details>
       </li>
     </ul>
     <div v-if="statusStale" class="inline-alert warning">更新任务状态暂不可确认，请重新检查。</div>
@@ -99,6 +107,7 @@
             <span v-if="jobFor(component.key).startup_resource">启动自动升级 · 备份后覆盖包内同名文件，保留额外文件</span>
             <span v-if="jobFor(component.key).next_retry_at">下次重试：{{ new Date(jobFor(component.key).next_retry_at).toLocaleString() }}</span>
             <span v-if="jobFor(component.key).backup_path" style="overflow-wrap:anywhere">恢复备份：{{ jobFor(component.key).backup_path }}</span>
+            <el-button v-if="canDismissJob(jobFor(component.key))" type="text" size="small" @click="$delete(jobs, component.key)">收起结果</el-button>
           </div>
           <div v-if="component.blocked" class="compatibility-note blocked-note">
             {{ component.blockReason || "该版本存在已知兼容性问题，已禁止更新。" }}
@@ -191,7 +200,8 @@ const FALLBACK_REASON_LABELS = {
 }
 
 const UPDATE_ERROR_LABELS = {
-  working_tree_dirty: "本地源码有未提交的改动。如确认覆盖，请在「高级设置」中勾选「强制覆盖本地源码改动」后重试",
+  working_tree_dirty: "无法确认本地源码与上次更新一致，请先用 git status 核对工作区。",
+  update_package_changed: "下载后的更新包或本地 Git 版本发生变化，未应用更新。请重新检查更新。",
   health_check_failed_rolled_back: "新版本启动后健康检查未通过，已自动回滚到更新前的版本",
   health_check_failed_rollback_failed: "新版本启动后健康检查未通过，且自动回滚失败，请从 data/update/backups 中的备份手动恢复",
   update_interrupted: "更新任务被中断（进程已重启或退出），请重新发起更新",
@@ -215,6 +225,19 @@ const UPDATE_ERROR_LABELS = {
   webui_check_superseded: "启动检查已由新的启动接管",
   webui_refresh_failed: "页面已发布，刷新待重试，无需重启 Bot",
   dependency_tool_unavailable: "找不到 uv，无法同步依赖",
+  dependency_lock_stale: "更新包的 uv.lock 与 pyproject.toml 不一致，请更换更新源或等待修订版",
+  dependency_lock_unverified: "更新包未通过 uv.lock 校验，未替换本体。请检查 uv 版本或更换更新源",
+  dependency_python: "当前 Python 版本不满足更新包要求，请检查运行环境",
+  dependency_proxy: "请检查依赖下载代理设置",
+  dependency_timeout: "依赖处理超时，请检查网络后重试",
+  dependency_network: "无法连接依赖源，请检查网络或代理",
+  dependency_tls: "无法验证依赖源证书",
+  dependency_disk_full: "磁盘空间不足",
+  dependency_index_auth: "依赖源拒绝访问",
+  dependency_proxy_auth: "依赖代理认证失败",
+  dependency_source_required: "当前平台缺少可安装的依赖包",
+  dependency_conflict: "依赖版本冲突",
+  dependency_resolver_configuration: "请检查 uv 版本及安装参数",
   dependency_sync_failed: "依赖同步失败",
   project_root_mismatch: "更新包与当前项目目录不一致",
   staged_path_invalid: "待应用的更新包路径无效",
@@ -300,6 +323,7 @@ function loadUpdateOptions() {
 export default {
   name: "AboutPage",
   components: { BackupPanel },
+  inject: { menuAvailable: { default: () => () => false } },
   data() {
     return {
       backupOnly: this.$route.query.section === "backup", checking: false, updateInfo: null, updateError: "", startingKey: "",
@@ -408,7 +432,9 @@ export default {
     },
     pendingItemLabel(item) {
       const actions = { install: "安装插件", update: "更新插件", uninstall: "卸载插件" }
-      return actions[item.action] || "待应用修改"
+      const sources = { "webui.environment": "环境配置", "webui.protocol": "机器人接入", "webui.config": "系统配置", "webui.ai": "AI 配置", "webui.nonebot-store": "插件依赖", "runtime.plugins": "插件变更" }
+      if (item.source?.startsWith("webui.update:")) return (COMPONENT_META[item.component]?.name || "版本") + "更新"
+      return actions[item.action] || sources[item.source] || "系统变更"
     },
     changeSource(source) {
       if (source === "aliyun") this.options.method = "git"
@@ -439,7 +465,12 @@ export default {
         this.updateInfo = response.data
         this.statusLoadedAt = Date.now()
         if (response.data.errors && response.data.errors.length) this.updateError = "官方版本服务暂时不可用，请稍后重试。"
-        if (response.data.pending_job && response.data.pending_job.job_id) this.pollJob(response.data.pending_job.job_id)
+        const pendingId = response.data.pending_job?.job_id
+        if (pendingId) {
+          // 返回前台时也跟踪服务器正在处理的任务，不再恢复上一次的浏览器记录。
+          sessionStorage.setItem("zhenxun_update_job_id", pendingId)
+          this.pollJob(pendingId, true)
+        }
         const automatic = response.data.resource_startup_job
         const currentResource = this.jobs.resource
         const activeJobId = sessionStorage.getItem("zhenxun_update_job_id")
@@ -455,6 +486,9 @@ export default {
       finally { if (sequence === this.updateReadSequence) { this.checking = false; this.updateController = null } }
     },
     jobFor(component) { return this.jobs[component] },
+    canDismissJob(job) {
+      return job.state === "failed" && !job.next_retry_at && job.apply_mode !== "recovery_required"
+    },
     versionTagType(component) {
       if (this.isPendingUpdate(component.key)) return "warning"
       if (this.updateError) return "danger"
@@ -482,6 +516,8 @@ export default {
     },
     jobProgressStatus(job) { if (["failed", "recovery_required"].includes(job.state)) return "exception"; if (job.apply_mode === "webui_refresh_pending") return "warning"; if (job.state === "completed") return "success"; return undefined },
     jobStateLabel(job) {
+      if (job.apply_mode === "recovery_required") return "自动恢复未完成，请核对更新备份：" + updateErrorText(job.error)
+      if (job.state === "failed" && job.rollback_confirmed && job.error !== "health_check_failed_rolled_back") return "更新失败，已回滚：" + updateErrorText(job.error)
       if (job.apply_mode === "webui_refresh_pending") return "页面已发布，刷新待重试，无需重启 Bot"
       if (job.retry_resolved) return "后续操作已使资源就绪，本次失败记录保留"
       if (job.state === "recovery_required") return "资源恢复结果待核验，已暂停自动覆盖，请保留备份并处理"
@@ -605,7 +641,7 @@ export default {
         if (!current()) return
         try {
           const response = await this.getRequest(`${this.$root.prefix}/system/update/jobs/${jobId}`, {}, { signal: controller.signal, suppressErrorToast: true })
-          if (!response || !response.suc) throw new Error(response && response.info)
+          if (!response?.suc || response.data?.job_id !== jobId) throw new Error(response?.info || "更新记录不匹配")
           const job = response.data
           if (!current()) return
           this.statusStale = false
@@ -614,7 +650,8 @@ export default {
             this.pollJob(job.retry_job_id)
             return
           }
-          const previousState = this.jobs[job.component]?.state
+          const previousJob = this.jobs[job.component]
+          const previousState = previousJob?.job_id === jobId ? previousJob.state : null
           this.$set(this.jobs, job.component, job)
           if (job.startup_resource && job.state !== "recovery_required" && (job.next_retry_at || (job.state === "completed" && !job.runtime_ready))) this.pollJob(jobId, false, 0)
           else if (!["completed", "failed", "pending_restart", "cancelled", "recovery_required"].includes(job.state)) this.pollJob(jobId, false, 0)
@@ -626,9 +663,21 @@ export default {
             else this.$message.success(job.apply_mode === "hot_reloaded" ? "资源已热更新，无需重启。" : `${COMPONENT_META[job.component].name}更新完成。`)
             await this.checkUpdates(true); if (current()) await this.loadRestartStatus()
           }
-          else if (job.state === "failed") { sessionStorage.removeItem("zhenxun_update_job_id"); this.$message.error(this.jobStateLabel(job)) }
+          else {
+            sessionStorage.removeItem("zhenxun_update_job_id")
+            if (job.state !== "cancelled" && (previousState || !immediate)) this.$message.error(this.jobStateLabel(job))
+            await this.loadRestartStatus()
+          }
         } catch (error) {
           if (!current()) return
+          if (error.response?.status === 404 && error.response.data?.detail === "更新任务不存在。" &&
+              this.updateInfo && this.updateInfo.pending_job?.job_id !== jobId &&
+              sessionStorage.getItem("zhenxun_update_job_id") === jobId) {
+            sessionStorage.removeItem("zhenxun_update_job_id")
+            this.statusStale = false
+            await this.loadRestartStatus()
+            return
+          }
           if (retryCount < 3) this.pollJob(jobId, false, retryCount + 1)
           else this.statusStale = true
         } finally {
@@ -641,7 +690,11 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.restart-changes li { flex-wrap: wrap; overflow-wrap: anywhere; }
+.backup-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:clamp(14px,1.5cqi,22px); }
+.backup-header a { display:inline-flex; align-items:center; gap:4px; color:var(--primary-color); font-size:14px; min-height:44px; }
+.restart-changes li { flex-wrap: wrap; overflow-wrap: anywhere; border-radius:12px; padding:10px 14px; background:color-mix(in srgb,var(--gold) 14%,var(--palette-paper)); }
+.restart-changes li > span { font-size:13px; }
+.restart-changes summary { cursor:pointer; color:var(--text-color-secondary); }
 .restart-changes code { white-space: normal; overflow-wrap: anywhere; }
 .about-page { min-height: 100%; padding: clamp(12px,2cqi,32px); color: var(--text-color); }
 .about-heading, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }

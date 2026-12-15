@@ -1,77 +1,32 @@
 <template>
-  <div
-    class="kawaii-file-manager"
-    @click.capture="focusAction"
-    :style="{ backgroundColor: 'var(--bg-color)' }"
-  >
-    <!-- 面包屑导航 -->
-    <div
-      class="breadcrumb rounded-xl p-3 mb-4 shadow"
-      :style="{
-        backgroundColor: 'var(--bg-color-secondary)',
-        border: '1px solid var(--border-color)',
-      }"
-    >
-      <el-breadcrumb separator="/">
-        <el-breadcrumb-item
-          v-for="(path, i) in pathList"
-          :key="i"
-          @click.native="clickPath(i)"
-          class="cursor-pointer"
-          :style="{ color: 'var(--text-color)' }"
-        >
-          {{ path || "首页" }}
-        </el-breadcrumb-item>
-      </el-breadcrumb>
+  <div class="kawaii-file-manager" @click.capture="focusAction">
+    <div class="file-toolbar">
+      <nav class="breadcrumb" aria-label="目录路径">
+        <template v-for="(path, i) in pathList">
+          <i v-if="i" :key="'sep-' + i" class="el-icon-arrow-right" aria-hidden="true" />
+          <button :key="i" type="button" :disabled="fileLoading || fileBusy || i === pathList.length - 1"
+            :aria-current="i === pathList.length - 1 ? 'page' : null" @click="clickPath(i)">
+            <i v-if="!i" class="el-icon-folder-opened" aria-hidden="true" />{{ i ? path : "根目录" }}
+          </button>
+        </template>
+      </nav>
+      <div class="action-buttons">
+        <button v-if="currentPath" type="button" title="上级目录" aria-label="上级目录"
+          :disabled="fileLoading || fileBusy" @click="navigateUp">
+          <i class="el-icon-back" /><span class="optional-label">上级目录</span>
+        </button>
+        <button type="button" :disabled="fileLoading || fileBusy" @click="clickRootAddFile">
+          <i class="el-icon-document-add" />新建文件
+        </button>
+        <button type="button" :disabled="fileLoading || fileBusy" @click="clickRootAddFolder">
+          <i class="el-icon-folder-add" />新建文件夹
+        </button>
+        <button type="button" title="刷新" aria-label="刷新" :disabled="fileLoading || fileBusy" @click="refreshFiles">
+          <i :class="fileLoading ? 'el-icon-loading' : 'el-icon-refresh'" /><span class="optional-label">刷新</span>
+        </button>
+      </div>
     </div>
-
-    <!-- 操作按钮 -->
-    <div class="action-buttons mb-4 flex flex-wrap gap-2">
-      <el-button v-if="currentPath" size="small" :disabled="fileLoading || fileBusy" icon="el-icon-top" @click="navigateUp">上级目录</el-button>
-      <CuteButton
-        size="sm"
-        type="primary"
-        solid
-        :disabled="fileLoading || fileBusy"
-        @click="clickRootAddFile"
-        icon="add-file"
-        :iconColor="'var(--button-icon-color-primary)'"
-      >
-        新建文件
-      </CuteButton>
-      <CuteButton
-        size="sm"
-        type="primary"
-        solid
-        :disabled="fileLoading || fileBusy"
-        @click="clickRootAddFolder"
-        icon="add-folder"
-        :iconColor="'var(--button-icon-color-primary)'"
-      >
-        新建文件夹
-      </CuteButton>
-      <CuteButton
-        size="sm"
-        type="info"
-        solid
-        :loading="fileLoading"
-        :disabled="fileBusy"
-        @click="refreshFiles"
-        icon="refresh"
-        :iconColor="'var(--button-icon-color-info)'"
-      >
-        刷新
-      </CuteButton>
-    </div>
-
-    <!-- 文件表格 -->
-    <div
-      class="file-table-container rounded-xl shadow"
-      :style="{
-        backgroundColor: 'var(--bg-color-secondary)',
-        border: '1px solid var(--border-color)',
-      }"
-    >
+    <div class="file-table-container">
       <el-table
         data-adaptive=""
         :cell-style="$tableLabel"
@@ -79,21 +34,18 @@
         style="width: 100%"
         highlight-current-row
         @row-dblclick="openEntry"
+        @selection-change="selectedCount = $event.length"
         class="kawaii-table"
       >
-        <el-table-column type="selection" width="64" class-name="file-select" label="选择" />
+        <el-table-column type="selection" width="54" class-name="file-select" label="选择" />
         <el-table-column prop="name" label="名称" class-name="file-title" min-width="200">
           <template slot-scope="scope">
-            <div class="flex items-center">
-              <svg-icon
-                :iconClass="getIconClass(scope.row)"
-                class="mr-2 text-xl"
-                :style="{ color: 'var(--text-color)' }"
-              ></svg-icon>
-              <button type="button" class="file-name" @click.stop="openEntry(scope.row)" @dblclick.stop>
-                {{ scope.row.name }}
-              </button>
-            </div>
+            <button type="button" class="file-name" :disabled="fileLoading || fileBusy"
+              :title="scope.row.is_file ? scope.row.is_image ? '查看图片' : '编辑文件' : '打开文件夹'"
+              @click.stop="openEntry(scope.row)" @dblclick.stop>
+              <svg-icon :iconClass="getIconClass(scope.row)" size="1em" />
+              <span>{{ scope.row.name }}</span>
+            </button>
           </template>
         </el-table-column>
 
@@ -113,42 +65,19 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" class-name="file-actions" min-width="182" align="center">
+        <el-table-column label="操作" class-name="file-actions" min-width="174" align="right">
           <template slot-scope="scope">
-            <el-button
-              v-if="scope.row.is_file && !scope.row.is_image"
-              @click.stop="editFile(scope.row)"
-              :disabled="fileLoading || fileBusy"
-              type="text"
-              icon="el-icon-edit"
-              :style="{ color: 'var(--primary-color)' }"
-              title="编辑"
-            ></el-button>
-            <el-button
-              v-if="scope.row.is_file && scope.row.is_image"
-              @click.stop="viewImage(scope.row)"
-              :disabled="fileLoading || fileBusy"
-              type="text"
-              icon="el-icon-view"
-              :style="{ color: 'var(--success-color)' }"
-              title="查看"
-            ></el-button>
-            <el-button
-              @click.stop="showRenameDialog(scope.row)"
-              :disabled="fileLoading || fileBusy"
-              type="text"
-              icon="el-icon-edit-outline"
-              :style="{ color: 'var(--info-color)' }"
-              title="重命名"
-            ></el-button>
-            <el-button
-              @click.stop="showDeleteDialog(scope.row)"
-              :disabled="fileLoading || fileBusy"
-              type="text"
-              icon="el-icon-delete"
-              :style="{ color: 'var(--danger-color)' }"
-              title="删除"
-            ></el-button>
+            <div class="entry-actions" @dblclick.stop>
+              <el-button v-if="scope.row.is_file" type="text" :disabled="fileLoading || fileBusy"
+                :title="scope.row.is_image ? '查看' : '编辑'" :aria-label="scope.row.is_image ? '查看' : '编辑'"
+                :icon="scope.row.is_image ? 'el-icon-view' : 'el-icon-edit'" @click.stop="openEntry(scope.row)" />
+              <el-button type="text" title="重命名" aria-label="重命名"
+                :disabled="fileLoading || fileBusy" @click.stop="showRenameDialog(scope.row)">
+                <palette-icon name="rename" :size="19" />
+              </el-button>
+              <el-button type="text" title="删除" aria-label="删除" icon="el-icon-delete"
+                :disabled="fileLoading || fileBusy" @click.stop="showDeleteDialog(scope.row)" />
+            </div>
           </template>
         </el-table-column>
 
@@ -163,6 +92,9 @@
           </p>
         </div>
       </el-table>
+    </div>
+    <div v-if="fileList.length" class="file-count" aria-live="polite">
+      共 {{ fileList.length }} 项<template v-if="selectedCount">，已选 {{ selectedCount }} 项</template>
     </div>
 
     <NeonDialog
@@ -245,7 +177,6 @@ import SvgIcon from "../SvgIcon/SvgIcon.vue"
 import EditFile from "./EditFile.vue"
 import ImageView from "./ImageView.vue"
 import NeonDialog from "@/components/ui/NeonDialog.vue"
-import CuteButton from "@/components/ui/CuteButton.vue"
 import { formatBytes } from "@/utils/utils"
 import { focusAction } from "@/utils/panel-focus"
 export default {
@@ -253,7 +184,6 @@ export default {
     SvgIcon,
     EditFile,
     NeonDialog,
-    CuteButton,
     ImageView,
   },
   name: "FileManager",
@@ -262,6 +192,7 @@ export default {
       pathList: ["/"],
       currentPath: "",
       fileList: [],
+      selectedCount: 0,
       vscodeIcons: [],
       showCreateDialog: false,
       createType: "file",
@@ -375,6 +306,7 @@ export default {
     },
 
     openEntry(row) {
+      if (this.fileLoading || this.fileBusy) return
       if (row.is_file) {
         row.is_image ? this.viewImage(row) : this.editFile(row)
       } else {
@@ -563,57 +495,53 @@ export default {
 </script>
 
 <style scoped>
-/* 可爱风格样式 */
-.kawaii-file-manager {
-  padding: 1rem;
-  min-width:0;
+.kawaii-file-manager { container:files / inline-size; min-width:0; }
+.file-toolbar,.breadcrumb,.action-buttons,.file-toolbar button,.file-name,.entry-actions {
+  display:flex; align-items:center; gap:6px;
 }
-
-/* 表格样式 */
-.kawaii-table {
-  --el-table-header-background-color: var(--bg-color-hover);
-  --el-table-border-color: var(--border-color);
-}
-
-.kawaii-table::before {
-  background-color: var(--border-color-light);
-}
-
-/* 面包屑导航样式 */
-.el-breadcrumb__item:last-child .el-breadcrumb__inner {
-  color: var(--primary-color);
-}
-
-.el-breadcrumb__item:hover .el-breadcrumb__inner {
-  color: var(--primary-color-light);
-}
-
-/* 滚动条样式 */
-.el-table__body-wrapper::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.el-table__body-wrapper::-webkit-scrollbar-thumb {
-  background-color: var(--border-color);
-  border-radius: 4px;
-}
-
-.el-table__body-wrapper::-webkit-scrollbar-track {
-  background-color: var(--bg-color-hover);
-  border-radius: 4px;
-}
-
-/* 空状态样式 */
-.empty-state {
-  padding: 40px 0;
-  text-align: center;
-}
-
-.file-table-container { max-height:max(260px, calc(100dvh - 310px)); overflow:auto; }
+.file-toolbar { flex-wrap:wrap; justify-content:space-between; gap:8px 16px; margin-bottom:12px; }
+.file-toolbar button { min-height:38px; font-size:14px; border-radius:11px; justify-content:center; }
+.file-toolbar button:disabled:not([aria-current]) { opacity:.6; }
+.breadcrumb { flex:1 1 200px; min-width:0; flex-wrap:wrap; gap:2px; color:var(--text-color-secondary); }
+.breadcrumb button { min-width:0; padding:4px; color:inherit; overflow-wrap:anywhere; text-align:left; }
+.breadcrumb [aria-current],.breadcrumb button:enabled:hover { color:var(--primary-color); font-weight:650; }
+.breadcrumb > i { font-size:12px; }
+.action-buttons { flex-wrap:wrap; }
+.action-buttons button { padding:6px 12px; background:var(--palette-tint); color:var(--primary-color); }
+.action-buttons button[aria-label] { color:var(--text-color); background:var(--palette-paper); border:1px solid var(--border-color-light); }
+.action-buttons button:enabled:hover { box-shadow:inset 0 0 0 1px currentColor; }
+.file-toolbar button i,.entry-actions .el-button { font-size:17px; }
+.file-count { margin-top:8px; text-align:right; font-size:13px; color:var(--text-color-secondary); }
+.empty-state { padding:40px 0; text-align:center; }
+.file-table-container { max-height:max(260px, calc(100dvh - 270px)); overflow:auto; background:var(--palette-paper); border:1px solid var(--border-color-light); border-radius:var(--palette-radius); }
 .file-table-container ::v-deep .el-table__header-wrapper { position:sticky; top:0; z-index:2; }
+.entry-actions { justify-content:flex-end; gap:0; }
+.file-table-container ::v-deep td.file-actions .entry-actions .el-button {
+  display:inline-flex; justify-content:center; align-items:center; margin:0; width:40px; height:38px; padding:0;
+}
+.entry-actions .el-button[title="重命名"]:enabled { color:var(--info-color); }
+.entry-actions .el-button[title="删除"]:enabled { color:var(--danger-color); }
+.entry-actions .el-button:enabled:hover { background:var(--bg-color-hover); }
+.file-name { text-align:left; color:var(--text-color); min-width:0; max-width:100%; overflow-wrap:anywhere; white-space:normal; }
+.file-name span { min-width:0; }
+.file-name svg { flex:none; font-size:22px; margin:0; }
+.file-name:hover, .file-name:focus-visible { color:var(--primary-color); text-decoration:underline; }
+@container files (max-width:620px) {
+  .file-toolbar { gap:4px; }
+  .breadcrumb,.action-buttons { flex-basis:100%; }
+  .action-buttons button { flex:1; padding-inline:4px; min-height:44px; gap:4px; }
+  .action-buttons button[aria-label] { flex:0 0 44px; }
+  .action-buttons .optional-label { display:none; }
+}
+@container files (max-width:356px) {
+  .file-name { gap:4px; }
+  .file-name svg { font-size:17px; }
+  .file-table-container ::v-deep tr.el-table__row { padding-right:0; }
+  .action-buttons { gap:4px; }
+  .action-buttons button { font-size:13px; }
+  .action-buttons button:not([aria-label]) i { display:none; }
+}
 @container workspace (max-width:760px) {
-  .kawaii-file-manager { padding:0; }
   .file-table-container { max-height:none; }
 }
 @container fields (max-width:940px) {
@@ -629,29 +557,29 @@ export default {
   .file-table-container ::v-deep th:first-child .el-checkbox:after { content:"全选"; }
   .file-table-container ::v-deep th:first-child { padding-block:0; }
   .file-table-container ::v-deep .el-table__row {
-    grid-template-columns:44px minmax(0,1fr) auto;
+    grid-template-columns:44px minmax(0,1fr) 58px 74px;
     align-items:center;
-    gap:2px 8px;
-    padding:8px;
+    gap:0;
+    padding:4px 6px 8px 0;
   }
   .file-table-container ::v-deep td.el-table__cell { align-items:center; gap:0; padding:0; }
   .file-table-container ::v-deep td:before { display:none; }
-  .file-table-container ::v-deep .file-title { grid-column:2/-1; }
-  .file-table-container ::v-deep .file-time { grid-column:1/3; }
-  .file-table-container ::v-deep :is(.file-time,.file-size) .cell { color:var(--text-color-secondary); font-size:12px; }
-  .file-table-container ::v-deep .file-actions .cell { text-align:right; }
+  .file-table-container ::v-deep .file-select .cell { text-align:center; }
+  .file-table-container ::v-deep .file-title { grid-column:2; }
+  .file-table-container ::v-deep .file-time { grid-column:2/4; }
+  .file-table-container ::v-deep .file-size .cell { text-align:right; padding-right:8px; }
+  .file-table-container ::v-deep :is(.file-time,.file-size) .cell { color:var(--text-color-secondary); font-size:12px; line-height:1.4; }
+  .file-table-container ::v-deep td.file-actions:last-child { grid-column:3/5; grid-row:1; }
 }
-@container fields (min-width:560px) and (max-width:940px) {
-  .file-table-container ::v-deep .el-table__row { grid-template-columns:44px minmax(0,1fr) auto 164px; }
+@container fields (min-width:496px) and (max-width:940px) {
+  .file-table-container ::v-deep .el-table__row { grid-template-columns:44px minmax(0,1fr) auto 144px; }
   .file-table-container ::v-deep .file-select { grid-row:1/3; }
   .file-table-container ::v-deep .file-title { grid-column:2/4; }
   .file-table-container ::v-deep .file-time { grid-column:2; }
   .file-table-container ::v-deep td.file-actions:last-child { grid-column:4; grid-row:1/3; }
 }
-.file-name { text-align:left; min-width:0; overflow-wrap:anywhere; white-space:normal; }
-.file-name:hover, .file-name:focus-visible { color:var(--primary-color); text-decoration:underline; }
 @media (pointer:coarse), (max-width:699px) {
-  .file-name, .action-buttons > button, .file-table-container ::v-deep .el-button { min-height:44px; min-width:44px; }
+  .file-name, .file-toolbar button, .file-table-container ::v-deep .entry-actions .el-button { min-height:44px; min-width:44px; }
   .file-table-container ::v-deep .el-checkbox { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; }
   .file-table-container ::v-deep th.file-select { padding-block:0; }
 }

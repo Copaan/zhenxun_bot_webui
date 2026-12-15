@@ -1,7 +1,10 @@
 <template>
   <section class="backup-section" aria-labelledby="backup-title">
     <header class="backup-heading">
-      <div><h2 id="backup-title">备份与恢复</h2><span>仅支持 .zx 备份包；恢复与切换数据库时 Bot 会自动重启</span></div>
+      <div>
+        <h2 id="backup-title"><palette-icon name="data" />备份文件 <small v-if="!loading && !error">{{ items.length }}</small></h2>
+        <span>仅支持 .zx 文件。恢复或切换数据库会重启 Bot。</span>
+      </div>
       <div class="backup-heading-actions">
         <el-button icon="el-icon-refresh" size="small" :loading="loading" @click="refresh">刷新</el-button>
         <el-button icon="el-icon-upload2" size="small" :loading="uploading !== null" @click="$refs.upload.click()">上传备份</el-button>
@@ -33,9 +36,11 @@
     </div>
     <el-alert v-if="status.state === 'failed'" :title="`导出失败：${status.error}`" type="error" :closable="false" show-icon />
     <el-alert v-if="status.state === 'done' && status.manifest && status.manifest.skipped_files.length" :title="`有 ${status.manifest.skipped_files.length} 个文件读取失败未打包`" type="warning" :closable="false" show-icon />
-    <p v-if="!items.length" class="backup-empty">暂无备份</p>
+    <p v-if="!launcherManaged && !loading" class="backup-hint">{{ manualRestartHint }}</p>
+    <p v-if="!items.length && !error" class="backup-empty">{{ loading ? "正在读取备份…" : "暂无备份" }}</p>
     <article v-for="item in items" :key="item.name" class="backup-item">
-      <div>
+      <div class="backup-name">
+        <palette-icon name="box" :size="19" />
         <strong>{{ item.name }}</strong>
         <el-tag v-if="item.encrypted" size="mini" type="success">已加密</el-tag>
       </div>
@@ -132,10 +137,9 @@ const DEPENDENCY_KINDS = {
 export default {
   name: "BackupPanel",
   components: { BackupRestoreDialog, BackupSwitchDialog },
-  props: { launcherManaged: { type: Boolean, default: false } },
+  props: { launcherManaged: { type: Boolean, default: null } },
   data() {
     return {
-      manualRestartHint: "恢复和切换数据库需要自动重启，当前不是 launcher 托管模式",
       loading: false,
       error: "",
       items: [],
@@ -161,6 +165,11 @@ export default {
     }
   },
   computed: {
+    manualRestartHint() {
+      return this.launcherManaged == null
+        ? "暂未确认自动重启状态，恢复和切换数据库暂不可用。"
+        : "恢复和切换数据库需要由启动器托管 Bot。"
+    },
     running() { return this.status.state === "running" },
     percent() { return Math.min(100, Math.floor((this.status.done / this.status.total) * 100)) },
     restoring() { return RESTORING.includes(this.restore.state) },
@@ -472,13 +481,16 @@ export default {
 
 <style scoped>
 ::v-deep .backup-dialog .el-dialog__body { padding-top: 4px; }
-.backup-section { padding: 28px 0; border-top: 1px solid var(--border-color-light); color: var(--text-color); }
-.backup-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-.backup-heading h2 { font-size: 21px; margin: 0 0 6px; }
-.backup-heading span, .backup-empty, .backup-hint, .backup-item > span, small { color: var(--text-color-secondary); font-size: 13px; }
+.backup-section { container:backup / inline-size; padding:clamp(14px,2cqi,28px); color:var(--text-color); }
+.backup-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--border-color-light); padding-bottom:18px; margin-bottom:6px; }
+.backup-heading h2 { display:flex; align-items:center; gap:8px; font-size:17px; font-weight:700; margin:0 0 6px; }
+.backup-heading h2 small { background:var(--bg-color); padding:1px 8px; border-radius:10px; font-variant-numeric:tabular-nums; }
+.backup-heading > div:first-child > span, .backup-empty, .backup-hint, .backup-item > span, small { color:var(--text-color-secondary); font-size:13px; }
+.backup-empty { text-align:center; padding:32px 0; }
+.backup-section > .backup-hint { margin:12px 0; color:var(--warning-color); }
 .backup-section > .el-alert, .backup-progress, .backup-upload { margin-bottom: 12px; }
-.backup-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.backup-heading-actions .el-button { margin-left: 0; }
+.backup-heading-actions, .backup-item-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.backup-heading-actions .el-button, .backup-item-actions .el-button { margin-left:0; }
 .backup-restore { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; --restore-ink: var(--info-color); border-left: 3px solid var(--restore-ink); background: color-mix(in srgb, var(--restore-ink) 8%, var(--palette-paper)); padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
 .backup-restore p { margin: 4px 0 0; font-size: 13px; color: var(--text-color-secondary); overflow-wrap: anywhere; }
 .backup-restore.is-success { --restore-ink:var(--success-color); }
@@ -488,8 +500,12 @@ export default {
 .backup-restore p.is-error { color: var(--danger-color); }
 .backup-source.is-unsupported { color: var(--warning-color); }
 .backup-progress { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
-.backup-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; border-bottom: 1px solid var(--border-color-light); padding: 12px 0; font-size: 14px; }
-.backup-item > div:first-child { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.backup-item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; align-items:center; padding:16px 0; font-size:14px; }
+.backup-item + .backup-item { border-top:1px solid var(--border-color-light); }
+.backup-item:last-of-type { padding-bottom:2px; }
+.backup-name { display:flex; gap:8px; align-items:center; overflow-wrap:anywhere; --wash:var(--gold); }
+.backup-name .el-tag { flex:none; }
+.backup-item > span { padding-left:27px; }
 .backup-item-actions { grid-row: 1 / span 2; grid-column: 2; }
 .backup-dialog h3 { font-size: 15px; margin: 18px 0 6px; }
 .backup-hint { margin: 0 0 10px; line-height: 1.6; }
@@ -503,11 +519,12 @@ export default {
 .backup-dep-group h4 { font-size: 13px; margin: 12px 0 6px; color: var(--text-color); }
 .backup-source { display: block; overflow-wrap: anywhere; }
 .backup-warning { color: var(--warning-color); font-size: 13px; margin-top: 8px; }
-@media (max-width: 600px) {
-  .backup-section { padding: 22px 0; }
+@container backup (max-width:620px) {
+  .backup-heading-actions { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .backup-restore { flex-direction: column; align-items: flex-start; }
   .backup-restore > div { width: 100%; min-width: 0; }
-  .backup-item { grid-template-columns: 1fr; }
-  .backup-item-actions { grid-row: auto; grid-column: 1; }
+  .backup-item { grid-template-columns:minmax(0,1fr); }
+  .backup-item-actions { grid-row:auto; grid-column:1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:6px; }
+  .backup-item-actions .el-button, .backup-heading-actions .el-button { padding-inline:4px; min-width:0; min-height:44px; }
 }
 </style>
