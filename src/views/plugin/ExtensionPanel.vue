@@ -61,6 +61,8 @@
               <span v-if="selection" class="avatar mark" :class="{checked:selection.includes(row.selection)}" aria-hidden="true">
                 <i v-if="selection.includes(row.selection)" class="el-icon-check"/>
               </span>
+              <img v-else-if="row.image" class="avatar portrait" :class="{ cover:row.imageShape==='cover' }"
+                :src="row.image" alt="" @error="row.image = ''" />
               <span v-else class="chip avatar" :class="tone(row.shade)"><palette-icon :name="row.icon" :size="22"/></span>
               <span class="identity"><strong>{{ row.title }}</strong><small>{{ row.subtitle }}</small></span>
               <span class="tags"><span v-for="tag in row.tags" :key="tag">{{ tag }}</span></span>
@@ -84,6 +86,8 @@
         <section v-if="current" ref="details" class="details sheet" aria-label="详情">
           <button type="button" class="back" @click="back"><i class="el-icon-arrow-left"/> 返回列表</button>
           <header class="detail-title">
+            <img v-if="current.image" :key="current.id" class="portrait" :class="{ cover:current.imageShape==='cover' }"
+              :src="current.image" alt="" @error="current.image = ''" />
             <div><h2>{{current.title}}</h2><small>{{current.subtitle}}</small></div>
             <span class="state" :class="status(current)">{{ current.state }}</span>
           </header>
@@ -126,7 +130,7 @@ import ExtensionFields from "@/components/plugin/ExtensionFields.vue"
 import ExtensionQr from "@/components/plugin/ExtensionQr.vue"
 import ExtensionToolbar from "@/components/plugin/ExtensionToolbar.vue"
 import {
-  string, safeKey, values, changed, payload, complete, operationOK, panelOK, qrOK,
+  string, safeKey, values, changed, payload, complete, imageOK, operationOK, panelOK, qrOK,
 } from "@/components/plugin/extensionSpec"
 
 export default {
@@ -291,6 +295,9 @@ export default {
         )
         if (serial !== this.serial) return
         if (!res?.suc || !panelOK(res.data)) throw new Error("bad panel")
+        for (const row of res.data.rows) {
+          if (!imageOK(row.image)) row.image = ""
+        }
         this.view = res.data
         this.tab = this.view.tab
         this.page = this.view.page
@@ -541,6 +548,8 @@ h2 { font-size:18px; font-weight:750; }
 .lilac { --wash:var(--lilac); }
 .chip { border-radius:17px; background:color-mix(in srgb,var(--wash) 21%,var(--paper)); width:48px; height:48px; }
 .chip.avatar { width:42px; height:42px; border-radius:15px; }
+.portrait { flex:none; width:42px; height:42px; border-radius:50%; object-fit:cover; box-shadow:0 0 0 1px var(--edge); }
+.portrait.cover { border-radius:10px; object-position:50% 30%; }
 .grid-panels { display:grid; grid-template-columns:minmax(0,1fr) clamp(330px,31%,438px); align-items:start; gap:18px; }
 .grid-panels.single { grid-template-columns:1fr; }
 .grid-panels.single .tools { justify-content:flex-start; }
@@ -574,6 +583,7 @@ h2 { font-size:18px; font-weight:750; }
 .entry[aria-pressed="true"] .state { font-weight:700; }
 .details { container:details / inline-size; padding:20px; position:sticky; top:0; max-height:calc(100dvh - 126px); overflow:auto; }
 .detail-title { gap:8px; justify-content:space-between; padding:0 0 15px; border-bottom:1px dashed var(--border-color); }
+.detail-title > div { flex:1; }
 .detail-title small { display:block; margin-top:3px; }
 .detail-title .state { background:color-mix(in srgb,var(--status) 8%,var(--paper)); padding:5px 10px; border-radius:12px; }
 .notice { display:block; margin:12px 0; font-size:13px; padding:12px; line-height:1.65; color:var(--status,var(--sub)); background:color-mix(in srgb,var(--status,var(--sub)) 7%, var(--paper)); border-radius:10px; }

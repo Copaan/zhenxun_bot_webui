@@ -18,8 +18,8 @@ export const changed = (form, draft) =>
 export const complete = (form, draft) =>
   form.fields.every((f) => !f.required || !visible(f, draft) || !!String(draft[f.key] || "").trim())
 
-const imageOK = (s) =>
-  !s || (string(s) && s.length < 36000 && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(s))
+export const imageOK = (s) =>
+  !s || (string(s) && s.length < 36000 && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(s))
 
 export const choicesOK = (choices) =>
   Array.isArray(choices) &&
