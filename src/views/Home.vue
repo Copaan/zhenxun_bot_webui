@@ -30,7 +30,7 @@
               :class="{ 'is-collapsed': isCollapsed }"
             >
               <div class="palette-brand" aria-label="真寻 Bot">
-                <img src="/palette/bow.svg" width="40" height="40" alt="">
+                <img :src="brandIcon" width="40" height="40" alt="">
                 <span v-if="!isCollapsed">真寻 Bot<small>MAHIRO</small></span>
               </div>
               <button
@@ -88,7 +88,7 @@
               aria-label="打开导航菜单"
               @click="toggleMenu"
             >
-              <img src="/palette/bow.svg" alt="" width="30" height="30">
+              <img :src="menuIcon" alt="" width="30" height="30">
             </button>
             <!-- 桌面端菜单展开/收起按钮 -->
             <button
@@ -458,7 +458,7 @@ import PluginOperationDialog from "@/components/store/PluginOperationDialog"
 import EventBus from "@/utils/event-bus"
 import { clearAuthenticationState } from "@/utils/auth-session"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
-import { availableSpaces, paletteAsset, taskKey, surfaceKey } from "@/utils/workspaces"
+import { availableSpaces, paletteAsset, taskKey, surfaceKey, extensionEntries } from "@/utils/workspaces"
 import { clearAllDirtyStates, hasDirtyState } from "@/utils/dirty-state"
 import { requestRestartWithRecovery } from "@/utils/restart-flow"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
@@ -470,6 +470,8 @@ export default {
   data() {
     return {
       accountSecurityVisible: false,
+      brandIcon: paletteAsset("mahiro-mark.svg"),
+      menuIcon: paletteAsset("menu.svg"),
       logoUrl: paletteAsset("bot-mark.svg"),
       menuSearch: "",
       socketStates: { status: "connecting", log: "idle", chat: "idle" },
@@ -490,6 +492,7 @@ export default {
       compact: false,
       collapsePreference: null,
       menus: [], keyboardOpen: false,
+      ext: { pages: [], state: 'idle', serial: 0 },
       botState: "loading",
       botInitialized: false,
       botRequestSequence: 0,
@@ -498,6 +501,10 @@ export default {
     }
   },
   watch: {
+    '$route.path'(next, prev) {
+      if (this.pluginRoute(next) && (!this.pluginRoute(prev) || this.ext.state === 'idle'))
+        this.loadExtensions(true)
+    },
     currentTask: { immediate: true, handler(task) {
       if (task) {
         sessionStorage.setItem('journal-task:' + this.currentSpace.id, task.router)
@@ -506,6 +513,7 @@ export default {
     } },
 
     '$store.state.pluginOperation.active'(active) {
+      if (!active && this.pluginRoute(this.$route.path)) this.loadExtensions(true)
       if (active) this.schedulePluginOperation()
       else if (this.$store.state.pluginOperation.applyMode === 'unknown') this.schedulePluginOperation()
       else this.pausePluginOperation()
@@ -527,7 +535,7 @@ export default {
     },
   },
   computed: {
-    spaces() { return availableSpaces(this.menus) },
+    spaces() { return availableSpaces(this.menus, this.ext.pages) },
     activeMenu() { return taskKey(this.$route) },
     pageKey() { return JSON.stringify([surfaceKey(this.$route), this.routeRequiresBot && this.botInfo.bot_key]) },
     currentSpace() { return this.spaces.find(space => space.items.some(item => item.router === this.activeMenu)) },
@@ -654,6 +662,7 @@ export default {
     window.addEventListener("resize", this.handleResize)
     window.addEventListener("zhenxun-websocket-state", this.handleSocketState)
     window.addEventListener("zhenxun-auth-expired", this.closeSockets)
+    window.addEventListener("zhenxun-auth-expired", this.expireExtensions)
     document.addEventListener("visibilitychange", this.pluginOperationVisibility)
     window.addEventListener("zhenxun-restart-status-changed", this.loadRestartStatus)
     const savedCollapse = localStorage.getItem("menuCollapsed")
@@ -663,6 +672,7 @@ export default {
     this.applyScreenState(true)
   },
   beforeDestroy() {
+    this.ext.serial++
     this.pauseStatusReads()
     this.pausePluginOperation()
     document.removeEventListener("visibilitychange", this.pluginOperationVisibility)
@@ -679,13 +689,49 @@ export default {
     window.removeEventListener("resize", this.handleResize)
     window.removeEventListener("zhenxun-websocket-state", this.handleSocketState)
     window.removeEventListener("zhenxun-auth-expired", this.closeSockets)
+    window.removeEventListener("zhenxun-auth-expired", this.expireExtensions)
     window.removeEventListener("zhenxun-restart-status-changed", this.loadRestartStatus)
     if (this.startupPollTimer) window.clearTimeout(this.startupPollTimer)
     document.body.style.overflow = ""
   },
   inject: ["setAppTheme", "appThemes"],
-  provide() { return { menuAvailable: path => this.spaces.some(space => space.items.some(task => task.path === path)) } },
+  provide() { return {
+    menuAvailable: path => this.spaces.some(space => space.items.some(task => task.path === path)),
+    extensionHost: { state: this.ext, refresh: () => this.loadExtensions(true) }
+  } },
   methods: {
+    pluginRoute(path) {
+      return ['/plugin', '/store', '/plugin-policy'].includes(path) || path.startsWith('/plugin/extension/')
+    },
+    expireExtensions() {
+      this.ext.serial++
+      this.ext.pages = []
+      this.ext.state = 'expired'
+      this._catalog = null
+    },
+    loadExtensions(force = false) {
+      if (this.ext.state === 'expired') return
+      if (!this.menus.some(menu => String(menu.router).replace(/^\/+/, '') === 'plugin')) return
+      if (this._catalog && !force) return this._catalog
+      if (!force && ['ready','absent'].includes(this.ext.state)) return
+      const serial = ++this.ext.serial
+      if (this.ext.state === 'idle') this.ext.state = 'busy'
+      this._catalog = this.getRequest(this.$root.prefix + '/extensions/v1/catalog', {}, { suppressErrorToast: true })
+        .then(res => {
+          if (serial !== this.ext.serial) return
+          if (res?.suc !== true || res.data?.v !== 1 || !Array.isArray(res.data.pages)) throw new Error('bad manifest')
+          this.ext.pages = extensionEntries(res.data)
+          this.ext.state = 'ready'
+        })
+        .catch(error => {
+          if (serial !== this.ext.serial) return
+          this.ext.pages = []
+          const response = error?.response
+          this.ext.state = response?.status === 409 && response.data?.detail === 'extension_runtime_pending'
+            ? 'starting' : response?.status === 404 ? 'absent' : 'error'
+        }).finally(() => { if (serial === this.ext.serial) this._catalog = null })
+      return this._catalog
+    },
     cyclePanelFocus,
     revealField,
     revealMenuItem() {
@@ -785,6 +831,8 @@ export default {
         if (response?.suc && response.data?.state) {
           if (this.startupStatus.boot_id !== response.data.boot_id) this.$store.dispatch("restartStatus/invalidate")
           this.startupStatus = response.data
+          if (this.ext.state === 'starting' && response.data.accepts_bot_events === true &&
+              !this._catalog && this.pluginRoute(this.$route.path)) this.loadExtensions(true)
           if (this.startupDrawerVisible) this.startupReport = { ...this.startupReport, ...response.data }
         } else this.startupStatus = { ...this.startupStatus, state: "unknown", errors: [{ code: "status_unavailable" }] }
       } catch (error) {
@@ -984,7 +1032,8 @@ export default {
       }
       this.getBotInfo(botKey)
     },
-    queryMenuSearch(query, callback) {
+    async queryMenuSearch(query, callback) {
+      await this.loadExtensions()
       const keyword = String(query || "").trim().toLowerCase()
       const results = this.spaces.flatMap(space => space.items.filter(task => `${space.name} ${task.group} ${task.name} ${task.alias || ''} ${task.router}`.toLowerCase().includes(keyword)))
       callback(results.map((menu) => ({ ...menu, value: menu.name })))
@@ -1152,12 +1201,20 @@ export default {
       this.getRequest(`${this.$root.prefix}/menu/get_menus`, {}, { suppressErrorToast: true }).then((resp) => {
         if (resp.suc) {
           this.menus = resp.data.menus
+          if (!this.menus.some(m => String(m.router).replace(/^\/+/, '') === 'plugin')) this.ext.state = 'absent'
+          if (this.pluginRoute(this.$route.path)) {
+            this.loadExtensions()
+          }
           this.$store.commit("SET_BOT_TYPE", resp.data.bot_type)
         } else {
+          this.ext.state = 'error'
           this.$message.error(resp.info)
         }
       }).catch(() => {
-        this.$message.error("菜单加载失败，请刷新页面重试")
+        if (this.ext.state !== 'expired') {
+          this.ext.state = 'error'
+          this.$message.error("菜单加载失败，请刷新页面重试")
+        }
       })
     },
     async getBotInfo(botKey) {

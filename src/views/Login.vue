@@ -3,7 +3,7 @@
     <div class="login-layout">
       <aside class="cover-art" aria-hidden="true"><img :src="mahiroArt" alt=""></aside>
       <section class="login-card" aria-labelledby="login-heading">
-        <div class="brand"><img src="/palette/bow.svg" width="40" height="40" alt="">真寻 Bot</div>
+        <div class="brand"><img :src="brandIcon" width="40" height="40" alt="">真寻 Bot</div>
         <h1 id="login-heading">管理员登录</h1>
         <el-form @submit.native.prevent="submitLogin" v-loading="loading" element-loading-text="正在登录…" :rules="rules" ref="loginForm" :model="loginForm" label-position="top">
           <el-form-item prop="username" label="账号"><el-input v-model="loginForm.username" placeholder="请输入用户名" prefix-icon="el-icon-user" autocomplete="username" /></el-form-item>
@@ -44,6 +44,7 @@ export default {
     }
     return {
       mahiroArt: paletteAsset("welcome.jpg"),
+      brandIcon: paletteAsset("mahiro-mark.svg"),
       loginForm: {
         username: "",
         password: "",

@@ -95,6 +95,7 @@ import ManualDependencyDialog from "@/components/plugin/ManualDependencyDialog.v
 
 export default {
   name: "PluginList",
+  inject: { extensionHost: { default: null } },
   components: {
     PluginListTemplate,
     ManualDependencyDialog,
@@ -213,6 +214,7 @@ export default {
         }
         const result = resp.data
         const errors = result.errors || []
+        this.extensionHost?.refresh()
         if (!result.success) {
           this.$message.error(`${actionText}失败` + (errors.length ? `: ${errors.map((e) => `${e.module}(${e.error})`).join(", ")}` : ""))
           return false
@@ -497,6 +499,7 @@ export default {
   .plugin-list-panel {
     min-height: 0;
     overflow: visible;
+    overflow: clip;
   }
 }
 @container workspace (max-width:640px) {

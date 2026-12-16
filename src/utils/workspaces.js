@@ -111,7 +111,20 @@ export function paletteAsset(name) {
   return `${process.env.BASE_URL}palette/${name}`
 }
 
-export function availableSpaces(menus) {
+export function extensionEntries(payload) {
+  if (payload?.v !== 1 || !Array.isArray(payload.pages)) return []
+  const seen = new Set()
+  return payload.pages.flatMap(item => {
+    if (!item || typeof item.key !== 'string' ||
+        !/^[a-z][a-z0-9_]{0,47}$/.test(item.key) || item.key === 'constructor' || seen.has(item.key) ||
+        typeof item.name !== 'string' || !item.name.trim() || item.name.length > 28 ||
+        typeof item.enabled !== 'boolean') return []
+    seen.add(item.key)
+    const path = '/plugin/extension/' + item.key
+    return [{ path, router: path, group: '外置插件', name: item.name, enabled: item.enabled }]
+  })
+}
+export function availableSpaces(menus, extensions = []) {
   const paths = new Map(
     menus.map((menu) => [
       '/' + String(menu.router || '').replace(/^\/+/, ''),
@@ -124,8 +137,9 @@ export function availableSpaces(menus) {
       .filter((item) => paths.has(item.path))
       .map((item) => ({ ...item, alias: paths.get(item.path).name })),
   }))
+  if (paths.has('/plugin')) result.find(space => space.id === 'plugins').items.push(...extensions)
   for (const [path, menu] of paths)
-    if (!entries.some((item) => item.path === path))
+    if (!path.startsWith('/plugin/extension/') && !entries.some((item) => item.path === path))
       result[0].items.push({
         group: '其他',
         name: menu.name,

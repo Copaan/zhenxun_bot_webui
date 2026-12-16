@@ -123,6 +123,7 @@ const PAGE_SIZE = 24
 
 export default {
   name: "PluginListTemplate",
+  inject: { extensionHost: { default: null } },
   props: { pluginType: String, menuType: String, keyword: String },
   components: { UpdateDialog },
   data() {
@@ -230,6 +231,7 @@ export default {
         this.$message.error(error?.response?.data?.detail || error.message || "插件状态更新失败")
       } finally {
         this.$set(data, "switching", false)
+        this.extensionHost?.refresh()
         await this.getPluginList()
       }
     },
@@ -570,7 +572,7 @@ export default {
 
 @container workspace (max-width: 800px) {
   .plugin-grid { overflow:visible; flex:none; scroll-margin-top:var(--bulk-offset,0); }
-  .plugin-pages { position:sticky; bottom:0; background:var(--palette-paper); z-index:2; border-radius:0 0 var(--palette-radius) var(--palette-radius); }
+  .plugin-pages { position:sticky; bottom:0; background:var(--palette-paper); z-index:2; }
   .plugin-card { scroll-margin-block:var(--bulk-offset,0) 64px; }
 }
 @media(max-height:570px) { .plugin-pages { position:static; } }

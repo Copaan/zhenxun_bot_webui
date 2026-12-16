@@ -72,6 +72,8 @@ const routes = [
         meta: { requiresBot: true, requiredCapability: "bot_manage" },
       },
       { path: "/plugin", name: "插件列表", component: PluginManage },
+      { path: "/plugin/extension/:key", name: "外置插件", component: () =>
+        import(/* webpackChunkName: "extension-view" */ "@/views/plugin/ExtensionPanel.vue") },
       { path: "/store", name: "插件商店", component: StoreManage },
       {
         path: "/manage",

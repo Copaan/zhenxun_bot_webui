@@ -345,7 +345,8 @@ html .el-radio-button__orig-radio:focus-visible + .el-radio-button__inner { outl
 }
 
 #app .route-surface:is(.ai-page,.policy-page,.system-page,.data-page,.about-page,.protocol-page,.proxy-page,.persona-page,.plugin-page) {
-  padding:clamp(12px,2cqi,30px) max(2cqi, (100% - var(--reading-width,1480px)) / 2) 30px;
+  --page-end-gap:30px;
+  padding:clamp(12px,2cqi,30px) max(2cqi, (100% - var(--reading-width,1480px)) / 2) var(--page-end-gap);
 }
 .proxy-page { --reading-width:960px; }
 .persona-page { --reading-width:1240px; }
@@ -369,10 +370,22 @@ html .el-radio-button__orig-radio:focus-visible + .el-radio-button__inner { outl
 .app-main .page-header { gap:12px; }
 .app-main .route-surface :is(.editor-actions,.settings-actions,.heading-actions) > .el-button + .el-button { margin-left:0; }
 @container workspace (max-width:760px) {
-  #app .route-surface:is(.ai-page,.policy-page,.system-page,.data-page,.about-page,.protocol-page,.proxy-page,.persona-page,.plugin-page) { padding:12px; }
+  #app .route-surface:is(.ai-page,.policy-page,.system-page,.data-page,.about-page,.protocol-page,.proxy-page,.persona-page,.plugin-page) {
+    --page-end-gap:12px;
+    padding:var(--page-end-gap);
+  }
   .route-surface :is(.el-pagination,.el-pager) { display:flex; flex-wrap:wrap; align-items:center; white-space:normal; gap:3px; }
   .app-main :is(.heading-actions,.page-header,.card-heading,.provider-header,.connection-fields,.toolbar,.section-heading) > * { max-width:100%; min-width:0; }
   .app-main .heading-actions .el-button { white-space:normal; }
   .app-main :is(.data-page,.system-page,.ai-page,.ai-chat-page,.protocol-page,.store-page,.policy-page) {overflow-wrap:anywhere;}
   .app-main :is(.permission-options,.platform-grid,.database-mode-grid) { grid-template-columns:minmax(0,1fr); }
+}
+
+/* 页尾留白随内容滚动，让吸底操作栏贴齐滚动视口。 */
+#app .route-surface:is(.ai-page,.system-page,.data-page,.proxy-page,.plugin-page) { padding-bottom:0; }
+.route-surface:is(.ai-page,.system-page,.data-page,.proxy-page,.plugin-page)::after {
+  content:"";
+  display:block;
+  flex:none;
+  height:var(--page-end-gap);
 }

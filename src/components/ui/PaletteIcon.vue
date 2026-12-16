@@ -6,6 +6,7 @@
 </template>
 <script>
 const icons = {
+  "tv": ["M2 8Q2 6 5 6H19Q22 6 22 9V18Q22 20 19 20H5Q2 20 2 17Z", "M9 6 6 2m9 4 3-4M7 11v3m10-3v3m-7 1q2 2 4 0M7 20v2m10-2v2"],
   "home": ["M3 10 12 3l9 7v9q0 2-2 2H5q-2 0-2-2Z", "M9 21v-7h6v7M2 11l10-8 10 8"],
   "bot": ["M2 10Q2 7 5 7h14q3 0 3 3v7q0 3-3 3H5q-3 0-3-3Z", "M8 12v3m8-3v3M12 7V4M10 3h4"],
   "box": ["M4 7l8-4 8 4v10l-8 4-8-4Z", "M4 7l8 4 8-4M12 11v10M8 5l8 4v4"],
@@ -34,6 +35,6 @@ const icons = {
 export default {
   name: 'PaletteIcon',
   props: { name: { type: String, required: true }, size: { type: Number, default: 22 } },
-  computed: { paths() { return icons[this.name] || icons.ai } },
+  computed: { paths() { return Object.prototype.hasOwnProperty.call(icons, this.name) ? icons[this.name] : icons.ai } },
 }
 </script>
