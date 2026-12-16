@@ -20,18 +20,18 @@
       </div>
       <el-alert v-if="stateError" :title="stateError" type="warning" :closable="false" show-icon />
       <p v-if="statesLoading" class="muted">正在读取当前页的运行状态，群设置可先编辑。</p>
-      <el-table data-adaptive="proactive" :cell-style="$tableLabel" :data="pagedRows" size="small" row-key="group_id" empty-text="暂无群">
-        <el-table-column label="群" min-width="160"><template #default="{ row }"><div>{{ row.group_name || "未命名" }}</div><small class="muted">{{ row.group_id }}<template v-if="!row.enabled"> · AI 已关闭</template></small></template></el-table-column>
+      <el-table class="record-form" data-adaptive="proactive" :cell-style="$tableLabel" :data="pagedRows" size="small" row-key="group_id" empty-text="暂无群">
+        <el-table-column class-name="record-title" label="群" min-width="160"><template #default="{ row }"><div><strong>{{ row.group_name || "未命名" }}</strong></div><small class="muted">{{ row.group_id }}<template v-if="!row.enabled"> · AI 已关闭</template></small></template></el-table-column>
         <el-table-column label="插话" width="110"><template #default="{ row }"><el-select v-model="row.form.mode" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
-        <el-table-column label="冷却（秒）" width="110"><template #default="{ row }"><el-input-number v-model="row.form.cooldown" size="mini" :min="0" :max="86400" :controls="false" placeholder="全局" /></template></el-table-column>
-        <el-table-column label="每日次数" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_count" size="mini" :min="0" :controls="false" placeholder="全局" /></template></el-table-column>
-        <el-table-column label="本群日预算" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_tokens" size="mini" :min="0" :controls="false" placeholder="不限" /></template></el-table-column>
         <el-table-column label="偷表情" width="110"><template #default="{ row }"><el-select v-model="row.form.steal" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
+        <el-table-column label="冷却（秒）" width="110"><template #default="{ row }"><el-input-number v-model="row.form.cooldown" size="mini" label="冷却（秒）" :min="0" :max="86400" :controls="false" placeholder="全局" /></template></el-table-column>
+        <el-table-column label="每日次数" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_count" size="mini" label="每日次数" :min="0" :controls="false" placeholder="全局" /></template></el-table-column>
+        <el-table-column class-name="group-budget" label="本群日预算" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_tokens" size="mini" label="本群日预算" :min="0" :controls="false" placeholder="不限" /></template></el-table-column>
         <el-table-column class-name="group-status" label="生效策略与运行状态" min-width="260"><template #default="{ row }">
           <template v-if="!row.states.length"><div>{{ row.policy }}</div><small class="muted">{{ statesLoading ? "正在读取运行状态…" : stateError ? "状态暂不可确认" : "本次运行以来该群还没有消息" }}</small></template>
           <div v-for="item in row.states" :key="item.bot_id"><div>Bot {{ item.bot_id }} · {{ item.summary || modeNames[item.mode] }}</div><small>今日插话 {{ item.count }} 次、{{ item.used_tokens }} tokens<template v-if="item.stolen"> · 偷了 {{ item.stolen }} 张表情</template><template v-if="item.mode === 'listen'"> · 待判断 {{ item.pending }} 条</template><template v-if="item.unanswered"> · 连续 {{ item.unanswered }} 次没人理</template><template v-if="item.last_proactive_at"> · 上次插话 {{ formatTime(item.last_proactive_at * 1000) }}</template><template v-if="item.cooldown_left"> · 冷却剩 {{ item.cooldown_left }} 秒</template></small></div>
         </template></el-table-column>
-        <el-table-column class-name="group-save" label="操作" width="80"><template #default="{ row }"><el-button type="text" size="mini" :loading="row.saving" @click="save(row)">保存</el-button><small role="status">{{ row.feedback }}</small></template></el-table-column>
+        <el-table-column class-name="record-submit" label="操作" width="80"><template #default="{ row }"><el-button type="primary" plain size="mini" :loading="row.saving" @click="save(row)">保存</el-button><small role="status">{{ row.feedback }}</small></template></el-table-column>
       </el-table>
 
       <el-pagination v-if="filteredRows.length > 20" :current-page.sync="page" :page-size="20" :total="filteredRows.length" layout="total, prev, pager, next" />
@@ -45,8 +45,8 @@
     </div>
     <div class="task-pane" v-loading="tasksLoading">
       <el-alert v-if="tasksError" :title="tasksError" type="error" :closable="false" />
-      <el-table v-else data-adaptive="proactive" :cell-style="$tableLabel" :data="tasks" size="small" row-key="id" empty-text="暂无主动任务">
-        <el-table-column label="任务" min-width="200">
+      <el-table v-else class="record-details" data-adaptive="proactive" :cell-style="$tableLabel" :data="tasks" size="small" row-key="id" empty-text="暂无主动任务">
+        <el-table-column class-name="record-title" label="任务" min-width="200">
           <template #default="{ row }">
             <button class="task-read" type="button" aria-haspopup="dialog" @click="showTask(row, $event)">
               <span>#{{ row.id }} {{ row.name }}</span><i class="el-icon-arrow-right" aria-hidden="true"></i>
@@ -59,7 +59,7 @@
         <el-table-column label="发到" min-width="130"><template #default="{ row }"><div>{{ row.group_id ? `群 ${row.group_id}` : `私聊 ${row.user_id}` }}</div><small class="muted">Bot {{ row.bot_id }}</small></template></el-table-column>
         <el-table-column label="状态" width="96"><template #default="{ row }"><el-tag size="mini" :type="row.finished ? runTypes[runKey(row.last_run_status)] || 'info' : row.enabled ? 'success' : 'info'">{{ row.finished ? (runNames[runKey(row.last_run_status)] || "已结束") : row.enabled ? "启用" : "暂停" }}</el-tag></template></el-table-column>
         <el-table-column label="最近执行" min-width="200"><template #default="{ row }"><template v-if="row.last_run"><el-tag size="mini" :type="runTypes[runKey(row.last_run.status)]">{{ lastStatus(row) }}</el-tag> <small class="muted">{{ formatTime(row.last_run.at) }}</small><div class="ellipsis">{{ row.last_run.output }}</div></template><span v-else class="muted">{{ lastStatus(row) }}</span><div v-if="row.active_run" class="muted">{{ row.active_run.phase === "stopping" ? "停止中" : row.active_run.phase === "queued" ? "排队中" : "执行中" }}</div><div v-if="row.last_run_reason && row.last_run_reason !== row.last_run?.output" class="muted task-owner">{{ row.last_run_reason }}</div></template></el-table-column>
-        <el-table-column label="操作" width="260"><template #default="{ row }">
+        <el-table-column class-name="record-actions" label="操作" width="260"><template #default="{ row }">
           <el-button type="text" size="mini" :disabled="row.finished || Boolean(row.active_run) || taskBusy.includes(row.id)" @click="taskAction(row, 'run')">立即执行</el-button>
           <el-button type="text" size="mini" :disabled="row.finished || taskBusy.includes(row.id)" @click="taskAction(row, row.enabled ? 'pause' : 'resume')">{{ row.enabled ? "暂停" : "恢复" }}</el-button>
           <el-button type="text" size="mini" :disabled="row.finished" @click="openTask(row)">编辑</el-button>
@@ -331,30 +331,28 @@ export default {
 .task-actions { grid-column:2; grid-row:2; margin-top:24px; }
 .pane-switch { display:none; }
 @container fields (max-width:1050px) {
-  .group-pane ::v-deep .el-table__row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; }
-  .group-pane ::v-deep td.el-table__cell { flex-direction:column; align-items:stretch; gap:2px; }
-  .group-pane ::v-deep td::before { max-width:none; }
-  .group-pane ::v-deep td .cell { flex:auto; }
-  .group-pane ::v-deep td:first-child .cell { font-weight:600; }
-  .group-pane ::v-deep td .muted { font-weight:400; }
-  .group-pane ::v-deep td.group-status { grid-column:1/-2; }
-  .group-pane ::v-deep td.group-status::before { content:"生效策略"; }
-  .group-pane ::v-deep td.group-save:last-child { grid-column:-2/-1; text-align:right; justify-content:flex-end; }
-  .group-pane ::v-deep td.group-save::before { display:none; }
-  .group-pane ::v-deep .group-save .cell { display:flex; flex-flow:row-reverse wrap; align-items:center; gap:4px; }
-  .group-pane ::v-deep .group-save button { padding-inline:14px; background:var(--palette-tint); margin:0; }
-  .group-pane :is(.el-input-number,.el-select) { width:100%; }
+  .group-pane ::v-deep td.group-status { grid-column:1/-1; }
+  .group-pane ::v-deep .group-status .cell { line-height:1.5; color:var(--text-color); }
+  .group-pane ::v-deep .group-status small { display:block; margin-top:2px; color:var(--text-color-secondary); font-size:12px; }
+  .task-read { min-height:44px; font-size:16px; }
 }
-@container fields (min-width:540px) and (max-width:1050px) {
-  .group-pane ::v-deep .el-table__row { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  .group-pane ::v-deep td.group-status::before { content:var(--field-label); }
+@container fields (width < 300px) {
+  .group-pane ::v-deep td.group-budget { grid-column:1/-1; }
+}
+@container fields (300px <= width < 600px) {
+  .group-pane ::v-deep .el-table__row { --field-count:6; }
+  .group-pane ::v-deep td:has(.el-select) { grid-column:span 3; }
+  .group-pane ::v-deep td:has(.el-input-number) { grid-column:span 2; }
+}
+@container fields (min-width:600px) and (max-width:1050px) {
+  .group-pane ::v-deep .el-table__row { --field-count:5; }
 }
 @container workspace (max-width:820px) {
   .ai-proactive { display:block; }
   .task-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 14px; }
-  .pane-switch { display:flex; flex:1; gap:4px; }
-  .pane-switch button { flex:1; min-height:44px; min-width:72px; font-size:13px; border-radius:10px; background:var(--bg-color); color:var(--text-color-secondary); }
-  .pane-switch button[aria-pressed=true] { background:var(--palette-stamp); color:var(--palette-on-stamp); }
+  .pane-switch { display:flex; flex:1; gap:2px; background:var(--bg-color); border-radius:12px; }
+  .pane-switch button { flex:1; min-height:44px; min-width:72px; font-size:14px; border-radius:12px; color:var(--text-color-secondary); }
+  .pane-switch button[aria-pressed=true] { background:color-mix(in srgb,var(--lilac) 22%,var(--palette-paper)); color:var(--palette-violet-ink); font-weight:700; }
   .tasks .group-pane,.groups .tasks-heading,.groups .task-pane,#app .ai-proactive .zx-section-heading h2 { display:none; }
   .tasks-heading { margin-top:0; }
   .heading-actions { width:100%; }

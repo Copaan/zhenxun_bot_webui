@@ -92,7 +92,10 @@ export function revealField({ target }) {
   if (!target || target === document.body) return
   const body = target.closest(".el-dialog__body,.el-drawer__body,.el-message-box")
   const surface = target.closest(".route-surface")
-  if (!body && (!surface || target.closest(actionBars) || !surface.querySelector(actionBars))) return
+  if (!body) {
+    if (!surface || target.closest(actionBars)) return
+    if (!target.matches(".record-form input") && !surface.querySelector(actionBars)) return
+  }
   // WebKit 在聚焦后的首帧才执行原生滚动，下一帧按吸底栏实际位置校准。
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (target !== document.activeElement || !target.isConnected) return

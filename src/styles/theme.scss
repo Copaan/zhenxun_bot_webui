@@ -173,6 +173,15 @@
 
 /* 由表格实际宽度决定是否改为带字段名的纵向记录。 */
 .el-table[data-adaptive] { container: fields / inline-size; }
+.el-table.record-details th .cell { color:var(--palette-violet-ink); }
+.el-table:is(.record-form,.record-details) .record-title strong { color:var(--text-color); word-break:normal; overflow-wrap:anywhere; }
+.el-table.record-form .cell :is(.el-input__inner,.el-select__input) {
+  font-size:var(--record-font-size,14px) !important;
+  text-align:left;
+}
+@media (any-pointer:coarse) {
+  .el-table.record-form { --record-font-size:16px; }
+}
 @mixin record-list {
   .el-table__header-wrapper { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   :is(.el-table__body,.el-table__empty-block) { width:100% !important; }
@@ -185,13 +194,42 @@
   td:last-child:has(button) {grid-column:1/-1;}
   td .cell .el-button { margin:2px 4px 2px 0; }
   .cell :is(.el-select,.el-input,.el-input-number) {max-width:100%;}
+
+  &:is(.record-form,.record-details) {
+    .el-table__row { padding-inline:2px; }
+    td::before { color:var(--palette-violet-ink); font-size:13px; font-weight:600; line-height:20px; }
+    .record-title { grid-column:1/-1; }
+    .record-title strong { font-size:16px; }
+  }
+  &.record-form {
+    .el-table__row { --record-font-size:16px; grid-template-columns:repeat(var(--field-count,2),minmax(0,1fr)); gap:10px 12px; }
+    td.el-table__cell { flex-direction:column; align-items:stretch; gap:4px; padding:0; }
+    td::before { max-width:none; }
+    td .cell { flex:auto; }
+    .record-title::before, .record-submit::before { display:none; }
+    .record-title small { display:block; line-height:18px; }
+    .cell :is(.el-select,.el-input-number) { width:100%; }
+    .cell .el-input__inner { min-height:44px; padding-left:12px; text-overflow:ellipsis; }
+    .record-submit { align-self:end; }
+    .record-submit .cell { display:flex; flex-direction:row-reverse; align-items:center; gap:10px; }
+    .record-submit .cell .el-button { min-width:88px; min-height:44px; margin:0; font-size:14px; }
+  }
+  &.record-details {
+    td::before { flex:0 0 5em; white-space:nowrap; }
+    .record-actions .cell { display:flex; flex-wrap:wrap; gap:6px; }
+    .record-actions .cell .el-button { margin:0; }
+  }
 }
 @container fields (max-width: 940px) {
   .el-table[data-adaptive] { @include record-list; }
 }
 @container fields (min-width: 940px) and (max-width: 1050px) {
-  .el-table[data-adaptive="proactive"] { @include record-list; }
+  .el-table:is([data-adaptive="proactive"],[data-adaptive="mcp"]) { @include record-list; }
 }
 @container fields (min-width: 940px) and (max-width: 1545px) {
   .el-table[data-adaptive="groups"] { @include record-list; }
+}
+@container fields (max-width:320px) {
+  .el-table.record-details td.record-actions { display:block; }
+  .el-table.record-details td.record-actions .cell { margin-top:4px; }
 }

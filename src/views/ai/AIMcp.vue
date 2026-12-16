@@ -9,22 +9,30 @@
         <el-button size="small" type="primary" icon="el-icon-plus" @click="edit(null)">添加服务</el-button>
       </div>
     </div>
-    <el-table data-adaptive="" :cell-style="$tableLabel" v-loading="loading" :data="servers" size="small" row-key="name" empty-text="还没有 MCP 服务">
+    <el-table ref="serverTable" class="record-details" data-adaptive="mcp" :cell-style="$tableLabel" v-loading="loading" :data="servers" size="small" row-key="name" empty-text="还没有 MCP 服务">
       <el-table-column type="expand">
         <template #default="{ row }">
-          <p v-if="!row.tools" class="muted">尚未连接，点击“测试连接”获取工具列表。</p>
-          <p v-else-if="!row.tools.length" class="muted">该服务没有提供工具。</p>
-          <div v-for="tool in row.tools || []" :key="tool.name" class="tool"><span class="mono">{{ tool.name }}</span><small class="muted">{{ tool.description }}</small></div>
+          <div class="server-tools">
+            <p v-if="!row.tools" class="muted">尚未连接，点击“测试连接”获取工具列表。</p>
+            <p v-else-if="!row.tools.length" class="muted">该服务没有提供工具。</p>
+            <div v-for="tool in row.tools || []" :key="tool.name" class="tool"><span class="mono">{{ tool.name }}</span><small class="muted">{{ tool.description }}</small></div>
+          </div>
         </template>
       </el-table-column>
-      <el-table-column label="服务" min-width="170">
-        <template #default="{ row }"><div>{{ row.name }}</div><small v-if="row.description" class="muted">{{ row.description }}</small></template>
+      <el-table-column class-name="record-title" label="服务" min-width="170">
+        <template #default="{ row, isExpanded }">
+          <button type="button" class="server-toggle" :aria-label="`${row.name} 的工具列表`" :aria-expanded="String(isExpanded)" @click="$refs.serverTable.toggleRowExpansion(row)">
+            <strong>{{ row.name }}</strong>
+            <i :class="isExpanded ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" aria-hidden="true"></i>
+          </button>
+          <small v-if="row.description" class="muted">{{ row.description }}</small>
+        </template>
       </el-table-column>
       <el-table-column label="类型" width="130"><template #default="{ row }"><el-tag size="mini" type="info">{{ row.transport }}</el-tag></template></el-table-column>
       <el-table-column label="命令 / 地址" min-width="240"><template #default="{ row }"><span class="mono ellipsis">{{ target(row) }}</span></template></el-table-column>
       <el-table-column label="工具" width="90"><template #default="{ row }">{{ row.tools ? `${row.tools.length} 个` : "未连接" }}</template></el-table-column>
-      <el-table-column label="启用" width="80"><template #default="{ row }"><el-switch :value="row.enabled" :disabled="busy === `toggle-${row.name}`" @change="toggle(row, $event)" /></template></el-table-column>
-      <el-table-column label="" width="230">
+      <el-table-column label="启用" width="80"><template #default="{ row }"><el-switch :aria-label="`启用 ${row.name}`" :value="row.enabled" :disabled="busy === `toggle-${row.name}`" @change="toggle(row, $event)" /></template></el-table-column>
+      <el-table-column class-name="record-actions" label="操作" width="230">
         <template #default="{ row }">
           <el-button size="mini" :loading="busy === `test-${row.name}`" @click="testRow(row)">测试连接</el-button>
           <el-button size="mini" @click="edit(row)">编辑</el-button>
@@ -229,12 +237,27 @@ export default {
 
 <style scoped>
 .heading-actions { display: flex; gap: 8px; }
+.server-toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; text-align:left; color:var(--text-color); overflow-wrap:anywhere; }
+.server-toggle i { display:none; }
+.server-tools { overflow-wrap:anywhere; line-height:1.6; }
+.server-tools p { margin:0; }
 .tool { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .form-row { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .test-result { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; padding: 10px; border-radius: 6px; background: var(--bg-color-hover); }
-.mono { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+.mono { font-family: var(--font-mono, monospace); color:var(--text-color); overflow-wrap: anywhere; }
 .ellipsis { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wrap { overflow-wrap: anywhere; white-space: pre-wrap; }
 .muted { color: var(--text-color-secondary, #909399); }
 .danger { color: var(--danger-color); }
+@container fields (max-width:1050px) {
+  .ai-mcp ::v-deep td.el-table__expand-column { display:none; }
+  .server-toggle { min-height:44px; }
+  .server-toggle i { display:grid; flex:none; place-items:center; width:28px; height:28px; border-radius:9px; background:var(--bg-color-hover); color:var(--palette-violet-ink); font-weight:700; }
+  .ai-mcp .ellipsis { white-space:normal; word-break:normal; }
+  .ai-mcp ::v-deep .el-table__row.expanded { border-bottom:none; padding-bottom:6px; }
+  .ai-mcp ::v-deep .el-table__row.expanded + tr, .ai-mcp ::v-deep td.el-table__expanded-cell { display:block; }
+  .ai-mcp ::v-deep td.el-table__expanded-cell { padding:0 2px 14px; border-bottom:1px solid var(--border-color); }
+  .server-tools { padding:10px 12px; border-radius:12px; background:var(--bg-color); }
+  .server-tools .tool:last-child { margin:0; }
+}
 </style>

@@ -1,7 +1,7 @@
 <template>
   <div class="session-list">
-    <el-table data-adaptive="sessions" :data="rows" :cell-style="$tableLabel" size="small" empty-text="暂无会话">
-      <el-table-column label="对话" min-width="168">
+    <el-table class="record-details" data-adaptive="sessions" :data="rows" :cell-style="$tableLabel" size="small" empty-text="暂无会话">
+      <el-table-column class-name="record-title" label="对话" min-width="168">
         <template #default="{ row }">
           <strong>{{ row.name || "历史对话" }}</strong>
           <el-tag v-if="row.active" size="mini" type="success">当前</el-tag>
@@ -27,7 +27,7 @@
           <small v-if="row.last_at">最近 {{ new Date(row.last_at).toLocaleString() }}</small>
         </template>
       </el-table-column>
-      <el-table-column label="操作" min-width="264">
+      <el-table-column class-name="record-actions" label="操作" min-width="264">
         <template #default="{ row }">
           <el-button size="mini" type="primary" plain @click="$emit('view', row)">查看</el-button>
           <el-button v-if="row.local && (row.group_id || row.user_id)" size="mini" @click="$emit('scene', row.scene_id)">场景设置</el-button>
@@ -92,6 +92,7 @@ export default {
 </script>
 
 <style scoped>
+.session-list strong { margin-right:6px; }
 .session-list small,.session-target small { display:block; color:var(--text-color-secondary); font-size:12px; line-height:1.7; }
 .session-list code { font-size:12px; }
 .session-target { color:var(--text-color); line-height:1.7; overflow-wrap:anywhere; }

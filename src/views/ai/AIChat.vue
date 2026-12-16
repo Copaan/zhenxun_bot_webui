@@ -93,12 +93,12 @@
       <template v-if="tab === 'groups'">
         <section class="zx-panel">
           <div class="zx-section-heading"><div><h2>群基础设置</h2><p>单个账号的设置优先于群设置。</p></div><el-input v-model="groupSearch" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
-          <el-table data-adaptive="groups" :cell-style="$tableLabel" ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
-            <el-table-column label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" :aria-label="`群 ${row.group_id} 的 AI 聊天`" @input="markGroup(row)" /></template></el-table-column>
-            <el-table-column label="群" min-width="150"><template #default="{ row }"><div>{{ row.group_name || "未命名" }}</div><small class="muted">{{ row.group_id }}</small></template></el-table-column>
+          <el-table class="record-form" data-adaptive="groups" :cell-style="$tableLabel" ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
+            <el-table-column class-name="group-toggle" label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" :aria-label="`群 ${row.group_id} 的 AI 聊天`" @input="markGroup(row)" /></template></el-table-column>
+            <el-table-column class-name="record-title" label="群" min-width="150"><template #default="{ row }"><div><strong>{{ row.group_name || "未命名" }}</strong></div><small class="muted">{{ row.group_id }}</small></template></el-table-column>
             <el-table-column label="人设" min-width="130"><template #default="{ row }"><el-select v-model="row.persona_id" @input="markGroup(row)" size="mini" clearable placeholder="默认"><el-option v-for="item in personas" :key="item.id" :label="item.enabled ? item.name : `${item.name}（停用）`" :value="item.id" /></el-select></template></el-table-column>
             <el-table-column label="模型" min-width="170"><template #default="{ row }"><el-select v-model="row.model" @input="markGroup(row)" size="mini" clearable filterable allow-create placeholder="跟随人设"><el-option v-for="name in chatModels" :key="name" :label="name" :value="name" /></el-select></template></el-table-column>
-            <el-table-column label="账号场景设置" min-width="220">
+            <el-table-column class-name="group-scene" label="账号场景设置" min-width="220">
               <template #default="{ row }">
                 <el-select v-if="row.scene_targets && row.scene_targets.length" size="mini" :value="null" placeholder="选择机器人账号" @change="openScene">
                   <el-option v-for="target in row.scene_targets" :key="target.scene_id" :value="target.scene_id" :label="target.label + (target.overrides.length ? '（有显式覆盖）' : '（继承）')" />
@@ -106,11 +106,25 @@
                 <small v-else class="muted">暂无已连接账号或已有场景</small>
               </template>
             </el-table-column>
-            <el-table-column label="插话判断概率" width="120"><template #default="{ row }"><el-input v-model="row.probabilityText" @input="markGroup(row)" size="mini" placeholder="全局" /></template></el-table-column>
+            <el-table-column label="插话判断概率" width="120"><template #default="{ row }"><el-input v-model="row.probabilityText" @input="markGroup(row)" size="mini" label="插话判断概率" inputmode="decimal" placeholder="全局" /></template></el-table-column>
             <el-table-column label="自动语音回复" width="135"><template #default="{ row }"><el-select v-model="row.voice_reply" @input="markGroup(row)" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in voiceNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
-            <el-table-column label="知识库" min-width="220"><template #default="{ row }"><el-checkbox v-model="row.overrideKb" @input="markGroup(row)" class="override">覆盖</el-checkbox><el-select v-if="row.overrideKb" v-model="row.kbs" @input="markGroup(row)" size="mini" multiple placeholder="不使用知识库" class="words"><el-option v-for="kb in knowledgeBases" :key="kb.id" :label="kb.name" :value="kb.id" /></el-select><span v-else class="muted">全局</span></template></el-table-column>
-            <el-table-column label="唤醒词" min-width="240"><template #default="{ row }"><el-checkbox v-model="row.overrideWords" @input="markGroup(row)" class="override">覆盖</el-checkbox><el-select v-if="row.overrideWords" v-model="row.words" @input="markGroup(row)" size="mini" multiple filterable allow-create default-first-option placeholder="不使用唤醒词" class="words" /><span v-else class="muted">全局</span></template></el-table-column>
-            <el-table-column label="" width="90"><template #default="{ row }"><el-button size="mini" type="primary" plain :loading="busy === `group-${row.group_id}`" @click="saveGroup(row)">保存</el-button><small role="status">{{ groupFeedback[row.group_id] }}</small></template></el-table-column>
+            <el-table-column class-name="group-override" label="知识库" min-width="220">
+              <template #default="{ row }">
+                <el-checkbox v-model="row.overrideKb" @input="markGroup(row)" class="override">覆盖</el-checkbox>
+                <el-select v-if="row.overrideKb" v-model="row.kbs" @input="markGroup(row)" size="mini" multiple placeholder="不使用知识库" class="words">
+                  <el-option v-for="kb in knowledgeBases" :key="kb.id" :label="kb.name" :value="kb.id" />
+                </el-select>
+                <span v-else class="muted">全局</span>
+              </template>
+            </el-table-column>
+            <el-table-column class-name="group-override" label="唤醒词" min-width="240">
+              <template #default="{ row }">
+                <el-checkbox v-model="row.overrideWords" @input="markGroup(row)" class="override">覆盖</el-checkbox>
+                <el-select v-if="row.overrideWords" v-model="row.words" @input="markGroup(row)" size="mini" multiple filterable allow-create default-first-option placeholder="不使用唤醒词" aria-label="本群唤醒词" class="words" />
+                <span v-else class="muted">全局</span>
+              </template>
+            </el-table-column>
+            <el-table-column class-name="record-submit" label="" width="90"><template #default="{ row }"><el-button size="mini" type="primary" plain :loading="busy === `group-${row.group_id}`" @click="saveGroup(row)">保存</el-button><small role="status">{{ groupFeedback[row.group_id] }}</small></template></el-table-column>
           </el-table>
           <el-pagination v-if="filteredGroups.length > 20" :current-page.sync="groupPage" :page-size="20" :total="filteredGroups.length" layout="total, prev, pager, next" />
         </section>
@@ -816,6 +830,31 @@ export default {
 .spacer { flex: 1; }
 .override { margin-right: 8px; }
 .words { width: calc(100% - 70px); }
+@container workspace (max-width:560px) {
+  .zx-section-heading .search { width:100%; }
+}
+@container fields (max-width:1545px) {
+  .record-form ::v-deep td.record-title { grid-row:1; margin-inline-end:7em; }
+  .record-form ::v-deep .el-table__row td.group-toggle { grid-area:1 / -2 / 2 / -1; justify-self:end; align-self:start; flex-direction:row; align-items:center; gap:8px; }
+  .record-form ::v-deep .group-scene { grid-column:span 2; }
+  .record-form ::v-deep .group-override .cell { display:flex; align-items:center; }
+  .record-form .override { flex:none; display:inline-flex; align-items:center; min-height:44px; }
+  .record-form .words { min-width:0; flex:1; --font-size-xs:14px; }
+  .words ::v-deep .el-tag { max-width:calc(100% - 8px); height:28px; line-height:26px; }
+  .words ::v-deep .el-tag__close { width:20px; height:20px; line-height:20px; font-size:14px; }
+  .words ::v-deep .el-select__tags-text { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .words ::v-deep .el-select__input { height:24px; line-height:24px; margin-left:8px; }
+}
+@container fields (max-width:1000px) {
+  .record-form ::v-deep .el-table__row:has(.words) :is(.group-override,.record-submit) { grid-column:span 2; }
+}
+@container fields (max-width:300px) {
+  .el-table.record-form ::v-deep .el-table__row { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+  .el-table.record-form ::v-deep .cell .el-input__inner { padding-left:9px; }
+}
+@container fields (min-width:640px) and (max-width:1545px) {
+  .record-form ::v-deep .el-table__row { --field-count:4; }
+}
 .usage-top { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .usage-top span { padding: 4px 10px; border-radius: 12px; background: var(--bg-color-hover); font-size: 12px; }
 .usage-top strong { margin-right: 6px; }
