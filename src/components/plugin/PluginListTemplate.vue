@@ -112,7 +112,7 @@
 <script>
 import UpdateDialog from "./UpdateDialog"
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
-import { newOperationId, reasonText, rememberPluginOperation, storeOperationResult } from "@/utils/plugin-operation"
+import { reasonText, startPluginOperation, storeOperationResult } from "@/utils/plugin-operation"
 
 const PLUGIN_TYPE_GROUPS = {
   ADMIN: ["ADMIN", "ADMIN_SUPER"],
@@ -291,28 +291,22 @@ export default {
         confirmButtonText: "确认卸载",
       })
 
-      if (result) {
-        const operationId = newOperationId()
-        rememberPluginOperation(operationId, "remove", data.plugin_name, "zhenxun")
-        this.$store.commit("START_PLUGIN_OPERATION", { action: "remove", pluginName: data.plugin_name, title: "正在卸载插件", message: "正在卸载，请勿刷新页面。" })
+      if (result && !this.$store.state.pluginOperation.active) {
+        const operationId = startPluginOperation(this.$store, { action: "remove", pluginName: data.plugin_name, title: "正在卸载插件", message: "正在卸载，请勿刷新页面。" })
         try {
           const resp = await this.postRequest(`${this.$root.prefix}/store/remove_plugin`, {
             store_key: data.store_key,
             operation_id: operationId,
           }, { suppressErrorToast: true })
           if (resp.suc) {
-            const operation = storeOperationResult(resp, resp.info || "卸载已完成。", "remove")
             notifyRestartStatusChanged()
-            this.$store.commit("FINISH_PLUGIN_OPERATION", {
-              ...operation,
-              title: operation.status === "error" ? "插件卸载后应用失败" : "插件卸载完成",
-            })
+            this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, ...storeOperationResult(resp, "remove") })
             await this.getPluginList()
           } else {
             throw new Error(resp.info || "卸载失败")
           }
         } catch (error) {
-          this.$store.commit("FINISH_PLUGIN_OPERATION", { status: "error", title: "插件卸载失败", message: reasonText(error.response?.data?.info || error.response?.data?.detail || error.message || "卸载失败") })
+          this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, status: "error", title: "插件卸载失败", message: reasonText(error.response?.data?.info || error.response?.data?.detail || error.message || "卸载失败") })
         }
       }
     },

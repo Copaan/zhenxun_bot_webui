@@ -367,7 +367,7 @@
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restart-network'
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { apiErrorDetail } from "@/utils/api-error"
-import { newOperationId, pluginOperationResult, reasonLabels, reasonText, rememberPluginOperation } from "@/utils/plugin-operation"
+import { clearPluginOperation, pluginOperationResult, reasonLabels, reasonText, startPluginOperation } from "@/utils/plugin-operation"
 import { paletteAsset } from "@/utils/workspaces"
 import { focusAction } from "@/utils/panel-focus"
 
@@ -708,23 +708,21 @@ export default {
       finally { this.readControllers.delete(controller); if (epoch === this.repairEpoch) this.repairing = false }
     },
     async applyEnvironmentRepair() {
-      if (this.readsPaused || this.repairing || !this.repairPreview || (!this.repairSelected.length && this.repairPreview.mode !== 'base')) return
+      if (this.$store.state.pluginOperation.active || this.readsPaused || this.repairing || !this.repairPreview || (!this.repairSelected.length && this.repairPreview.mode !== 'base')) return
       this.repairing = true; this.repairSubmitting = true; this.repairError = ""
-      const operationId = newOperationId()
-      rememberPluginOperation(operationId, "repair", "依赖环境", "nonebot")
-      this.$store.commit("START_PLUGIN_OPERATION", { action: "repair", pluginName: "依赖环境", title: "正在准备依赖修复", message: "正在构建候选层，重启验证后生效。" })
+      const operationId = startPluginOperation(this.$store, { store: "nonebot", action: "repair", pluginName: "依赖环境", title: "正在准备依赖修复", message: "正在构建候选层，重启验证后生效。" })
       try {
         const preview = this.repairPreview
         const response = await this.postRequest(`${this.$root.prefix}/store/nonebot/environment/repair`, { operation_id: operationId, expected_fingerprint: preview.fingerprint, preview_id: preview.preview_id, group_ids: this.repairSelected, confirmed: true })
         if (this.componentDestroyed || this.authExpired) return
         if (!response.suc) throw response
         this.repairVisible = false
-        this.$store.commit("FINISH_PLUGIN_OPERATION", pluginOperationResult({ result: response.data, status: response.data.status }, true))
+        this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, ...pluginOperationResult({ result: response.data, status: response.data.status }, true) })
         this.$message.success(response.info); notifyRestartStatusChanged()
       } catch (error) {
         if (!this.componentDestroyed && !this.authExpired) {
           this.repairError = this.diagnostic(error)
-          this.$store.commit("FINISH_PLUGIN_OPERATION", { status: "error", title: "修复结果待查询", message: this.repairError, applyMode: "unknown" })
+          this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, status: "error", title: "修复结果待查询", message: this.repairError, applyMode: "unknown" })
         }
       }
       finally { this.repairing = false; this.repairSubmitting = false }
@@ -763,13 +761,11 @@ export default {
       finally { this.transactionAction = "" }
     },
     async applyAnalysis() {
-      if (!this.canApply) return
+      if (!this.canApply || this.$store.state.pluginOperation.active) return
       this.applying = true
       const action = this.analysis.action
       const labels = { install: "安装", update: "更新", uninstall: "卸载" }
-      const operationId = newOperationId()
-      rememberPluginOperation(operationId, action, this.analysisPlugin.name, "nonebot")
-      this.$store.commit("START_PLUGIN_OPERATION", { action, pluginName: this.analysisPlugin.name, title: `正在${labels[action]} NoneBot 插件`, message: "正在安装并验证依赖，请稍候…" })
+      const operationId = startPluginOperation(this.$store, { store: "nonebot", action, pluginName: this.analysisPlugin.name, title: `正在${labels[action]} NoneBot 插件`, message: "正在安装并验证依赖，请稍候…" })
       try {
         const response = await this.postRequest(`${this.$root.prefix}/store/nonebot/apply`, {
           analysis_id: this.analysis.analysis_id, operation_id: operationId,
@@ -778,18 +774,18 @@ export default {
         if (this.componentDestroyed || this.authExpired) return
         if (!response.suc) {
           if (['analysis_stale', 'analysis_not_found'].includes(response.info) && !this.retryingSummary) {
+            if (!clearPluginOperation(this.$store, operationId)) return
             this.retrySummary = this.analysis.plan.summary_revision; this.retryingSummary = true; this.applying = false
-            this.$store.commit('CLEAR_PLUGIN_OPERATION'); sessionStorage.removeItem('zhenxun_plugin_operation')
             await this.startAnalysis(action, this.analysisPlugin, this.analysis.prefer_existing !== false, Boolean(this.analysis.allow_source_build)); return
           }
           throw new Error(this.diagnostic(response))
         }
-        this.$store.commit("FINISH_PLUGIN_OPERATION", pluginOperationResult({ result: response.data, status: response.data.status }))
+        this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, ...pluginOperationResult({ result: response.data, status: response.data.status }) })
         this.retryingSummary = false
         notifyRestartStatusChanged(); sessionStorage.removeItem("zhenxun_nonebot_analysis"); this.analysisVisible = false; await this.loadPlugins(false)
       } catch (error) {
         if (this.componentDestroyed || this.authExpired) return
-        this.$store.commit("FINISH_PLUGIN_OPERATION", { status: "error", title: `插件${labels[action]}失败`, message: apiErrorDetail(error, "操作失败") })
+        this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, status: "error", title: `插件${labels[action]}失败`, message: apiErrorDetail(error, "操作失败") })
       } finally { this.applying = false }
     },
   },

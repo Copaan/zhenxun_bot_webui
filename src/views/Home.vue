@@ -462,7 +462,7 @@ import { availableSpaces, paletteAsset, taskKey, surfaceKey, extensionEntries } 
 import { clearAllDirtyStates, hasDirtyState } from "@/utils/dirty-state"
 import { requestRestartWithRecovery } from "@/utils/restart-flow"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
-import { pluginOperationResult } from "@/utils/plugin-operation"
+import { buildConfirmation, pluginOperationKey, pluginOperationResult } from "@/utils/plugin-operation"
 import { cyclePanelFocus, revealField } from "@/utils/panel-focus"
 export default {
   name: "MainHome",
@@ -513,9 +513,9 @@ export default {
     } },
 
     '$store.state.pluginOperation.active'(active) {
-      if (!active && this.pluginRoute(this.$route.path)) this.loadExtensions(true)
-      if (active) this.schedulePluginOperation()
-      else if (this.$store.state.pluginOperation.applyMode === 'unknown') this.schedulePluginOperation()
+      const { visible, applyMode } = this.$store.state.pluginOperation
+      if (!active && visible && this.pluginRoute(this.$route.path)) this.loadExtensions(true)
+      if (active || applyMode === 'unknown') this.schedulePluginOperation()
       else this.pausePluginOperation()
     },
     drawerOpen(open) {
@@ -908,75 +908,70 @@ export default {
       this.pausePluginOperation()
       if (this._isDestroyed || this._isBeingDestroyed || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
       let saved
-      const raw = sessionStorage.getItem("zhenxun_plugin_operation")
+      const raw = sessionStorage.getItem(pluginOperationKey)
       try { saved = JSON.parse(raw || "null") } catch (error) { saved = null }
       if (!saved?.operationId) return
+      const operation = this.$store.state.pluginOperation
+      if (operation.operationId && operation.operationId !== saved.operationId) return
       const sequence = this.pluginReadSequence
       const epoch = businessNetworkEpoch()
       const token = getAuthToken()
-      const current = () => sequence === this.pluginReadSequence && raw === sessionStorage.getItem('zhenxun_plugin_operation') && !document.hidden && !isBusinessNetworkFrozen() && hasValidAuthToken() && token === getAuthToken() && epoch === businessNetworkEpoch() && !this._isDestroyed && !this._isBeingDestroyed
+      const current = () => sequence === this.pluginReadSequence && operation === this.$store.state.pluginOperation &&
+        raw === sessionStorage.getItem(pluginOperationKey) && !document.hidden && !isBusinessNetworkFrozen() &&
+        hasValidAuthToken() && token === getAuthToken() && epoch === businessNetworkEpoch() && !this._isDestroyed && !this._isBeingDestroyed
       const controller = new AbortController(); this.pluginOperationController = controller
       const options = { signal: controller.signal, suppressErrorToast: true }
-      const context = { action: saved.action || "install", pluginName: saved.pluginName || "插件" }
+      let entry = null
+      let store = saved.store
       try {
         const response = await this.getRequest(`${this.$root.prefix}/store/operations/${saved.operationId}`, {}, options)
         if (!current()) return
-        if (response?.suc && response.data) {
-          const entry = response.data
-          if (entry.status === "running") {
-            this.$store.commit("START_PLUGIN_OPERATION", { ...context, title: "插件操作仍在进行", message: "页面已恢复操作进度，请等待后端完成。" })
-            this.schedulePluginOperation()
-            return
+        if (response?.suc && response.data?.operation_id === saved.operationId) {
+          entry = response.data
+        } else if (!operation.submitting) {
+          const pending = await this.getRequest(`${this.$root.prefix}/store/transactions/pending`, {}, options)
+          if (!current()) return
+          for (const key of ["zhenxun", "nonebot"]) {
+            const transaction = pending?.data?.[key]
+            const item = transaction?.operations?.find(candidate => candidate.operation_id === saved.operationId)
+            if (!item) continue
+            store = key
+            entry = {
+              status: transaction.state,
+              result: {
+                transaction_state: transaction.state,
+                preparation_only: transaction.preparation_only,
+                rollback_confirmed: transaction.rollback_confirmed,
+                verification_confirmed: transaction.verification_confirmed,
+                cleanup_error: transaction.cleanup_error,
+                reason: transaction.failure_reasons?.[0]?.code,
+                reason_codes: [item.reason],
+              },
+            }
+            break
           }
-          const result = pluginOperationResult(entry, this.restartAvailable, saved.store)
-          if (['preparing', 'applying', 'verifying'].includes(result.applyMode)) {
-            this.$store.commit("START_PLUGIN_OPERATION", { ...context, title: result.title, message: result.message })
-            this.schedulePluginOperation()
-            return
-          }
-          if (saved.dismissed && result.applyMode === 'restart_pending') return
-          this.$store.commit("START_PLUGIN_OPERATION", { ...context, title: "插件操作结果", message: "正在恢复上次操作结果。" })
-          this.$store.commit("FINISH_PLUGIN_OPERATION", result)
-          return
-        }
-        const pendingResponse = await this.getRequest(`${this.$root.prefix}/store/transactions/pending`, {}, options)
-        if (!current()) return
-        const store = ['zhenxun', 'nonebot'].find(key => pendingResponse?.data?.[key]?.operations?.some(operation => operation.operation_id === saved.operationId))
-        const transaction = store && pendingResponse.data[store]
-        if (transaction) {
-          const mode = { pending_restart: transaction.preparation_only ? 'preparing' : 'restart_pending', migration_blocked: 'attention_required', verification_pending: 'verifying', preparing: 'preparing', building: 'preparing', applying: 'applying', committing: 'verifying', settling: 'verifying', rolling_back: 'verifying', committed: 'applied', cleanup_pending: 'cleanup_pending', recovery_required: 'recovery_required', failed: transaction.rollback_confirmed ? 'rolled_back' : 'recovery_required' }[transaction.state]
-          if (saved.dismissed && mode === 'restart_pending') return
-          this.$store.commit("START_PLUGIN_OPERATION", { ...context, ...this.pluginTransactionNotice(transaction) })
-          if (['verifying', 'preparing', 'applying'].includes(mode)) this.schedulePluginOperation()
-          else this.$store.commit("FINISH_PLUGIN_OPERATION", pluginOperationResult({ status: transaction.state, result: { apply_mode: mode, transaction_state: transaction.state, cleanup_error: transaction.cleanup_error } }, this.restartAvailable, store))
-          return
         }
       } catch (error) {
         if (!current()) return
       }
-      if (saved.dismissed) return
-      this.$store.commit("START_PLUGIN_OPERATION", context)
-      this.$store.commit("FINISH_PLUGIN_OPERATION", pluginOperationResult({}, this.restartAvailable, saved.store))
-      this.schedulePluginOperation()
-    },
-    /**
-     * 按插件事务状态生成恢复进度提示
-     * @param {Object} transaction 待处理插件事务
-     * @returns {{title: string, message: string}} 提示标题与说明
-     */
-    pluginTransactionNotice(transaction) {
-      const notices = {
-        building: ["插件事务正在准备", "正在构建插件依赖，请等待完成。"],
-        pending_restart: ["插件事务等待重启", "插件修改已暂存，重启后统一应用。"],
-        migration_blocked: ["等待手工数据库迁移", "数据库迁移未完成，插件修改暂未应用；完成手工处理后再验证。"],
-        verification_pending: ["插件事务等待验证", "插件修改已应用，正在等待新进程启动验证。"],
-        committed: ["插件事务已完成", "插件修改已生效。"],
-        cleanup_pending: ["插件事务已完成", "插件修改已生效，旧文件清理待完成。"],
-        recovery_required: ["插件事务需要恢复", "插件事务未能完成，需要恢复后才能继续操作。"],
-        failed: ["插件事务失败", transaction.rollback_confirmed ? "插件修改应用失败，已回滚。" : "插件修改应用失败，回滚尚未确认。"],
+      // 日志可能先于提交响应到达。授权由原请求发起，页面恢复只展示结果。
+      if (operation.submitting && (!entry || entry.status === "running" || entry.result?.reason === buildConfirmation)) {
+        this.schedulePluginOperation()
+        return
       }
-      const [title, message] = notices[transaction.state] || ["插件事务状态未确认", "正在恢复上次插件操作结果。"]
-      return { title, message }
+      const context = { operationId: saved.operationId, action: saved.action, pluginName: saved.pluginName || "插件" }
+      const result = pluginOperationResult({ ...entry, action: saved.action }, this.restartAvailable, store)
+      if (saved.dismissed && (!entry || result.applyMode === "restart_pending")) return
+      const running = entry?.status === "running"
+      if (running || ["preparing", "applying", "verifying"].includes(result.applyMode)) {
+        const notice = running ? { title: "插件操作仍在进行", message: "页面已恢复操作进度，请等待后端完成。" } : result
+        this.$store.commit("START_PLUGIN_OPERATION", { ...context, title: notice.title, message: notice.message })
+        this.schedulePluginOperation()
+        return
+      }
+      if (!operation.active) this.$store.commit("START_PLUGIN_OPERATION", context)
+      this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId: saved.operationId, ...result })
+      if (!entry) this.schedulePluginOperation()
     },
     handleSocketState(event) {
       const channel = event.detail?.channel

@@ -9,6 +9,23 @@ import restartStatus from "./restart-status"
 
 Vue.use(Vuex)
 
+const emptyPluginOperation = () => ({
+  operationId: "",
+  submitting: false,
+  visible: false,
+  active: false,
+  status: "idle",
+  action: "",
+  pluginName: "",
+  title: "",
+  message: "",
+  applyMode: "",
+  reason: "",
+  restartAvailable: false,
+  accessUrls: [],
+  accessTargets: [],
+})
+
 const chatMessageKey = item => item.message_id != null && String(item.message_id) !== "" ? "message:" + item.message_id : item.history_id != null ? "history:" + item.history_id : null
 
 // 只合并公开资料，保留选中账号、能力、开关和会话。
@@ -50,19 +67,7 @@ export default new Vuex.Store({
       diskList: [],
       timeList: [],
     },
-    pluginOperation: {
-      visible: false,
-      active: false,
-      status: "idle",
-      action: "",
-      pluginName: "",
-      title: "",
-      message: "",
-      applyMode: "",
-      restartAvailable: false,
-      accessUrls: [],
-      accessTargets: [],
-    },
+    pluginOperation: emptyPluginOperation(),
   },
   getters: {
     getWsStatusData(state) {
@@ -95,6 +100,9 @@ export default new Vuex.Store({
     },
     START_PLUGIN_OPERATION(state, payload) {
       state.pluginOperation = {
+        ...emptyPluginOperation(),
+        operationId: payload.operationId,
+        submitting: Boolean(payload.submitting),
         visible: true,
         active: true,
         status: "running",
@@ -102,40 +110,27 @@ export default new Vuex.Store({
         pluginName: payload.pluginName,
         title: payload.title,
         message: payload.message,
-        applyMode: "",
-        restartAvailable: false,
-        accessUrls: [],
-        accessTargets: [],
       }
     },
     FINISH_PLUGIN_OPERATION(state, payload) {
+      if (!state.pluginOperation.active || !payload.operationId || payload.operationId !== state.pluginOperation.operationId) return
       state.pluginOperation = {
         ...state.pluginOperation,
         visible: true,
         active: false,
+        submitting: false,
         status: payload.status,
         title: payload.title,
         message: payload.message,
         applyMode: payload.applyMode || "",
+        reason: payload.reason || "",
         restartAvailable: Boolean(payload.restartAvailable),
         accessUrls: payload.accessUrls || [],
         accessTargets: payload.accessTargets || [],
       }
     },
-    CLEAR_PLUGIN_OPERATION(state) {
-      state.pluginOperation = {
-        visible: false,
-        active: false,
-        status: "idle",
-        action: "",
-        pluginName: "",
-        title: "",
-        message: "",
-        applyMode: "",
-        restartAvailable: false,
-        accessUrls: [],
-        accessTargets: [],
-      }
+    CLEAR_PLUGIN_OPERATION(state, operationId) {
+      if (operationId === state.pluginOperation.operationId) state.pluginOperation = emptyPluginOperation()
     },
     SET_CHAT_ID(state, chatId) {
       state._chatId = chatId

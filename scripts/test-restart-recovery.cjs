@@ -37,7 +37,7 @@ function harness(origin = "https://localhost:8443", extraMocks = {}) {
   }
   const modules = {}
   const context = { window, URL, AbortController, console,
-    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail } },
+    CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail } },
     fetch: async () => { calls.fetch++; return { ok: true, json: async () => ({ suc: true, data: { boot_id: "new" } }) } },
   }
   const mocks = {
@@ -75,6 +75,122 @@ function harness(origin = "https://localhost:8443", extraMocks = {}) {
 
 const start = (h, extra = {}) => h.recovery.startRestartRecovery({
   bootId: "old", accessUrls: [h.window.location.origin], ...extra,
+})
+
+function pluginHarness() {
+  const h = harness(undefined, {
+    vue: Vue, vuex: require("vuex"), "vuex-persistedstate": () => () => {},
+    "@/utils/webui-revision": {},
+  })
+  let id = 0
+  h.window.crypto.getRandomValues = bytes => bytes.fill(++id)
+  const store = h.load("src/store/index.js").default
+  const saved = () => JSON.parse(h.storage.get("zhenxun_plugin_operation") || "null")
+  return { ...h, store, saved, operations: h.load("src/utils/plugin-operation.js") }
+}
+
+for (const accept of [false, true]) {
+  test(`plugin build confirmation releases the preflight before ${accept ? "retry" : "cancel"}`, async () => {
+    const { load, store, saved, operations } = pluginHarness()
+    const requests = [], prompts = []
+    const result = { apply_mode: "restart_pending", restart_available: true, reason_codes: ["plugin_dependencies_changed"] }
+    const vm = {
+      $root: { prefix: "/api" }, $store: store, downloadSource: "git", $message: { info() {} },
+      get pluginOperation() { return store.state.pluginOperation },
+      async $confirmAction() {
+        prompts.push([this.pluginOperation.visible, saved()])
+        return prompts.length === 1 || accept
+      },
+      async postRequest(url, payload) {
+        requests.push({ ...payload, tracked: saved()?.operationId, active: this.pluginOperation.active })
+        return payload.confirm_source_build ? { suc: true, data: result, info: "已更新" }
+          : { suc: false, code: 409, info: "source_build_confirmation_required" }
+      },
+      async loadPlugins() {},
+    }
+    const component = load("src/components/store/StoreTemplate.vue").default
+    await component.methods.runAction.call(vm, "update", { store_key: "official:demo", name: "demo" })
+    assert.deepEqual(prompts, [[false, null], [false, null]])
+    assert.equal(requests.length, accept ? 2 : 1)
+    for (const request of requests) {
+      assert.equal(request.tracked, request.operation_id)
+      assert.equal(request.active, true)
+      assert.equal(request.download_source, "git")
+    }
+    assert.equal(requests[0].confirm_source_build, undefined)
+    if (!accept) {
+      assert.equal(saved(), null)
+      assert.equal(vm.pluginOperation.visible, false)
+      return
+    }
+    assert.equal(requests[1].confirm_source_build, true)
+    assert.notEqual(requests[0].operation_id, requests[1].operation_id)
+    const restored = operations.pluginOperationResult({ action: "update", result }, true, "zhenxun")
+    assert.equal(vm.pluginOperation.title, "更新已暂存，等待重启生效")
+    assert.equal(vm.pluginOperation.title, restored.title)
+    assert.equal(vm.pluginOperation.message, restored.message)
+    assert.equal(vm.pluginOperation.restartAvailable, true)
+    assert.equal(vm.pluginOperation.status, "pending")
+  })
+}
+
+test("plugin progress and recovery data belong to the current operation only", () => {
+  const { store, saved, operations } = pluginHarness()
+  const first = operations.startPluginOperation(store, { action: "install", pluginName: "A" })
+  operations.clearPluginOperation(store, first)
+  const second = operations.startPluginOperation(store, { action: "update", pluginName: "B" })
+  store.commit("FINISH_PLUGIN_OPERATION", { operationId: first, status: "error" })
+  store.commit("CLEAR_PLUGIN_OPERATION", first)
+  assert.equal(operations.clearPluginOperation(store, first), false)
+  assert.equal(store.state.pluginOperation.active, true)
+  assert.equal(saved().operationId, second)
+  store.commit("FINISH_PLUGIN_OPERATION", { operationId: second, status: "pending", applyMode: "restart_pending" })
+  store.commit("FINISH_PLUGIN_OPERATION", { operationId: second, status: "error" })
+  assert.equal(store.state.pluginOperation.applyMode, "restart_pending")
+  assert.equal(operations.clearPluginOperation(store, second), true)
+  assert.equal(saved().dismissed, true)
+  store.commit("FINISH_PLUGIN_OPERATION", { operationId: second, status: "error" })
+  assert.equal(store.state.pluginOperation.visible, false)
+})
+
+test("plugin recovery separates unconfirmed source builds from failed ones", () => {
+  const { operations } = pluginHarness()
+  const recover = reason => operations.pluginOperationResult({ status: "failed", result: { apply_mode: "failed", reason } }, true, "zhenxun")
+  assert.equal(recover("source_build_confirmation_required").applyMode, "attention_required")
+  const failure = recover("demo: dependency_source_build_failed")
+  assert.equal(failure.status, "error")
+  assert.match(failure.message, /依赖源码构建失败/)
+  assert.equal(failure.restartAvailable, false)
+})
+
+test("plugin transaction fallback uses the same restart, migration and rollback rules", () => {
+  const { operations } = pluginHarness()
+  const recover = (state, extra = {}) => operations.pluginOperationResult({
+    status: state, action: "install", result: { transaction_state: state, ...extra },
+  }, false, "zhenxun")
+  const staged = recover("pending_restart", { reason_codes: ["orm_model_new_plugin"] })
+  assert.equal(staged.title, "安装已暂存，等待重启生效")
+  assert.match(staged.message, /数据库模型.*手动重启/)
+  assert.equal(recover("pending_restart", { preparation_only: true }).applyMode, "preparing")
+  assert.equal(recover("migration_blocked").applyMode, "attention_required")
+  assert.equal(recover("applying").applyMode, "applying")
+  assert.equal(recover("verification_pending").applyMode, "verifying")
+  assert.equal(recover("failed").applyMode, "recovery_required")
+  assert.equal(recover("failed", { rollback_confirmed: true }).applyMode, "rolled_back")
+  assert.equal(recover("failed", { apply_mode: "rolled_back" }).applyMode, "rolled_back")
+  assert.equal(recover("committed").status, "success")
+})
+
+test("plugin manual dependency dialog reuses the submitted operation id", () => {
+  const { load, store, saved } = pluginHarness()
+  const dialog = load("src/components/plugin/ManualDependencyDialog.vue").default
+  const operationId = "b".repeat(32)
+  dialog.methods.showOperation.call({ $store: store, operationId, action: "install", result: { restart_available: true } })
+  assert.equal(saved().operationId, operationId)
+  assert.equal(saved().store, "nonebot")
+  assert.equal(store.state.pluginOperation.operationId, operationId)
+  assert.equal(store.state.pluginOperation.applyMode, "restart_pending")
+  assert.equal(store.state.pluginOperation.restartAvailable, true)
 })
 
 test("restart reply targets supersede saved addresses, including an empty target list", async () => {

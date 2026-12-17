@@ -136,7 +136,7 @@
 
 <script>
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
-import { newOperationId, reasonText, rememberPluginOperation, storeOperationResult } from "@/utils/plugin-operation"
+import { buildConfirmation, clearPluginOperation, reasonText, startPluginOperation, storeActionLabels, storeOperationResult } from "@/utils/plugin-operation"
 import { paletteAsset } from "@/utils/workspaces"
 import { focusAction } from "@/utils/panel-focus"
 
@@ -232,7 +232,8 @@ export default {
       } finally { this.loading = false }
     },
     async runAction(action, plugin) {
-      const labels = { install: "安装", update: "更新", remove: "卸载", reload: "热重载" }
+      const label = storeActionLabels[action]
+      const downloads = ["install", "update"].includes(action)
       const actionKey = plugin.store_key || plugin.id
       if (this.pluginOperation.active || this.actionId) {
         this.$message.warning("已有插件操作正在进行，请等待完成。")
@@ -247,67 +248,57 @@ export default {
       const requestedSource = this.downloadSource
       const sourceLabel = { auto: "自动（阿里优先，GitHub 后备）", ali: "仅阿里", git: "仅 GitHub" }[requestedSource]
       const overwrite = action === "update" && plugin.install_state === "locally_modified" ? " 本地修改将被覆盖。" : ""
-      const confirmed = await this.$confirmAction({ title: `${labels[action]}插件`, message: `确认${labels[action]}“${plugin.name}”？${["install", "update"].includes(action) ? ` 下载源：${sourceLabel}` : ""}${overwrite}`, confirmButtonText: "确认", cancelButtonText: "取消", type: action === "remove" || overwrite ? "warning" : "info" })
-      if (!confirmed) { this.actionId = null; this.actionType = ""; return }
-      const operationId = newOperationId()
-      rememberPluginOperation(operationId, action, plugin.name, "zhenxun")
-      const runningTitles = {
-        install: "正在下载并安装插件",
-        update: "正在下载并更新插件",
-        remove: "正在卸载插件",
-        reload: "正在热重载插件",
-      }
-      this.$store.commit("START_PLUGIN_OPERATION", {
-        action,
-        pluginName: plugin.name,
-        title: runningTitles[action],
-        message: "操作进行中，请勿刷新页面。",
-      })
-      try {
+      const canSubmit = () => !this._isDestroyed && !this._isBeingDestroyed && !this.pluginOperation.operationId
+      let operationId
+      const submit = (confirmBuild = false) => {
+        operationId = startPluginOperation(this.$store, {
+          action,
+          pluginName: plugin.name,
+          title: `正在${downloads ? "下载并" : ""}${label}插件`,
+          message: "操作进行中，请勿刷新页面。",
+        })
         const payload = action === "reload"
           ? { store_key: plugin.store_key, module: plugin.runtime_module || plugin.module, operation_id: operationId }
           : { store_key: plugin.store_key, id: plugin.id, operation_id: operationId }
-        if (["install", "update"].includes(action)) payload.download_source = requestedSource
-        let response = await this.postRequest(`${this.$root.prefix}/store/${action}_plugin`, payload, { suppressErrorToast: true })
-        if (!response.suc && ["install", "update"].includes(action) && String(response.info || "").includes("source_build_confirmation_required")) {
+        if (downloads) payload.download_source = requestedSource
+        if (confirmBuild) payload.confirm_source_build = true
+        return this.postRequest(`${this.$root.prefix}/store/${action}_plugin`, payload, { suppressErrorToast: true })
+      }
+      try {
+        const confirmed = await this.$confirmAction({ title: `${label}插件`, message: `确认${label}“${plugin.name}”？${downloads ? ` 下载源：${sourceLabel}` : ""}${overwrite}`, confirmButtonText: "确认", cancelButtonText: "取消", type: action === "remove" || overwrite ? "warning" : "info" })
+        if (!confirmed || !canSubmit()) return
+        let response = await submit()
+        if (!response.suc && downloads && response.info === buildConfirmation) {
+          if (!clearPluginOperation(this.$store, operationId) || !canSubmit()) return
           const sourceConfirmed = await this.$confirmAction({
             title: "确认源码构建风险",
-            message: "依赖需从源码构建（临时目录构建，失败不改动当前环境，成功后需重启验证）。是否继续？",
+            message: `“${plugin.name}”的依赖需要从源码构建，可能执行第三方代码。请仅在信任来源时继续。构建成功后仍需重启生效。`,
             confirmButtonText: "接受风险并继续",
             cancelButtonText: "取消",
             type: "warning",
           })
+          if (!canSubmit()) return
           if (!sourceConfirmed) {
-            this.$store.commit("FINISH_PLUGIN_OPERATION", {
-              status: "success",
-              title: `已取消插件${labels[action]}`,
-              message: "未授权源码构建，插件文件和依赖均未修改。",
-            })
+            this.$message.info(`已取消插件${label}，插件和依赖均未修改。`)
             return
           }
-          payload.operation_id = newOperationId()
-          rememberPluginOperation(payload.operation_id, action, plugin.name, "zhenxun")
-          payload.confirm_source_build = true
-          response = await this.postRequest(`${this.$root.prefix}/store/${action}_plugin`, payload, { suppressErrorToast: true })
+          response = await submit(true)
         }
-        if (!response.suc) throw new Error(response.info || `${labels[action]}失败`)
-        const operation = storeOperationResult(response, response.info || `${labels[action]}已完成。`, action)
+        if (!response.suc) throw new Error(response.info || `${label}失败`)
+        const operation = storeOperationResult(response, action)
         notifyRestartStatusChanged()
         this.$store.commit("FINISH_PLUGIN_OPERATION", {
-          status: operation.status,
-          title: operation.status === "error" ? `插件${labels[action]}后应用失败` : `插件${labels[action]}完成`,
+          operationId,
+          ...operation,
           message: [operation.message, response.data?.actual_download_source ? `下载源：${sourceLabel}；实际来源：${response.data.actual_download_source}` : ""].filter(Boolean).join("\n"),
-          applyMode: operation.applyMode,
-          restartAvailable: operation.restartAvailable,
-          accessUrls: operation.accessUrls,
-          accessTargets: operation.accessTargets,
         })
         if (!this._isDestroyed) await this.loadPlugins(false)
       } catch (error) {
         this.$store.commit("FINISH_PLUGIN_OPERATION", {
+          operationId,
           status: "error",
-          title: `插件${labels[action]}失败`,
-          message: reasonText(error.response?.data?.info || error.response?.data?.detail || error.message || `${labels[action]}失败`),
+          title: `插件${label}失败`,
+          message: reasonText(error.response?.data?.info || error.response?.data?.detail || error.message || `${label}失败`),
         })
       }
       finally { this.actionId = null; this.actionType = "" }

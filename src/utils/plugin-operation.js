@@ -1,5 +1,9 @@
 import { restartChangeText } from "@/store/restart-status"
 
+export const pluginOperationKey = "zhenxun_plugin_operation"
+export const buildConfirmation = "source_build_confirmation_required"
+export const storeActionLabels = { install: "安装", update: "更新", remove: "卸载", reload: "热重载" }
+
 export const reasonLabels = {
   registry_module_invalid: "Registry 中的模块名不是有效的 Python 导入路径。",
   registry_plugin_invalid: "NoneBot 官方商店的自动加载测试未通过此插件，可能已过时或缺少配置。",
@@ -20,6 +24,7 @@ export const reasonLabels = {
   project_dependency_conflict: "插件依赖超出真寻声明的兼容范围。",
   project_lock_stale: "pyproject.toml与uv.lock不一致，请先更新锁文件。",
   source_build_required: "缺少兼容 Wheel，需要确认源码构建并重启。",
+  [buildConfirmation]: "尚未授权源码构建，插件和依赖均未修改。如需继续，请重新发起操作。",
   dependency_source_metadata_unavailable: "源码包需要执行构建才能读取依赖信息，允许源码构建后可重新分析。",
   dependency_source_build_failed: "依赖源码构建失败，本次操作未保存任何改动。请安装编译工具或改用提供 Wheel 的版本后重试。",
   dependency_requirement_unsupported: "依赖需要 pip、uv 等安装工具，只能在控制台安装。",
@@ -88,41 +93,45 @@ export function newOperationId() {
   return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("")
 }
 
-export function rememberPluginOperation(operationId, action, pluginName, store) {
-  sessionStorage.setItem("zhenxun_plugin_operation", JSON.stringify({ operationId, action, pluginName, store }))
+/** 提交请求前用同一个编号登记页面恢复信息和进度弹窗。 */
+export function startPluginOperation(vuex, { operationId = newOperationId(), action, pluginName, store = "zhenxun", title, message }) {
+  window.sessionStorage.setItem(pluginOperationKey, JSON.stringify({ operationId, action, pluginName, store }))
+  vuex.commit("START_PLUGIN_OPERATION", { operationId, action, pluginName, title, message, submitting: true })
+  return operationId
 }
 
-/**
- * 标记用户已关闭当前插件操作的待重启结果，页面恢复时不再重复弹出
- */
-export function dismissPluginOperation() {
+/** 只结束指定操作的跟踪；待重启和待核验的事务仍可在页面恢复时查询。 */
+export function clearPluginOperation(vuex, operationId) {
+  const current = vuex.state.pluginOperation
+  if (!operationId || operationId !== current.operationId) return false
   let saved
-  try { saved = JSON.parse(sessionStorage.getItem("zhenxun_plugin_operation") || "null") } catch (error) { saved = null }
-  if (saved?.operationId) sessionStorage.setItem("zhenxun_plugin_operation", JSON.stringify({ ...saved, dismissed: true }))
-  else sessionStorage.removeItem("zhenxun_plugin_operation")
+  try { saved = JSON.parse(window.sessionStorage.getItem(pluginOperationKey)) } catch (error) { saved = null }
+  if (saved?.operationId && saved.operationId !== operationId) return false
+  if (saved && current.applyMode === "restart_pending") {
+    window.sessionStorage.setItem(pluginOperationKey, JSON.stringify({ ...saved, dismissed: true }))
+  } else if (current.reason === buildConfirmation || !["restart_requested", "preparing", "applying", "verifying", "attention_required", "unknown", "recovery_required"].includes(current.applyMode)) {
+    window.sessionStorage.removeItem(pluginOperationKey)
+  }
+  vuex.commit("CLEAR_PLUGIN_OPERATION", operationId)
+  return true
 }
 
-export function storeOperationResult(response, fallback, action) {
+export function storeOperationResult(response, action) {
   const data = response.data || {}
   const mode = data.apply_mode
-  if (['preparing', 'applying', 'verifying', 'attention_required', 'recovery_required', 'unknown', 'cleanup_pending', 'rolled_back'].includes(mode) || data.transaction_state || data.preparation_only || data.rollback_confirmed || data.verification_confirmed) {
-    return pluginOperationResult({ result: data }, data.restart_available, 'zhenxun')
+  if (['restart_pending', 'preparing', 'applying', 'verifying', 'attention_required', 'recovery_required', 'unknown', 'cleanup_pending', 'rolled_back'].includes(mode) || data.transaction_state || data.preparation_only || data.rollback_confirmed || data.verification_confirmed) {
+    return pluginOperationResult({ result: data, action }, data.restart_available, 'zhenxun')
   }
-  const reasons = data.reason_codes || []
-  const staged = reasons.includes("plugin_dependencies_changed")
-    ? "插件及依赖变更已暂存，依赖将在重启时安装。"
-    : reasons.some((item) => String(item).includes("orm_model"))
-      ? "插件包含数据库模型，变更已暂存，重启完成模型注册后生效。"
-      : "插件变更已暂存，重启后应用。"
+  const label = storeActionLabels[action]
   const labels = {
     hot_reloaded: data.unchanged ? "" : action === "remove" ? "已卸载并清理运行时资源。" : "运行时已热加载，无需重启。",
     restart_requested: "已请求受控重启，重启完成后生效。",
-    restart_pending: data.restart_available ? staged : `${staged} 当前不是 launcher 托管模式，请手动重启。`,
     failed: data.rolled_back ? "运行时应用失败，插件文件已自动恢复。" : "运行时应用失败，请查看运行状态。",
   }
   return {
-    status: mode === "failed" ? "error" : mode === "restart_pending" ? "pending" : "success",
-    message: [fallback, labels[mode]].filter(Boolean).join("\n"),
+    status: mode === "failed" ? "error" : "success",
+    title: mode === "failed" ? `插件${label}后应用失败` : `插件${label}完成`,
+    message: [response.info || `${label}已完成。`, labels[mode]].filter(Boolean).join("\n"),
     applyMode: mode,
     restartAvailable: Boolean(data.restart_available),
     accessUrls: data.access_urls || [],
@@ -130,16 +139,31 @@ export function storeOperationResult(response, fallback, action) {
   }
 }
 
+function stagedMessage(result, restartAvailable) {
+  const reasons = result.reason_codes || [result.reason]
+  const message = reasons.includes("plugin_dependencies_changed")
+    ? "重启时将安装依赖并应用插件变更。"
+    : reasons.some(item => String(item).includes("orm_model"))
+      ? "插件包含数据库模型，重启完成模型注册后生效。"
+      : "当前运行版本尚未改变，重启后应用插件变更。"
+  return restartAvailable ? message : `${message} 当前不是 launcher 托管模式，请手动重启。`
+}
+
 export function pluginOperationResult(entry, restartAvailable = false, store = "nonebot") {
   const result = entry.result || {}
+  if (store === "zhenxun" && result.reason === buildConfirmation) {
+    return { status: "pending", title: "源码构建待确认", message: reasonText(result.reason), applyMode: "attention_required", reason: result.reason }
+  }
   const transactionState = result.transaction_state
   const manualMigration = transactionState === 'migration_blocked' || result.reason === 'external_database_manual_migration_required'
   let mode = result.apply_mode
   if (['settling', 'committing', 'rolling_back'].includes(transactionState)) mode = 'verifying'
-  else if (result.rollback_confirmed) mode = 'rolled_back'
+  else if (result.rollback_confirmed || (transactionState === 'failed' && mode === 'rolled_back')) mode = 'rolled_back'
   else if (result.verification_confirmed || ['committed', 'cleanup_pending'].includes(transactionState)) mode = result.cleanup_error || transactionState === 'cleanup_pending' ? 'cleanup_pending' : 'applied'
   else if (result.preparation_only || ['building', 'preparing'].includes(transactionState)) mode = 'preparing'
   else if (manualMigration) mode = 'attention_required'
+  else if (transactionState === 'pending_restart') mode = 'restart_pending'
+  else if (transactionState === 'applying') mode = 'applying'
   else if (transactionState === 'verification_pending') mode = 'verifying'
   else if (['failed', 'recovery_required'].includes(transactionState)) mode = 'recovery_required'
   const pending = mode === 'restart_pending'
@@ -151,19 +175,22 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
   const applied = !recovery && !failed && (canceled || ['applied', 'hot_reloaded', 'no_change', 'cleanup_pending'].includes(mode))
   const rolledBack = mode === 'rolled_back'
   const skipped = applied && Boolean(result.load_failed)
-  const pendingMessage = store === 'zhenxun' ? '插件变更已暂存，重启后应用。' : '依赖已准备，重启验证后生效。'
+  const canRestart = pending && !manualMigration && (result.restart_available ?? restartAvailable)
+  const pendingTitle = store === 'zhenxun' ? `${storeActionLabels[entry.action || result.action] || '插件变更'}已暂存，等待重启生效` : '插件事务等待重启'
+  const pendingMessage = store === 'zhenxun' ? stagedMessage(result, canRestart) : '依赖已准备，重启验证后生效。'
   let message = canceled ? '待应用的插件变更已相互抵消，当前运行版本保持不变。' : pending ? pendingMessage : applied ? '插件变更已经生效。' : rolledBack ? '本次操作已回滚，原环境已恢复。' : recovery ? '回滚尚未确认，请保留事务记录并处理诊断。' : failed ? '操作未完成，请查看失败阶段和诊断。' : '操作结果待确认，正在继续查询原任务。'
-  if (inProgress || attention || mode === 'cleanup_pending') message = restartChangeText({ state: mode, reason: manualMigration ? 'external_database_manual_migration_required' : result.reason })
+  if (inProgress) message = { preparing: '正在准备插件和依赖，请等待完成。', applying: '正在应用插件变更，请等待完成。', verifying: '正在等待新进程确认插件变更是否生效。' }[mode]
+  if (attention || mode === 'cleanup_pending') message = restartChangeText({ state: mode, reason: manualMigration ? 'external_database_manual_migration_required' : result.reason })
   if (applied && result.remaining_conflicts?.length) message = `所选修复已生效；仍有 ${result.remaining_conflicts.length} 项依赖问题待处理。`
   if (skipped) message = '插件已安装，但未能加载，已跳过该插件。补全配置或资源后重启即可加载。'
   if (result.cleanup_error && applied && mode !== 'cleanup_pending') message += ' 清理待重试，不影响已确认的生效结果。'
-  if (rolledBack && !canceled && result.reason) message += `\n${reasonText(result.reason)}`
+  if ((rolledBack || failed) && !canceled && result.reason) message += `\n${reasonText(result.reason)}`
   if (result.diagnostic) message += `\n${result.diagnostic}`
   return {
     status: skipped || pending || inProgress || attention ? 'pending' : applied || (rolledBack && canceled) ? 'success' : 'error',
-    title: manualMigration ? '等待手工数据库迁移' : inProgress || attention ? restartChangeText({ state: mode }) : pending ? '插件事务等待重启' : canceled ? '插件变更已抵消' : skipped ? '插件已安装但未加载' : applied ? '插件操作完成' : rolledBack ? '插件操作已回滚' : recovery ? '事务需要恢复处理' : failed ? '插件操作未完成' : '操作结果待确认',
+    title: manualMigration ? '等待手工数据库迁移' : inProgress || attention ? restartChangeText({ state: mode }) : pending ? pendingTitle : canceled ? '插件变更已抵消' : skipped ? '插件已安装但未加载' : applied ? '插件操作完成' : rolledBack ? '插件操作已回滚' : recovery ? '事务需要恢复处理' : failed ? '插件操作未完成' : '操作结果待确认',
     message, applyMode: mode || 'unknown',
-    restartAvailable: pending && !manualMigration && (result.restart_available ?? restartAvailable),
+    restartAvailable: canRestart,
     accessUrls: result.access_urls || [], accessTargets: result.access_targets || [],
   }
 }

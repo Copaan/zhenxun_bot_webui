@@ -28,7 +28,7 @@
 </template>
 
 <script>
-import { dismissPluginOperation } from "@/utils/plugin-operation"
+import { clearPluginOperation } from "@/utils/plugin-operation"
 import { requestRestartWithRecovery } from "@/utils/restart-flow"
 
 export default {
@@ -44,6 +44,7 @@ export default {
     },
     iconClass() {
       if (this.operation.active) return "el-icon-loading"
+      if (this.operation.applyMode === "restart_pending") return "el-icon-time"
       return this.operation.status === "success"
         ? "el-icon-circle-check"
         : "el-icon-warning-outline"
@@ -52,6 +53,7 @@ export default {
   methods: {
     async restart() {
       if (this.restarting || !this.canApplyRestart) return
+      const { operationId } = this.operation
       this.restarting = true
       try {
         const started = await requestRestartWithRecovery(this, {
@@ -64,7 +66,7 @@ export default {
             accessTargets: this.operation.accessTargets,
           },
         })
-        if (started) this.close()
+        if (started) clearPluginOperation(this.$store, operationId)
       } catch (error) {
         this.$message.error(error.response?.data?.detail || error.message || "重启请求失败。")
       } finally {
@@ -73,10 +75,7 @@ export default {
     },
     close(done) {
       if (this.operation.active) return
-      if (this.operation.applyMode === 'restart_pending') dismissPluginOperation()
-      else if (!['restart_requested', 'preparing', 'applying', 'verifying', 'attention_required', 'unknown', 'recovery_required'].includes(this.operation.applyMode)) sessionStorage.removeItem("zhenxun_plugin_operation")
-      this.$store.commit("CLEAR_PLUGIN_OPERATION")
-      if (typeof done === "function") done()
+      if (clearPluginOperation(this.$store, this.operation.operationId) && typeof done === "function") done()
     },
   },
 }

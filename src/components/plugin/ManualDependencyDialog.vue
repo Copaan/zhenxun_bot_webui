@@ -37,7 +37,7 @@
 </template>
 
 <script>
-import { newOperationId, rememberPluginOperation } from '@/utils/plugin-operation'
+import { newOperationId, startPluginOperation } from '@/utils/plugin-operation'
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restart-network'
 
 const storageKey = 'zhenxun_manual_dependency_operation'
@@ -203,8 +203,9 @@ export default {
       finally { if (epoch === this.epoch) this.busy = false }
     },
     showOperation() {
-      rememberPluginOperation(this.operationId, this.action, '手动依赖', 'nonebot')
-      this.$store.commit('FINISH_PLUGIN_OPERATION', { status: 'pending', title: '依赖事务等待重启', message: '候选环境已准备，重启并通过启动验证后生效。', applyMode: 'restart_pending', restartAvailable: this.result.restart_available, accessUrls: this.result.access_urls || [], accessTargets: this.result.access_targets || [] })
+      if (!this.operationId || this.$store.state.pluginOperation.active) return
+      const operationId = startPluginOperation(this.$store, { operationId: this.operationId, action: this.action, pluginName: '手动依赖', store: 'nonebot' })
+      this.$store.commit('FINISH_PLUGIN_OPERATION', { operationId, status: 'pending', title: '依赖事务等待重启', message: '候选环境已准备，重启并通过启动验证后生效。', applyMode: 'restart_pending', restartAvailable: this.result.restart_available, accessUrls: this.result.access_urls || [], accessTargets: this.result.access_targets || [] })
     },
   },
 }
