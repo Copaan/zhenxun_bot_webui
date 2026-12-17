@@ -1,15 +1,26 @@
 <template>
   <el-dialog :visible="true" append-to-body :title="code.title" custom-class="extension-qr"
-    width="min(390px, 94vw)" :close-on-click-modal="false" @close="close">
+    class="qr-window" width="min(var(--qr-width, 420px), 94vw)" :close-on-click-modal="false" @close="close">
     <div class="qr-body">
-      <img v-if="!stopped" :src="'data:image/png;base64,' + code.image" alt="登录二维码" draggable="false"/>
+      <img v-if="!stopped && !confirmed" :src="'data:image/png;base64,' + code.image" alt="登录二维码" draggable="false"/>
       <div class="qr-note">
-        <strong role="status">{{ status }}</strong>
-        <span v-if="!stopped">剩余 {{ remaining }} 秒</span>
-        <p>{{ code.note }}</p>
+        <div role="status" aria-atomic="true">
+          <strong>{{ status }}</strong>
+          <p v-if="detail" class="qr-issue">{{ detail }}</p>
+        </div>
+        <span v-if="!stopped">
+          剩余 {{ remaining }} 秒
+          <template v-if="paused"> · {{ retryIn ? retryIn + ' 秒后可手动检查' : '已暂停自动检查' }}</template>
+          <template v-else-if="detail && !busy && retryIn"> · {{ retryIn }} 秒后{{ confirmed ? "自动核验" : "重试" }}</template>
+        </span>
+        <p v-if="!stopped && !confirmed">{{ code.note }}</p>
       </div>
     </div>
-    <el-button slot="footer" @click="close">{{ stopped ? '关闭' : '取消登录' }}</el-button>
+    <div slot="footer" class="qr-actions">
+      <el-button @click="close">{{ stopped ? '关闭' : '取消登录' }}</el-button>
+      <el-button v-if="code.recheck && !stopped" type="primary"
+        :disabled="busy || retryIn > 0" :loading="busy && paused" @click="poll(true)">重新检查</el-button>
+    </div>
   </el-dialog>
 </template>
 
@@ -20,13 +31,24 @@ export default {
     code: { type: Object, required: true },
     send: { type: Function, required: true },
   },
-  data: () => ({ remaining: 0, stopped: false, status: "等待扫码" }),
+  data: () => ({
+    remaining: 0,
+    stopped: false,
+    busy: false,
+    confirmed: false,
+    paused: false,
+    failures: 0,
+    retryIn: 0,
+    status: "等待扫码",
+    detail: "",
+  }),
   mounted() {
     this.remaining = this.code.ttl
     this.deadline = Date.now() + this.remaining * 1000
     this.tick = setInterval(() => {
       this.remaining = Math.max(0, Math.ceil((this.deadline - Date.now()) / 1000))
-      if (!this.remaining) this.stop("二维码已过期，请重新申请。")
+      if (this.retryIn) this.retryIn = Math.max(0, Math.ceil((this.retryAt - Date.now()) / 1000))
+      if (!this.remaining) this.stop("登录会话已过期，请关闭后核对状态。")
     }, 1000)
     this.timer = setTimeout(this.poll, 2500)
     window.addEventListener("pagehide", this.close)
@@ -40,30 +62,76 @@ export default {
       this.stop()
       this.$emit("close")
     },
-    stop(reason = "", done = false) {
+    stop(reason = "", settled = false) {
       if (this.stopped) return
       this.stopped = true
       this.status = reason
+      this.detail = ""
       clearTimeout(this.timer)
       clearInterval(this.tick)
-      if (!done) this.send(this.code.cancel).catch(() => {})
+      if (!settled) this.send(this.code.cancel).catch(() => {})
     },
-    async poll() {
-      if (this.stopped) return
-      if (Date.now() >= this.deadline) return this.stop("二维码已过期，请重新申请。")
+    retry(message, seconds, paused) {
+      this.detail = message
+      this.paused = paused
+      this.retryIn = seconds
+      this.retryAt = Date.now() + seconds * 1000
+      if (!paused) this.timer = setTimeout(this.poll, seconds * 1000)
+    },
+    async poll(manual = false) {
+      if (this.stopped || this.busy || (manual && this.retryIn)) return
+      if (Date.now() >= this.deadline) return this.stop("登录会话已过期，请关闭后核对状态。")
+      clearTimeout(this.timer)
+      this.busy = true
       try {
-        const { state } = await this.send(this.code.poll)
+        const result = await this.send(this.code.poll, manual)
         if (this.stopped) return
+        this.failures = 0
+        const { state, message, retry_after: delay } = result || {}
+        const hint = typeof message === "string" && message.slice(0, 160)
         if (state === "done") {
           this.stop("已登录", true)
           this.$emit("done")
           return
         }
-        if (!["waiting", "scanned"].includes(state)) return this.stop("二维码已失效，请重新申请。")
-        this.status = state === "scanned" ? "已扫码，请在手机上确认" : "等待扫码"
+        if (state === "expired" || state === "failed") {
+          return this.stop(hint || "登录会话已结束，请关闭后核对状态。", true)
+        }
+        if (!["waiting", "scanned"].includes(state)) return this.stop("扫码状态无效，请关闭后核对状态。")
+        this.confirmed = result.confirmed === true
+        this.status = this.confirmed ? "已确认，等待核验账号" : state === "scanned" ? "已扫码，请在手机上确认" : "等待扫码"
+        if (this.code.recheck && hint) {
+          const paused = result.paused === true
+          const seconds = Number.isInteger(delay) && delay >= 0 && delay <= 300 ? delay : 3
+          return this.retry(hint, paused ? seconds : Math.max(2, seconds), paused)
+        }
+        this.detail = ""
+        this.paused = false
+        this.retryIn = 0
         this.timer = setTimeout(this.poll, 2500)
-      } catch (_) {
-        this.stop("登录检查已中止，请关闭后核对状态。")
+      } catch (error) {
+        if (this.stopped) return
+        const http = error?.response?.status
+        const issue = http ? `连接真寻服务失败（HTTP ${http}）。` : "暂时无法连接真寻服务。"
+        const cooldown = Boolean(error?.response?.headers?.["retry-after"])
+        const temporary = !http || [408, 500, 502, 503, 504].includes(http)
+        if (this.code.recheck && !error?.__CANCEL__ && temporary && !cooldown) {
+          this.failures++
+          const paused = this.failures >= 3
+          return this.retry(issue, paused ? 2 : 3 * this.failures, paused)
+        }
+        const reason = {
+          401: "管理登录已失效，请重新登录。",
+          403: "当前无权操作此插件。",
+          404: "插件页面已不可用，请刷新。",
+          409: "插件已更新，请刷新后核对登录状态。",
+          429: "检查过于频繁，请稍后再试。",
+        }[http]
+        if (reason) return this.stop(`${reason}（HTTP ${http}）`, true)
+        if (cooldown) return this.stop(issue + "服务要求稍后再试。", true)
+        this.stop(issue + "请关闭后核对登录状态。")
+      } finally {
+        this.busy = false
       }
     },
   },
@@ -73,10 +141,25 @@ export default {
 <style scoped>
 .qr-body { text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; }
 .qr-body img { width:min(245px,68vw,42dvh); height:auto; border-radius:12px; image-rendering:pixelated; }
-.qr-note { display:grid; gap:5px; overflow-wrap:anywhere; }
+.qr-note { display:grid; min-width:0; gap:5px; line-height:1.55; word-break:normal; overflow-wrap:anywhere; }
+.qr-note strong { font-size:15px; }
 .qr-note span,.qr-note p { color:var(--text-color-secondary); font-size:13px; margin:0; line-height:1.65; }
-@media (max-height:530px) and (min-width:520px) {
+.qr-note .qr-issue { color:var(--text-color); margin:5px 0 0; padding:6px 10px; border-radius:10px; background:var(--palette-tint); }
+.qr-actions { display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; }
+.qr-actions .el-button { margin:0; min-height:44px; }
+@media (max-height:600px) {
+  .qr-window ::v-deep .el-dialog__body { padding-block:10px; }
+  .qr-window ::v-deep .el-dialog__footer { padding-block:6px; }
+  .qr-body { gap:8px; }
+  .qr-body img { width:min(205px,68vw,38dvh); }
+}
+@media (max-height:600px) and (min-width:460px) {
+  .qr-window { --qr-width:560px; }
   .qr-body { flex-direction:row; text-align:left; }
-  .qr-body img { width:min(175px,44dvh); }
+  .qr-body img { width:min(175px,44dvh,38%); flex:none; }
+}
+@media (max-height:390px) {
+  .qr-window ::v-deep .el-dialog__header { padding-block:9px; min-height:44px; }
+  .qr-window ::v-deep .el-dialog__headerbtn { top:0; }
 }
 </style>

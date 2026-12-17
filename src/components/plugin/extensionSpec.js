@@ -42,6 +42,7 @@ const fieldOK = (f) => {
 export const operationOK = (op) =>
   safeKey(op?.action) &&
   string(op.label) &&
+  (op.retry_after == null || (Number.isSafeInteger(op.retry_after) && op.retry_after >= 0)) &&
   (op.confirm == null || string(op.confirm)) &&
   (op.disclosure == null || string(op.disclosure)) &&
   (!op.preview || (string(op.preview.title) && string(op.preview.subtitle) && imageOK(op.preview.image))) &&
@@ -86,6 +87,7 @@ export const panelOK = (v) =>
 export const qrOK = (qr) =>
   safeKey(qr.poll) &&
   safeKey(qr.cancel) &&
+  (qr.recheck === undefined || typeof qr.recheck === "boolean") &&
   string(qr.nonce) &&
   qr.nonce.length <= 128 &&
   Number.isInteger(qr.ttl) &&

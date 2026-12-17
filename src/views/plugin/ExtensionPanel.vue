@@ -102,7 +102,9 @@
           <footer v-if="current.actions.length" class="actions">
             <el-button v-for="op in current.actions" :key="op.action" :data-action="op.action"
               :type="op.primary?'primary':op.danger?'danger':'default'" :plain="!!op.danger"
-              :disabled="!writable" @click="run(op)">{{ op.label }}</el-button>
+              :class="{ cooling:waiting(op)>0 }" :disabled="!writable || waiting(op)>0" @click="run(op)">
+              {{ op.label }}<span v-if="waiting(op)" class="wait-time"> · {{ countdown(waiting(op)) }}</span>
+            </el-button>
           </footer>
         </section>
       </div>
@@ -158,6 +160,7 @@ export default {
     editStep: 0,
     editorError: "",
     challenge: null,
+    elapsed: 0,
   }),
   computed: {
     permit() {
@@ -218,6 +221,7 @@ export default {
       immediate: true,
       handler(value, previous) {
         if (value === "pending") return
+        clearInterval(this.waitTimer)
         this.challenge = null
         if (this.unsaved && ["active", "off"].includes(previous) && ["active", "off"].includes(value)) {
           this.error = "插件状态已变化，请核对未保存的内容并刷新。"
@@ -248,10 +252,35 @@ export default {
   },
   beforeDestroy() {
     clearTimeout(this.searchTimer)
+    clearInterval(this.waitTimer)
     this.serial++
     clearDirtyState("extension-draft")
   },
   methods: {
+    waiting(op) {
+      return Math.max(0, (op.retry_after || 0) - this.elapsed)
+    },
+    countdown(seconds) {
+      const pad = (n) => String(n).padStart(2, "0")
+      const minutes = Math.floor(seconds / 60)
+      if (minutes >= 1440) return Math.floor(minutes / 1440) + " 天 " + Math.floor(minutes % 1440 / 60) + " 小时"
+      const prefix = minutes >= 60 ? Math.floor(minutes / 60) + ":" + pad(minutes % 60) : minutes
+      return prefix + ":" + pad(seconds % 60)
+    },
+    startCountdown(rows) {
+      clearInterval(this.waitTimer)
+      this.elapsed = 0
+      let longest = 0
+      for (const row of rows) {
+        for (const op of row.actions) longest = Math.max(longest, op.retry_after || 0)
+      }
+      if (!longest) return
+      const start = Date.now()
+      this.waitTimer = setInterval(() => {
+        this.elapsed = Math.max(0, Math.floor((Date.now() - start) / 1000))
+        if (this.elapsed >= longest) clearInterval(this.waitTimer)
+      }, 1000)
+    },
     tone(name) {
       return ["rose", "mint", "lilac", "gold", "sky"].includes(name) ? name : "sky"
     },
@@ -279,6 +308,7 @@ export default {
     async load() {
       if (!["active", "off"].includes(this.permit)) return
       clearTimeout(this.searchTimer)
+      clearInterval(this.waitTimer)
       this.busy = true
       const serial = ++this.serial
       try {
@@ -299,6 +329,7 @@ export default {
           if (!imageOK(row.image)) row.image = ""
         }
         this.view = res.data
+        this.startCountdown(this.view.rows)
         this.tab = this.view.tab
         this.page = this.view.page
         if (this.selected && !this.rows.some((r) => r.id === this.selected)) this.detail = false
@@ -427,7 +458,7 @@ export default {
       this.steps = []
     },
     async run(op) {
-      if (!(await this.allowChange()) || !this.writable) return
+      if (this.waiting(op) || !(await this.allowChange()) || !this.writable) return
       if (op.fields) return this.edit(op)
       await this.save(op)
     },
@@ -450,13 +481,14 @@ export default {
         const data = response?.data
         if (response?.suc && data?.qr && qrOK(data.qr)) {
           const code = data.qr
-          const send = async (method) => {
-            const res = await this.postRequest(
-              api,
-              { generation, ref, action: method, nonce: code.nonce },
-              { suppressErrorToast: true }
-            )
-            if (!res?.suc) throw new Error("login interrupted")
+          const send = async (method, manual = false) => {
+            const body = { generation, ref, action: method, nonce: code.nonce }
+            if (manual && code.recheck && method === code.poll) body.fields = { manual: true }
+            const res = await this.postRequest(api, body, { suppressErrorToast: true, timeout: 48000 })
+            if (!res?.suc) {
+              const hint = res?.suc === false && res.code === 400 && string(res.info) && res.info.slice(0, 160)
+              return { state: "failed", message: hint || "未能确认登录结果，请关闭后核对状态。" }
+            }
             return res.data
           }
           if (serial !== this.serial) return send(code.cancel).catch(() => {})
@@ -468,6 +500,7 @@ export default {
           const text = response?.info || "提交失败，请核对内容。"
           if (this.editor) this.editorError = text
           else this.$message.error(text)
+          if (!this.editor && op.retry_after != null) await this.load()
           return
         }
         if (data.next && operationOK(data.next) && data.next.fields) {
@@ -591,6 +624,8 @@ h2 { font-size:18px; font-weight:750; }
 .back { display:none; min-height:44px; color:var(--brand); font-weight:650; }
 .actions { border-top:1px dashed var(--border-color); padding-top:15px; margin-top:10px; flex-wrap:wrap; gap:8px; }
 .actions .el-button { min-height:44px; margin:0; padding:10px 12px; white-space:normal; }
+.details .actions .el-button.cooling.is-disabled { opacity:1; background:var(--bg-color-hover); border-color:var(--edge); color:var(--sub); }
+.wait-time { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .actions .el-button--danger { margin-left:auto; }
 @container details (max-width:360px) {
   .actions .el-button { flex:1 0 calc(50% - 4px); }
