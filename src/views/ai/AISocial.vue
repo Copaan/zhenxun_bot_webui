@@ -22,6 +22,25 @@
         <input ref="file" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" class="file-input" @change="upload" />
       </div>
     </div>
+    <div v-if="stickerLimit > 0 && total >= stickerLimit" class="library-full" role="status">
+      <i class="el-icon-warning-outline" aria-hidden="true" />
+      表情库已满，暂停自动收集。<span>已有表情可正常发送。</span>
+    </div>
+    <div class="usage-bar">
+      <strong>今日群聊</strong>
+      <div class="usage-data" role="status" :aria-busy="String(usageLoading)">
+        <span v-if="usageLoading && !usage">正在读取统计…</span>
+        <span v-else-if="!usage">统计暂不可用</span>
+        <span v-else-if="!usage.runs">暂无带表情明细的群聊记录</span>
+        <template v-else>
+          <span>有候选 <b>{{ usage.candidate_rounds }} / {{ usage.runs }}</b> 轮</span>
+          <span>已回复 <b>{{ usage.reply_rounds }}</b> 轮</span>
+          <span>选图 <b>{{ usage.selected_rounds }}</b> 轮</span>
+          <span>表情送达 <b>{{ usage.sent_rounds }}</b> 轮，共 <b>{{ usage.images }}</b> 张</span>
+        </template>
+      </div>
+      <el-button type="text" size="small" icon="el-icon-refresh" :loading="usageLoading" @click="loadUsage">刷新统计</el-button>
+    </div>
     <div v-if="analyzing.running || (analyzing.total && analyzing.done)" class="analyze-bar">
       <span v-if="analyzing.running">
         <i class="el-icon-loading" /> AI 正在分析表情包：{{ analyzing.done }} / {{ analyzing.total }}（成功 {{ analyzing.succeeded }}，失败 {{ analyzing.failed }}）
@@ -48,7 +67,7 @@
           <strong>#{{ s.id }} {{ s.remark || "无备注" }}</strong>
           <div v-if="s.tags.length" class="tags"><el-tag v-for="tag in s.tags" :key="tag" size="mini" type="info">{{ tag }}</el-tag></div>
           <small v-if="s.usage" class="muted wrap">适合：{{ s.usage }}</small>
-          <small class="muted">{{ sourceNames[s.source] || s.source }}<template v-if="s.group_id"> · 群 {{ s.group_id }}</template> · 用过 {{ s.use_count }} 次</small>
+          <small class="muted">{{ sourceNames[s.source] || s.source }}<template v-if="s.group_id"> · 群 {{ s.group_id }}</template> · 累计使用 {{ s.use_count }} 次</small>
         </div>
         <div class="sticker-actions">
           <el-button type="text" size="mini" @click="editSticker(s)">编辑</el-button>
@@ -103,6 +122,7 @@ export default {
   data() {
     return {
       stickerLoading: false, uploading: false, importing: false, stickers: [], stickerLimit: 0, stickerQuery: "",
+      usage: null, usageLoading: false,
       page: 1, pageSize: 30, matchedTotal: 0, listRequest: 0, destroyed: false,
       total: 0, blocked: 0, source: "", sort: "used", selected: [],
       stickerForm: { visible: false, saving: false, analyzing: false, id: null, remark: "", tags: [], usage: "" },
@@ -119,7 +139,7 @@ export default {
     allSelected() { return this.stickers.length > 0 && this.selected.length === this.stickers.length },
     selectedStickers() { return this.stickers.filter((s) => this.selected.includes(s.id)) },
   },
-  mounted() { this.loadStickers() },
+  mounted() { this.loadStickers(); this.loadUsage() },
   beforeDestroy() { this.destroyed = true; this.listRequest += 1; clearTimeout(this.analyzeTimer) },
   methods: {
     async request(method, url, data) {
@@ -128,6 +148,18 @@ export default {
       return response
     },
     fail(error, fallback) { this.$message.error(apiErrorDetail(error, fallback)) },
+    async loadUsage() {
+      if (this.destroyed || this.usageLoading) return
+      this.usageLoading = true
+      try {
+        const { data } = await this.request("get", "/chat/stickers/usage")
+        if (!this.destroyed) this.usage = data
+      } catch {
+        if (!this.destroyed) this.usage = null
+      } finally {
+        if (!this.destroyed) this.usageLoading = false
+      }
+    },
     /**
      * 按关键词、来源和排序加载表情，并去掉已不在列表中的选择
      */
@@ -342,6 +374,17 @@ export default {
 .muted { color: var(--text-color-secondary, #909399); }
 .danger { color: var(--danger-color); }
 .file-input { display: none; }
+.library-full { margin: 10px 0; color: var(--warning-color); font-size: 14px; line-height: 1.6; }
+.library-full span { display: inline-block; }
+.usage-bar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 20px; margin: 12px 0 14px; padding: 0 14px; background: var(--bg-color-hover); border-inline-start: 3px solid var(--primary-color); border-radius: 8px; font-size: 14px; }
+.usage-bar .el-button { min-height: 44px; }
+.usage-data { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; color: var(--text-color-secondary); line-height: 1.6; }
+.usage-data b { color: var(--text-color); font-variant-numeric: tabular-nums; }
+.ai-social { container-type: inline-size; }
+@container (max-width: 700px) {
+  .usage-bar { grid-template-columns: 1fr auto; }
+  .usage-data { grid-area: 2 / 1 / 3 / -1; padding-top: 0; }
+}
 .batch-bar, .analyze-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
 .analyze-bar { padding: 8px 12px; border-radius: 6px; background: var(--bg-color-secondary); font-size: 13px; }
 .batch-bar .el-button + .el-button { margin-left: 0; }
@@ -352,9 +395,10 @@ export default {
 .thumb { flex: none; display: flex; align-items: center; justify-content: center; width: 80px; height: 80px; padding: 0; border: 0; border-radius: 6px; background: var(--bg-color); overflow: hidden; cursor: zoom-in; }
 .thumb:focus-visible { outline: 2px solid var(--primary-color, #409eff); outline-offset: 2px; }
 .thumb img { max-width: 100%; max-height: 100%; }
-.sticker-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sticker-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .sticker-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tags .el-tag { max-width: 100%; white-space: normal; height: auto; overflow-wrap: anywhere; }
 .sticker-actions { display: flex; flex-direction: column; align-items: flex-end; }
 .sticker-actions .el-button + .el-button { margin-left: 0; }
 .merge-list { display: flex; flex-direction: column; gap: 8px; }

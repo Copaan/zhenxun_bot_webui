@@ -59,7 +59,11 @@
             <p v-if="['unknown', 'desktop_continues'].includes(row.details.external_stop_guarantee)" class="error-text">外部执行器是否已停止尚未确认；真寻已结束本地等待，但远端任务可能仍在运行。</p>
             <p>投递：{{ deliveryLabel(row.details.delivery) }}<span v-if="row.details.delivery.uncertain">（结果未知，不自动补发）</span></p>
             <pre v-if="row.details.delivery.text">确认送达内容：{{ row.details.delivery.text }}</pre>
-            <p v-if="row.details.delivery.error" class="error-text">{{ row.details.delivery.error }}</p>
+            <template v-if="stickerReport">
+              <p>表情{{ stickerReport.only ? '（仅斗图）' : '' }}：候选 {{ stickerReport.candidates }} 张 · 搜索 {{ stickerReport.found }} 张 · 已送达 {{ (stickerReport.sent || []).length }} 张</p>
+              <p v-for="(issue, index) in stickerReport.issues" :key="'sticker-' + index" class="error-text">表情 #{{ issue.id }}：{{ issue.reason }}</p>
+            </template>
+            <p v-if="deliveryError" class="error-text">{{ deliveryError }}</p>
             <p v-if="row.details.delivery.deduplicated">已避免重复发送 {{ row.details.delivery.deduplicated }} 个片段。</p>
             <p v-if="row.details.delivery.reused_operations">复用了 {{ row.details.delivery.reused_operations }} 次已完成操作，没有再次执行。</p>
             <p v-if="row.details.delivery.permission_reason" class="error-text">权限检查：{{ row.details.delivery.permission_reason }}</p>
@@ -133,6 +137,11 @@ export default {
     }
   },
   computed: {
+    stickerReport() { return this.row?.details?.delivery?.stickers },
+    deliveryError() {
+      const reason = this.row?.details?.delivery?.error
+      return this.stickerReport?.issues?.some(issue => issue.reason === reason) ? "" : reason
+    },
     filterCount() { return Object.values(this.query).filter(Boolean).length },
     url() { return this.$root.prefix + "/ai/chat/agent" },
   },
