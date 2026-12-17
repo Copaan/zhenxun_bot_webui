@@ -18,7 +18,7 @@
     </div>
     <div slot="footer" class="qr-actions">
       <el-button @click="close">{{ stopped ? '关闭' : '取消登录' }}</el-button>
-      <el-button v-if="code.recheck && !stopped" type="primary"
+      <el-button v-if="code.recheck && !stopped && (paused || detail)" type="primary"
         :disabled="busy || retryIn > 0" :loading="busy && paused" @click="poll(true)">重新检查</el-button>
     </div>
   </el-dialog>
@@ -30,6 +30,7 @@ export default {
   props: {
     code: { type: Object, required: true },
     send: { type: Function, required: true },
+    cancelOnExit: { type: Function, default: null },
   },
   data: () => ({
     remaining: 0,
@@ -51,22 +52,33 @@ export default {
       if (!this.remaining) this.stop("登录会话已过期，请关闭后核对状态。")
     }, 1000)
     this.timer = setTimeout(this.poll, 2500)
-    window.addEventListener("pagehide", this.close)
+    window.addEventListener("pagehide", this.onExit)
   },
   beforeDestroy() {
-    window.removeEventListener("pagehide", this.close)
+    window.removeEventListener("pagehide", this.onExit)
     this.stop()
   },
   methods: {
+    onExit() {
+      if (this.stopped) return
+      if (this.cancelOnExit) {
+        this.stopped = true
+        clearTimeout(this.timer)
+        clearInterval(this.tick)
+        this.cancelOnExit()
+        return
+      }
+      this.close()
+    },
     close() {
       this.stop()
       this.$emit("close")
     },
-    stop(reason = "", settled = false) {
+    stop(reason = "", settled = false, detail = "") {
       if (this.stopped) return
       this.stopped = true
       this.status = reason
-      this.detail = ""
+      this.detail = detail
       clearTimeout(this.timer)
       clearInterval(this.tick)
       if (!settled) this.send(this.code.cancel).catch(() => {})
@@ -94,15 +106,18 @@ export default {
           this.$emit("done")
           return
         }
-        if (state === "expired" || state === "failed") {
-          return this.stop(hint || "登录会话已结束，请关闭后核对状态。", true)
+        if (state === "expired") {
+          return this.stop("二维码已过期", true, hint || "请关闭后重新申请。")
         }
-        if (!["waiting", "scanned"].includes(state)) return this.stop("扫码状态无效，请关闭后核对状态。")
+        if (state === "failed") {
+          return this.stop("登录未完成", true, hint || "请关闭后核对登录状态。")
+        }
+        if (!["waiting", "scanned"].includes(state)) return this.stop("扫码状态无效", true, "请关闭后核对登录状态。")
         this.confirmed = result.confirmed === true
         this.status = this.confirmed ? "已确认，等待核验账号" : state === "scanned" ? "已扫码，请在手机上确认" : "等待扫码"
         if (this.code.recheck && hint) {
           const paused = result.paused === true
-          const seconds = Number.isInteger(delay) && delay >= 0 && delay <= 300 ? delay : 3
+          const seconds = Number.isInteger(delay) && delay >= 0 && delay <= 3600 ? delay : 3
           return this.retry(hint, paused ? seconds : Math.max(2, seconds), paused)
         }
         this.detail = ""
@@ -127,9 +142,9 @@ export default {
           409: "插件已更新，请刷新后核对登录状态。",
           429: "检查过于频繁，请稍后再试。",
         }[http]
-        if (reason) return this.stop(`${reason}（HTTP ${http}）`, true)
-        if (cooldown) return this.stop(issue + "服务要求稍后再试。", true)
-        this.stop(issue + "请关闭后核对登录状态。")
+        if (reason) return this.stop("登录已中止", true, `${reason}（HTTP ${http}）`)
+        if (cooldown) return this.stop("服务暂不可用", true, issue + "服务要求稍后再试。")
+        this.stop("连接失败", false, issue + "请关闭后核对登录状态。")
       } finally {
         this.busy = false
       }

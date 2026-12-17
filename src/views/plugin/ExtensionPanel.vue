@@ -121,12 +121,15 @@
             :disabled="!writable || !complete(editor,inputs)" @click="save(editor,payload(editor,inputs))">{{ editor.submit || editor.label }}</el-button>
         </div>
       </el-dialog>
-      <extension-qr v-if="challenge" :code="challenge.code" :send="challenge.send" @close="finishQr(false)" @done="finishQr(true)" />
+      <extension-qr v-if="challenge" :code="challenge.code" :send="challenge.send"
+        :cancel-on-exit="challenge.cancelOnExit" @close="finishQr(false)" @done="finishQr(true)" />
     </div>
   </div>
 </template>
 
 <script>
+import { getBaseUrl } from "@/utils/api"
+import { getAuthToken } from "@/utils/auth-token"
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import ExtensionFields from "@/components/plugin/ExtensionFields.vue"
 import ExtensionQr from "@/components/plugin/ExtensionQr.vue"
@@ -278,7 +281,12 @@ export default {
       const start = Date.now()
       this.waitTimer = setInterval(() => {
         this.elapsed = Math.max(0, Math.floor((Date.now() - start) / 1000))
-        if (this.elapsed >= longest) clearInterval(this.waitTimer)
+        if (this.elapsed >= longest) {
+          clearInterval(this.waitTimer)
+          if (!this.busy && !this.saving && !this.editor && !this.challenge && !this.dirty) {
+            this.load()
+          }
+        }
       }, 1000)
     },
     tone(name) {
@@ -491,8 +499,20 @@ export default {
             }
             return res.data
           }
+          const cancelOnExit = () => {
+            const url = api.startsWith("http") ? api : `${getBaseUrl()}${api}`
+            const headers = { "Content-Type": "application/json" }
+            const token = getAuthToken()
+            if (token) headers.Authorization = token
+            window.fetch?.(url, {
+              method: "POST",
+              keepalive: true,
+              headers,
+              body: JSON.stringify({ generation, ref, action: code.cancel, nonce: code.nonce }),
+            }).catch(() => {})
+          }
           if (serial !== this.serial) return send(code.cancel).catch(() => {})
-          this.challenge = { code, send }
+          this.challenge = { code, send, cancelOnExit }
           return
         }
         if (serial !== this.serial) return
