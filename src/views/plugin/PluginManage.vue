@@ -1,11 +1,13 @@
 <template>
-  <div class="zx-page plugin-page" :class="{ 'has-selection': selectedPluginModules.length > 0 }">
+  <DependencyManage v-if="isDependencySection" />
+  <div v-else class="zx-page plugin-page" :class="{ 'has-selection': selectedPluginModules.length > 0 }">
     <header class="zx-page-header">
       <div>
         <h1>已安装插件</h1>
       </div>
       <div class="zx-page-actions">
-        <el-button size="small" icon="el-icon-download" @click="showInstallDependencyDialog = true">依赖管理</el-button>
+        <el-button size="small" type="primary" plain icon="el-icon-upload2" @click="showArchiveImportDialog = true">导入插件包</el-button>
+        <el-button size="small" icon="el-icon-box" @click="openDependencyPage">依赖管理</el-button>
       </div>
     </header>
 
@@ -85,20 +87,22 @@
       </span>
     </el-dialog>
 
-    <ManualDependencyDialog :visible.sync="showInstallDependencyDialog" />
+    <PluginArchiveImportDialog :visible.sync="showArchiveImportDialog" @installed="onArchiveInstalled" />
   </div>
 </template>
 
 <script>
 import PluginListTemplate from "@/components/plugin/PluginListTemplate.vue"
-import ManualDependencyDialog from "@/components/plugin/ManualDependencyDialog.vue"
+import DependencyManage from "@/components/plugin/DependencyManage.vue"
+import PluginArchiveImportDialog from "@/components/plugin/PluginArchiveImportDialog.vue"
 
 export default {
   name: "PluginList",
   inject: { extensionHost: { default: null } },
   components: {
     PluginListTemplate,
-    ManualDependencyDialog,
+    DependencyManage,
+    PluginArchiveImportDialog,
   },
   data() {
     return {
@@ -121,10 +125,13 @@ export default {
       newMenuTypeName: "",
       renameMenuTypeName: "",
       oldRenameMenuTypeName: "",
-      showInstallDependencyDialog: false,
+      showArchiveImportDialog: false,
     }
   },
   computed: {
+    isDependencySection() {
+      return this.$route.query.section === "dependencies"
+    },
     filterName() {
       const type = this.pluginTypes.find(item => item.value === this.activeBtn)
       return type.label + (this.searchMenuType ? " · " + this.searchMenuType : " · " + this.pluginCount[type.countKey] + " 个")
@@ -134,10 +141,27 @@ export default {
     },
   },
   mounted() {
-    this.getPluginCount()
-    this.getPluginMenuType()
+    if (!this.isDependencySection) {
+      this.getPluginCount()
+      this.getPluginMenuType()
+    }
+  },
+  watch: {
+    isDependencySection(isDep) {
+      if (!isDep) {
+        this.getPluginCount()
+        this.getPluginMenuType()
+      }
+    },
   },
   methods: {
+    openDependencyPage() {
+      this.$router.push({ path: "/plugin", query: { section: "dependencies" } }, () => {}, () => {})
+    },
+    onArchiveInstalled() {
+      this.getPluginCount()
+      this.pltKey++
+    },
     clickPluginType(pluginType) {
       this.cancelSelection()
       this.activeBtn = pluginType

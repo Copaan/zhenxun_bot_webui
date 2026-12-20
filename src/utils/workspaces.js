@@ -19,6 +19,7 @@ const book = [
       ['插件管理', '/plugin', '', '已安装插件'],
       ['插件管理', '/store', '', '发现插件'],
       ['插件管理', '/plugin-policy', '', '启用策略'],
+      ['插件管理', '/plugin', 'section=dependencies', '依赖管理'],
     ],
   ],
   [

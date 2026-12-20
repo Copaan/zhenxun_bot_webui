@@ -1,174 +1,687 @@
 <template>
-  <el-dialog title="依赖管理" :visible="visible" width="min(760px, 94vw)" append-to-body :before-close="close">
-    <p>需通过 uv run zx 启动才能变更包；支持连续准备多项后一次重启生效；ORM 与数据库驱动请在控制台管理。</p>
-    <el-radio-group v-model="action" :disabled="busy || pending" @change="invalidate">
-      <el-radio-button label="install">安装或调整版本</el-radio-button>
-      <el-radio-button label="uninstall">撤销手动托管</el-radio-button>
-    </el-radio-group>
-    <el-input v-model="input" type="textarea" :rows="3" :disabled="pending" :placeholder="action === 'uninstall' ? '每行一个已手动托管的包名，不需要版本或 extras' : '每行一个包要求，例如 example-package[feature]>=1.0'" @input="invalidate" />
-    <el-alert v-if="error" type="error" :title="error" :closable="false" />
-    <div v-if="preview">
-      <p v-if="preview.no_change">无需变更，确认不会写入内容。</p>
-      <p v-else-if="preview.declaration_only">无需安装或切换包版本；确认后只保存本次托管声明，无需重启。</p>
-      <p v-else-if="!preview.changes.length">无需安装或切换包版本；托管声明变更将加入待重启事务，重启验证后生效。</p>
-      <div v-for="change in preview.changes" :key="change.name" class="dependency-row">
-        <code>{{ change.name }}</code><span>{{ change.from || '未安装' }} → {{ change.to || '移除托管包' }}</span>
+  <el-dialog
+    title="依赖管理"
+    :visible="visible"
+    width="min(880px, 95vw)"
+    custom-class="manual-dep-dialog"
+    append-to-body
+    :before-close="close"
+  >
+    <div class="dep-mode-bar">
+      <el-radio-group v-model="mode" size="small" :disabled="busy || pending">
+        <el-radio-button label="inventory">已安装依赖</el-radio-button>
+        <el-radio-button label="install">安装或调整版本</el-radio-button>
+      </el-radio-group>
+      <div v-if="mode === 'inventory' && inventory" class="dep-summary-pills">
+        <span class="dep-pill">共 {{ inventory.total }}</span>
+        <span class="dep-pill is-core">核心 {{ inventory.counts.core_protected }}</span>
+        <span class="dep-pill is-warn">使用中 {{ inventory.counts.in_use_warning }}</span>
+        <span class="dep-pill is-clean">未引用 {{ inventory.counts.unreferenced }}</span>
       </div>
-      <p v-for="item in preview.retained" :key="`retained-${item.name}`">保留 {{ item.name }} {{ item.version }}：{{ item.owners.join('、') }}</p>
-      <el-alert v-if="preview.source_build_required" title="需要从源码构建，请核对下方包变更后再确认。" type="warning" :closable="false" />
-      <p v-if="preview.remaining_conflicts && preview.remaining_conflicts.length">保留 {{ preview.remaining_conflicts.length }} 项未受本次操作影响的历史问题，可在环境详情中继续处理。</p>
     </div>
-    <p v-if="result" class="dependency-result">{{ resultMessage }}</p>
-    <p v-if="operationId">操作编号：<code>{{ operationId }}</code></p>
-    <el-select v-if="trackedIds.length" :value="operationId" :disabled="busy || frozen || expired" placeholder="查看已提交的依赖操作" class="operation-history" @change="trackOperation">
-      <el-option v-for="id in trackedIds" :key="id" :value="id" :label="id" />
-    </el-select>
+
+    <el-alert v-if="error" type="error" :title="error" :closable="false" class="dep-alert" />
+
+    <!-- 冲突非核心包联动卸载面板 -->
+    <div v-if="conflictBlockers.length" class="conflict-panel">
+      <div class="conflict-panel-head">
+        <strong>检测到 {{ conflictBlockers.length }} 个可卸载的非核心冲突包</strong>
+        <el-button
+          type="warning"
+          size="mini"
+          :loading="busy"
+          :disabled="!selectedBlockers.length || frozen || expired"
+          @click="retryWithRemovedConflicts"
+        >
+          卸载选中冲突包并继续安装（{{ selectedBlockers.length }}）
+        </el-button>
+      </div>
+      <div class="conflict-list">
+        <label v-for="item in conflictBlockers" :key="item.name" class="conflict-item">
+          <el-checkbox v-model="selectedBlockers" :label="item.name">
+            <code>{{ item.name }}</code>
+            <span class="pkg-ver">{{ item.version }}</span>
+          </el-checkbox>
+          <div class="pkg-tags">
+            <el-tag size="mini" :type="riskTagType(item.risk)" effect="plain">{{ riskLabel(item.risk) }}</el-tag>
+            <el-tag size="mini" type="info" effect="plain">{{ locationLabel(item.location) }}</el-tag>
+          </div>
+          <div v-if="usageSummary(item)" class="pkg-usage">{{ usageSummary(item) }}</div>
+        </label>
+      </div>
+    </div>
+
+    <!-- 视图 1：已安装依赖可视化框选清单 -->
+    <div v-if="mode === 'inventory'" class="inventory-view">
+      <div class="inventory-toolbar">
+        <el-input
+          v-model.trim="search"
+          size="small"
+          clearable
+          prefix-icon="el-icon-search"
+          placeholder="搜索包名、模块名或导入文件"
+          class="toolbar-search"
+        />
+        <el-select v-model="filterType" size="small" class="toolbar-filter" aria-label="筛选状态">
+          <el-option label="可卸载（非核心）" value="removable" />
+          <el-option label="未检测到引用" value="unreferenced" />
+          <el-option label="使用中（含源码导入/已加载）" value="in_use_warning" />
+          <el-option label="有版本冲突" value="has_conflict" />
+          <el-option label="仅插件依赖层" value="layer" />
+          <el-option label="开发工具链" value="dev_only" />
+          <el-option label="全部包（含核心）" value="all" />
+        </el-select>
+        <el-button
+          size="small"
+          icon="el-icon-refresh"
+          :loading="inventoryLoading"
+          :disabled="busy || frozen || expired"
+          @click="loadInventory"
+        >
+          刷新
+        </el-button>
+      </div>
+
+      <div class="selection-bar">
+        <div class="selection-actions">
+          <el-button
+            type="text"
+            size="mini"
+            :disabled="!visibleRemovableNames.length || busy"
+            @click="selectAllVisible"
+          >
+            全选当前可卸载（{{ visibleRemovableNames.length }}）
+          </el-button>
+          <el-button
+            v-if="selectedPackages.length"
+            type="text"
+            size="mini"
+            :disabled="busy"
+            @click="selectedPackages = []"
+          >
+            清空已选
+          </el-button>
+        </div>
+        <span class="selection-count">已选 {{ selectedPackages.length }} 项</span>
+      </div>
+
+      <div v-loading="inventoryLoading" class="pkg-list">
+        <div v-if="!inventoryLoading && !filteredItems.length" class="pkg-empty">
+          没有匹配的依赖包
+        </div>
+        <div
+          v-for="item in filteredItems"
+          :key="item.name"
+          class="pkg-row"
+          :class="{
+            'is-core': item.core_protected,
+            'is-selected': selectedPackages.includes(item.name),
+          }"
+        >
+          <div class="pkg-row-main">
+            <el-checkbox
+              v-model="selectedPackages"
+              :label="item.name"
+              :disabled="!item.removable || busy || pending"
+              class="pkg-check"
+            >
+              <code class="pkg-name">{{ item.name }}</code>
+              <span class="pkg-ver">{{ item.version }}</span>
+            </el-checkbox>
+            <div class="pkg-tags">
+              <el-tag size="mini" :type="riskTagType(item.risk)" effect="plain">
+                {{ riskLabel(item.risk) }}
+              </el-tag>
+              <el-tag size="mini" type="info" effect="plain">
+                {{ locationLabel(item.location) }}
+              </el-tag>
+              <el-tag
+                v-if="(item.tags || []).includes('has_conflict')"
+                size="mini"
+                type="danger"
+                effect="plain"
+              >
+                有冲突
+              </el-tag>
+              <el-tag
+                v-if="(item.tags || []).includes('manual')"
+                size="mini"
+                effect="plain"
+              >
+                手动托管
+              </el-tag>
+            </div>
+          </div>
+          <div v-if="usageSummary(item)" class="pkg-usage" :title="usageSummary(item)">
+            {{ usageSummary(item) }}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 视图 2：安装 / 调整版本 -->
+    <div v-else class="install-view">
+      <el-input
+        v-model="input"
+        type="textarea"
+        :rows="4"
+        :disabled="pending"
+        placeholder="每行一个包要求，例如 httpx>=0.27 或 example-package[extra]==1.2.0"
+        @input="invalidate"
+      />
+      <div v-if="preview" class="preview-box">
+        <p v-if="preview.no_change">依赖及声明无需变更。</p>
+        <p v-else-if="preview.declaration_only">依赖版本无需变化，仅保存托管声明，无需重启。</p>
+        <div v-for="change in preview.changes" :key="change.name" class="dependency-row">
+          <code>{{ change.name }}</code>
+          <span>{{ change.from || '未安装' }} → {{ change.to || '卸载' }}</span>
+        </div>
+        <div v-if="(preview.base_uninstall || []).length" class="preview-note">
+          将从基础环境卸载非核心包：<code>{{ preview.base_uninstall.join('、') }}</code>
+        </div>
+        <div v-if="(preview.impact_warnings || []).length" class="impact-box">
+          <strong>以下包仍被检测到使用，卸载可能影响对应插件：</strong>
+          <div v-for="warn in preview.impact_warnings" :key="warn.name" class="impact-row">
+            <code>{{ warn.name }}</code>
+            <span>{{ usageSummary(warn) }}</span>
+          </div>
+        </div>
+        <el-alert
+          v-if="preview.source_build_required"
+          title="包含需要源码构建的包，构建过程在隔离目录完成，失败不影响当前环境。"
+          type="info"
+          :closable="false"
+        />
+      </div>
+    </div>
+
+    <div v-if="result" class="dep-result-box">
+      <p class="dependency-result">{{ resultMessage }}</p>
+      <p v-if="operationId" class="op-id">操作编号：<code>{{ operationId }}</code></p>
+    </div>
+
     <template #footer>
       <el-button @click="close">关闭</el-button>
-      <el-button v-if="operationId" :disabled="frozen || expired || busy" @click="refreshOperation">刷新任务状态</el-button>
-      <el-button v-if="operationId && result?.apply_mode === 'restart_pending'" type="warning" :disabled="frozen || expired || busy" @click="cancelOperation">撤销待重启操作</el-button>
-      <el-button v-if="operationMissing && pending" :disabled="frozen || expired || busy" @click="reanalyzeMissing">重新分析</el-button>
-      <el-button v-if="readyToAppend" :disabled="frozen || expired || busy" @click="prepareNext">继续添加</el-button>
-      <el-button v-if="readyToAppend" type="warning" @click="showOperation">前往重启</el-button>
-      <el-button v-if="!pending && !preview" type="primary" :loading="busy" :disabled="frozen || expired" @click="analyze">分析变更</el-button>
-      <el-button v-if="!pending && preview" type="primary" :loading="busy" :disabled="frozen || expired" @click="submit">确认准备</el-button>
+      <el-button
+        v-if="operationId && pending"
+        :disabled="frozen || expired || busy"
+        @click="refreshOperation"
+      >
+        刷新状态
+      </el-button>
+      <el-button
+        v-if="operationId && result?.apply_mode === 'restart_pending' && result?.transaction_revision"
+        type="warning"
+        plain
+        :disabled="frozen || expired || busy"
+        @click="cancelOperation"
+      >
+        撤销待重启操作
+      </el-button>
+      <el-button
+        v-if="readyToAppend"
+        type="warning"
+        @click="showOperation"
+      >
+        前往重启
+      </el-button>
+      <template v-if="mode === 'inventory'">
+        <el-button
+          type="danger"
+          :loading="busy"
+          :disabled="!selectedPackages.length || pending || frozen || expired"
+          @click="confirmUninstallSelected"
+        >
+          卸载选中包（{{ selectedPackages.length }}）
+        </el-button>
+      </template>
+      <template v-else>
+        <el-button
+          v-if="!pending && !preview"
+          type="primary"
+          :loading="busy"
+          :disabled="frozen || expired || !values().length"
+          @click="analyze"
+        >
+          分析变更
+        </el-button>
+        <el-button
+          v-if="!pending && preview && !preview.no_change"
+          type="primary"
+          :loading="busy"
+          :disabled="frozen || expired"
+          @click="submitInstall"
+        >
+          确认安装
+        </el-button>
+      </template>
     </template>
   </el-dialog>
 </template>
 
 <script>
-import { newOperationId, startPluginOperation } from '@/utils/plugin-operation'
+import { newOperationId, reasonText, startPluginOperation } from '@/utils/plugin-operation'
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restart-network'
 
 const storageKey = 'zhenxun_manual_dependency_operation'
 
 export default {
   name: 'ManualDependencyDialog',
-  props: { visible: Boolean, packages: { type: Array, default: () => [] }, componentKey: { type: String, default: '' }, operationIds: { type: Array, default: () => [] } },
-  data: () => ({ action: 'install', input: '', preview: null, result: null, error: '', busy: false, confirmSource: false, operationId: '', trackedIds: [], operationMissing: false, expired: false, frozen: isBusinessNetworkFrozen() }),
+  props: {
+    visible: Boolean,
+    packages: { type: Array, default: () => [] },
+    componentKey: { type: String, default: '' },
+    operationIds: { type: Array, default: () => [] },
+    initialFilter: { type: String, default: 'removable' },
+    initialMode: { type: String, default: '' },
+  },
+  data: () => ({
+    mode: 'inventory',
+    inventory: null,
+    inventoryLoading: false,
+    search: '',
+    filterType: 'removable',
+    selectedPackages: [],
+    input: '',
+    preview: null,
+    conflictBlockers: [],
+    selectedBlockers: [],
+    removeConflicts: [],
+    result: null,
+    error: '',
+    busy: false,
+    operationId: '',
+    expired: false,
+    frozen: isBusinessNetworkFrozen(),
+  }),
   computed: {
-    trackingKey() { return this.componentKey ? storageKey + ':' + this.componentKey : storageKey },
-    readyToAppend() { return this.result?.apply_mode === 'restart_pending' && this.result?.status === 'pending' },
-    pending() { return Boolean(this.operationId && !this.readyToAppend && (['preparing', 'verification_pending', 'verifying', 'recovery_required', 'attention_required', 'migration_blocked'].includes(this.result?.apply_mode) || !['completed', 'failed', 'interrupted', 'rolled_back', 'not_found'].includes(this.result?.status))) },
+    trackingKey() {
+      return this.componentKey ? `${storageKey}:${this.componentKey}` : storageKey
+    },
+    readyToAppend() {
+      return (
+        this.result?.apply_mode === 'restart_pending' &&
+        ['pending', 'completed'].includes(this.result?.status)
+      )
+    },
+    pending() {
+      return Boolean(
+        this.operationId &&
+          !this.readyToAppend &&
+          (['preparing', 'verification_pending', 'verifying', 'recovery_required', 'attention_required'].includes(
+            this.result?.apply_mode
+          ) ||
+            !['completed', 'failed', 'interrupted', 'rolled_back', 'not_found'].includes(
+              this.result?.status
+            ))
+      )
+    },
+    filteredItems() {
+      const items = this.inventory?.items || []
+      const kw = this.search.trim().toLowerCase()
+      return items.filter(item => {
+        if (this.filterType === 'removable' && !item.removable) return false
+        if (this.filterType === 'unreferenced' && item.risk !== 'unreferenced') return false
+        if (this.filterType === 'in_use_warning' && item.risk !== 'in_use_warning') return false
+        if (this.filterType === 'dev_only' && item.risk !== 'dev_only') return false
+        if (this.filterType === 'layer' && item.location === 'base') return false
+        if (this.filterType === 'has_conflict' && !(item.tags || []).includes('has_conflict')) return false
+        if (!kw) return true
+        const haystack = [
+          item.name,
+          item.version,
+          ...(item.modules || []),
+          ...Object.keys(item.imported_by || {}),
+          ...Object.values(item.imported_by || {}),
+          ...(item.dependents || []),
+        ]
+          .join(' ')
+          .toLowerCase()
+        return haystack.includes(kw)
+      })
+    },
+    visibleRemovableNames() {
+      return this.filteredItems.filter(item => item.removable).map(item => item.name)
+    },
     resultMessage() {
-      if (this.result?.reason_codes?.includes('declaration_updated')) return '托管声明已保存，依赖未改变，无需重启。'
-      const messages = { restart_pending: '已加入待重启变更，可继续准备其他组件，最后手动重启一次统一生效。', preparing: '正在准备依赖，请等待任务结果。', applied: '启动验证通过，依赖已生效。', no_change: '依赖和托管声明无需变更。', rolled_back: '依赖操作失败或已撤销，原环境已恢复。', recovery_required: '回滚尚未确认，请保留任务记录并处理诊断。', failed: '本项依赖准备失败；此前已准备的变更保留，请查看任务状态。' }
-      return messages[this.result?.apply_mode] || '操作结果待核对，请刷新任务状态。'
+      if (this.result?.reason_codes?.includes('declaration_updated')) {
+        return '托管声明已保存，依赖未改变，无需重启。'
+      }
+      if ((this.result?.base_uninstalled || []).length && this.result?.status === 'completed') {
+        return `已从基础环境卸载：${this.result.base_uninstalled.join('、')}，重启后完全生效。`
+      }
+      const messages = {
+        restart_pending: '变更已准备就绪，重启后验证并生效。',
+        preparing: '正在处理依赖变更，请稍候。',
+        applied: '依赖变更已生效。',
+        no_change: '依赖及声明无需变更。',
+        rolled_back: '操作已撤销或回滚，原环境保持不变。',
+        recovery_required: '回滚尚未确认，请查看诊断信息。',
+        failed: '本次依赖操作失败，当前环境未切换。',
+      }
+      return messages[this.result?.apply_mode] || '操作结果待核对，请刷新状态。'
     },
   },
   created() {
-    this.epoch = 0; this.readEpoch = 0; this.requests = new Set()
-    this.onVisibility = () => { if (document.hidden) this.pause(); else if (this.visible) this.resume() }
-    this.onExpired = () => { this.expired = true; this.pause(); this.error = '登录已过期；已提交任务继续执行，请重新登录后查看。' }
+    this.epoch = 0
+    this.readEpoch = 0
+    this.requests = new Set()
+    this.onVisibility = () => {
+      if (document.hidden) this.pause()
+      else if (this.visible) this.resume()
+    }
+    this.onExpired = () => {
+      this.expired = true
+      this.pause()
+      this.error = '登录已过期，请重新登录后查看。'
+    }
     document.addEventListener('visibilitychange', this.onVisibility)
     window.addEventListener('zhenxun-auth-expired', this.onExpired)
-    this.unsubscribe = onBusinessNetworkChange(value => { this.frozen = value; if (value) this.pause(); else if (this.visible) this.resume() })
+    this.unsubscribe = onBusinessNetworkChange(value => {
+      this.frozen = value
+      if (value) this.pause()
+      else if (this.visible) this.resume()
+    })
   },
-  beforeDestroy() { this.pause(); this.unsubscribe?.(); document.removeEventListener('visibilitychange', this.onVisibility); window.removeEventListener('zhenxun-auth-expired', this.onExpired) },
-  mounted() { if (this.visible) this.open() },
+  beforeDestroy() {
+    this.pause()
+    this.unsubscribe?.()
+    document.removeEventListener('visibilitychange', this.onVisibility)
+    window.removeEventListener('zhenxun-auth-expired', this.onExpired)
+  },
+  mounted() {
+    if (this.visible) this.open()
+  },
   watch: {
-    visible(value) { if (value) this.open(); else this.pause() },
-    componentKey() { this.pause(); this.operationId = ''; this.result = null; this.preview = null; if (this.visible) this.open() },
-    operationIds() { this.mergeTrackedIds(this.operationIds) },
+    visible(value) {
+      if (value) this.open()
+      else this.pause()
+    },
+    componentKey() {
+      this.pause()
+      this.operationId = ''
+      this.result = null
+      this.preview = null
+      if (this.visible) this.open()
+    },
   },
   methods: {
+    riskLabel(risk) {
+      return (
+        {
+          protected: '核心受保护',
+          in_use_warning: '使用中',
+          dev_only: '开发组',
+          unreferenced: '未检测到引用',
+        }[risk] || risk
+      )
+    },
+    riskTagType(risk) {
+      return (
+        {
+          protected: 'info',
+          in_use_warning: 'warning',
+          dev_only: '',
+          unreferenced: 'success',
+        }[risk] || 'info'
+      )
+    },
+    locationLabel(location) {
+      return { base: '基础环境', layer: '依赖层', both: '双层' }[location] || location
+    },
+    usageSummary(item) {
+      const parts = []
+      const imported = Object.entries(item.imported_by || {})
+      if (imported.length) {
+        parts.push(
+          '源码导入：' +
+            imported
+              .slice(0, 3)
+              .map(([mod, file]) => `${mod} (${file})`)
+              .join('、')
+        )
+      }
+      if ((item.loaded_modules || []).length) {
+        parts.push('已加载：' + item.loaded_modules.slice(0, 4).join('、'))
+      }
+      if ((item.dependents || []).length) {
+        parts.push('被依赖：' + item.dependents.slice(0, 4).join('、'))
+      }
+      return parts.join(' ｜ ')
+    },
     async open() {
-      this.pause(); this.preview = null; this.error = ''
-      const epoch = this.epoch
-      let saved = []
-      try { saved = JSON.parse(sessionStorage.getItem(this.trackingKey + ':history') || '[]') } catch (_) { saved = [] }
-      this.trackedIds = []
-      this.mergeTrackedIds([...(Array.isArray(saved) ? saved : []), ...this.operationIds])
+      this.pause()
+      this.preview = null
+      this.error = ''
+      this.conflictBlockers = []
+      this.selectedBlockers = []
+      this.removeConflicts = []
+      this.selectedPackages = []
+      this.filterType = this.initialFilter || 'removable'
+      this.mode = this.initialMode || (this.packages.length ? 'install' : 'inventory')
       this.operationId = sessionStorage.getItem(this.trackingKey) || this.operationIds[this.operationIds.length - 1] || ''
       this.result = null
-      if (this.operationId) { this.mergeTrackedIds([this.operationId]); await this.refreshOperation() }
-      if (epoch === this.epoch && this.visible && this.packages.length && !this.pending) { this.action = 'install'; this.input = this.packages.join('\n') }
+      const epoch = this.epoch
+      if (this.operationId) {
+        await this.refreshOperation()
+      }
+      if (epoch === this.epoch && this.visible) {
+        if (this.packages.length && !this.pending) {
+          this.input = this.packages.join('\n')
+        }
+        await this.loadInventory()
+      }
     },
-    mergeTrackedIds(ids) {
-      this.trackedIds = [...new Set([...this.trackedIds, ...ids.filter(id => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id))])].slice(-100)
-      sessionStorage.setItem(this.trackingKey + ':history', JSON.stringify(this.trackedIds))
+    async loadInventory() {
+      if (this.frozen || this.expired) return
+      const epoch = this.epoch
+      this.inventoryLoading = true
+      try {
+        const data = await this.request('get', '/plugin/dependencies/inventory')
+        if (epoch === this.epoch) {
+          this.inventory = data
+          const valid = new Set((data.items || []).filter(x => x.removable).map(x => x.name))
+          this.selectedPackages = this.selectedPackages.filter(name => valid.has(name))
+        }
+      } catch (error) {
+        if (epoch === this.epoch) this.error = this.diagnostic(error)
+      } finally {
+        if (epoch === this.epoch) this.inventoryLoading = false
+      }
     },
-    async trackOperation(id) {
-      if (this.busy || this.frozen || this.expired) return
-      this.pause(); this.operationId = id; this.result = null; this.preview = null; this.error = ''; this.operationMissing = false
-      sessionStorage.setItem(this.trackingKey, id)
-      await this.refreshOperation()
-    },
-    prepareNext() {
-      if (!this.readyToAppend || this.busy || this.frozen || this.expired) return
-      this.pause(); this.operationId = ''; this.result = null; this.preview = null; this.error = ''; this.input = ''
-      sessionStorage.removeItem(this.trackingKey)
+    selectAllVisible() {
+      const merged = new Set([...this.selectedPackages, ...this.visibleRemovableNames])
+      this.selectedPackages = Array.from(merged)
     },
     notifyChange() {
       this.$emit('changed')
-      this.$store.dispatch('restartStatus/refresh', { request: config => this.getRequest(this.$root.prefix + '/system/restart/status', {}, config), alive: () => this.visible && !this.expired && !this.frozen, force: true }).catch(() => undefined)
+      this.$store
+        .dispatch('restartStatus/refresh', {
+          request: config => this.getRequest(this.$root.prefix + '/system/restart/status', {}, config),
+          alive: () => this.visible && !this.expired && !this.frozen,
+          force: true,
+        })
+        .catch(() => undefined)
     },
-    pause() { this.epoch++; clearTimeout(this.timer); clearTimeout(this.analysisTimer); for (const controller of this.requests) controller.abort(); this.requests.clear(); this.busy = false },
-    resume() { if (!this.expired && !this.frozen && !document.hidden && this.operationId) this.refreshOperation() },
-    close() { this.$emit('update:visible', false) },
-    invalidate() { if (!this.pending) this.pause(); this.preview = null; this.error = ''; if (!this.pending && this.result?.status !== 'not_found') { this.operationId = ''; this.result = null; sessionStorage.removeItem(this.trackingKey) } if (this.values().length && !this.pending) this.analysisTimer = setTimeout(() => this.analyze(), 650) },
-    reanalyzeMissing() { if (!this.operationMissing || this.busy) return; this.preview = null; this.result = { status: 'not_found' }; this.error = '服务端尚未找到此操作。可以重新分析，后续提交仍使用原操作编号，避免重复执行。' },
-    values() { return this.input.split(/\n/).map(item => item.trim()).filter(Boolean) },
+    pause() {
+      this.epoch++
+      clearTimeout(this.timer)
+      clearTimeout(this.analysisTimer)
+      for (const controller of this.requests) controller.abort()
+      this.requests.clear()
+      this.busy = false
+    },
+    resume() {
+      if (!this.expired && !this.frozen && !document.hidden && this.operationId) {
+        this.refreshOperation()
+      }
+    },
+    close() {
+      this.$emit('update:visible', false)
+    },
+    invalidate() {
+      if (!this.pending) this.pause()
+      this.preview = null
+      this.error = ''
+      this.conflictBlockers = []
+      this.selectedBlockers = []
+      this.removeConflicts = []
+      if (!this.pending && this.result?.status !== 'not_found') {
+        this.operationId = ''
+        this.result = null
+        sessionStorage.removeItem(this.trackingKey)
+      }
+    },
+    values() {
+      return this.input
+        .split(/\n/)
+        .map(item => item.trim())
+        .filter(Boolean)
+    },
     diagnostic(error) {
       const body = error?.response?.data || error || {}
       const detail = body.detail || body.details
       const code = typeof detail === 'string' ? detail : detail?.code || body.info || body.message
-      if (code === 'orm_dependency_console_required') return 'WebUI 不更改已安装的 ORM 包（nonebot-plugin-orm、SQLAlchemy、Alembic），请在控制台安装或调整后重新分析（orm_dependency_console_required）' + (detail?.issues ? '：' + JSON.stringify(detail.issues) : '')
-      if (code === 'dependency_source_metadata_unavailable') return '源码包缺少可静态读取的依赖元数据。请提供 Wheel 或在控制台安装后重新分析；预览不会执行构建代码。'
-      const messages = { dependency_not_managed: '此包未被手动托管，不能从这里卸载基础环境或其他插件的依赖', environment_analysis_stale: '环境或待处理事务已变化，请重新分析', dependency_transaction_pending: '有依赖事务正在验证或等待处理', plugin_operation_in_progress: '另一项插件操作正在执行', dependency_resolution_failed: '依赖版本无法同时满足，请查看具体包要求', dependency_layer_build_failed: '候选依赖安装失败，当前环境未切换', dependency_environment_repair_required: '现有依赖层需要先修复', dependency_operation_interrupted: '依赖准备已中断，当前环境未切换', plugin_operation_not_found: '尚未找到此操作，请先刷新任务状态', dependency_repair_requires_launcher: '需通过 launcher（uv run zx）启动后才能准备依赖' }
-      return [messages[code] ? `${messages[code]}（${code}）` : code || '依赖请求失败', detail?.stage ? `阶段：${detail.stage}` : '', detail?.diagnostic || detail?.message, detail?.issues ? JSON.stringify(detail.issues) : ''].filter(Boolean).join('；')
+      const blockers = detail?.conflict_blockers || detail?.issues?.conflict_blockers
+      if (Array.isArray(blockers) && blockers.length) {
+        this.conflictBlockers = blockers
+        this.selectedBlockers = blockers.filter(item => item.risk === 'unreferenced').map(item => item.name)
+      }
+      const label = reasonText(code)
+      return [label || '依赖操作失败', detail?.diagnostic && detail.diagnostic !== code ? detail.diagnostic : '']
+        .filter(Boolean)
+        .join('：')
     },
     async request(method, path, data) {
-      const controller = new AbortController(); this.requests.add(controller)
+      const controller = new AbortController()
+      this.requests.add(controller)
       try {
-        const response = await this[{ post: 'postRequest', get: 'getRequest', delete: 'deleteRequest' }[method]](`${this.$root.prefix}${path}`, data || {}, { signal: controller.signal, suppressErrorToast: true })
+        const fn = { post: 'postRequest', get: 'getRequest', delete: 'deleteRequest' }[method]
+        const response = await this[fn](`${this.$root.prefix}${path}`, data || {}, {
+          signal: controller.signal,
+          suppressErrorToast: true,
+        })
         if (!response?.suc) throw response || new Error('无效响应')
         return response.data
-      } finally { this.requests.delete(controller) }
+      } finally {
+        this.requests.delete(controller)
+      }
+    },
+    async confirmUninstallSelected() {
+      if (!this.selectedPackages.length || this.busy || this.pending) return
+      const byName = new Map((this.inventory?.items || []).map(item => [item.name, item]))
+      const selectedItems = this.selectedPackages.map(name => byName.get(name)).filter(Boolean)
+      const inUse = selectedItems.filter(item => item.risk === 'in_use_warning')
+      const baseCount = selectedItems.filter(item => item.location === 'base' || item.location === 'both').length
+      const lines = [`确认卸载选中的 ${selectedItems.length} 个非核心包？`]
+      if (baseCount) lines.push(`其中 ${baseCount} 个位于基础环境，卸载后需重启 Bot 完全生效。`)
+      if (inUse.length) {
+        lines.push(
+          `风险提示：以下 ${inUse.length} 个包当前检测到仍被插件使用，强制卸载可能导致对应插件不可用：`
+        )
+        for (const item of inUse.slice(0, 6)) {
+          lines.push(`• ${item.name}（${this.usageSummary(item) || '活跃依赖'}）`)
+        }
+      }
+      try {
+        await this.$confirm(lines.join('\n'), inUse.length ? '风险确认：卸载使用中的非核心包' : '确认卸载非核心包', {
+          type: inUse.length ? 'warning' : 'info',
+          confirmButtonText: inUse.length ? '确认强制卸载' : '确认卸载',
+          cancelButtonText: '取消',
+          customClass: 'dep-confirm-box',
+        })
+      } catch (_) {
+        return
+      }
+      await this.executeOperation('uninstall', [...this.selectedPackages])
     },
     async analyze() {
       clearTimeout(this.analysisTimer)
       if (this.busy || this.pending || this.frozen || this.expired) return
-      if (!this.values().length) { this.error = '请输入包名'; return }
-      if (this.operationId && this.result?.status !== 'not_found') { this.operationId = ''; this.result = null; sessionStorage.removeItem(this.trackingKey) }
-      const epoch = ++this.epoch; this.busy = true; this.error = ''
-      try { const result = await this.request('post', '/plugin/dependencies/preview', { dependencies: this.values(), handle_type: this.action }); if (epoch === this.epoch) this.preview = result }
-      catch (error) { if (epoch === this.epoch) this.error = this.diagnostic(error) }
-      finally { if (epoch === this.epoch) this.busy = false }
-    },
-    async submit() {
-      if (this.busy || this.pending || !this.preview || this.frozen || this.expired) return
-      if (!this.operationId) this.operationId = newOperationId()
-      sessionStorage.setItem(this.trackingKey, this.operationId); this.mergeTrackedIds([this.operationId])
-      const epoch = ++this.epoch; this.busy = true; this.error = ''; this.operationMissing = false; this.result = { status: 'running', apply_mode: 'preparing' }
+      if (!this.values().length) {
+        this.error = '请输入至少一个包名'
+        return
+      }
+      const epoch = ++this.epoch
+      this.busy = true
+      this.error = ''
+      this.conflictBlockers = []
       try {
-        const result = await this.request('post', '/plugin/install_dependencies', { dependencies: this.values(), handle_type: this.action, preview_id: this.preview.preview_id, expected_fingerprint: this.preview.fingerprint, operation_id: this.operationId, confirmed: true, confirm_source_build: Boolean(this.preview.source_build_required), summary_revision: this.preview.summary_revision })
-        if (epoch !== this.epoch) return
-        this.result = result; this.preview = null
-        this.notifyChange()
+        const result = await this.request('post', '/plugin/dependencies/preview', {
+          dependencies: this.values(),
+          handle_type: 'install',
+          remove_conflicts: this.removeConflicts,
+        })
+        if (epoch === this.epoch) this.preview = result
       } catch (error) {
-        if (epoch !== this.epoch) return
-        if (error?.info === 'environment_analysis_stale' && !this.retryingPreview) {
-          this.retryingPreview = true
-          try {
-            const previous = this.preview?.summary_revision
-            const refreshed = await this.request('post', '/plugin/dependencies/preview', { dependencies: this.values(), handle_type: this.action })
-            if (epoch !== this.epoch) return
-            this.preview = refreshed; this.result = null; this.busy = false
-            if (previous && previous === refreshed.summary_revision) { await this.submit(); return }
-            this.operationId = ''; sessionStorage.removeItem(this.trackingKey); this.error = '环境已变化，摘要已更新；请核对差异后确认。'; return
-          } catch (refreshError) { if (epoch === this.epoch) this.error = this.diagnostic(refreshError) }
-          finally { this.retryingPreview = false }
+        if (epoch === this.epoch) this.error = this.diagnostic(error)
+      } finally {
+        if (epoch === this.epoch) this.busy = false
+      }
+    },
+    async retryWithRemovedConflicts() {
+      if (!this.selectedBlockers.length || this.busy) return
+      const byName = new Map(this.conflictBlockers.map(item => [item.name, item]))
+      const inUse = this.selectedBlockers.map(name => byName.get(name)).filter(item => item && item.risk === 'in_use_warning')
+      if (inUse.length) {
+        try {
+          await this.$confirm(
+            `选中的冲突包中包含正在使用的包：${inUse.map(i => i.name).join('、')}，卸载后对应插件可能失效。是否继续？`,
+            '确认移除冲突包',
+            { type: 'warning', confirmButtonText: '继续移除并分析', cancelButtonText: '取消' }
+          )
+        } catch (_) {
           return
         }
-        if (error?.info === 'plugin_operation_input_changed') { this.preview = null; this.error = '原操作已被接受，继续查询原任务；本次输入未重复提交。'; await this.refreshOperation(); return }
-        if (error?.suc === false && ['dependency_preview_required', 'dependency_confirmation_required', 'environment_analysis_stale', 'dependency_transaction_pending', 'plugin_operation_in_progress', 'source_build_confirmation_required', 'dependency_repair_requires_launcher'].includes(error.info)) {
-          this.result = { status: 'failed', apply_mode: 'failed' }; this.preview = null
-          this.operationId = ''; sessionStorage.removeItem(this.trackingKey); this.error = this.diagnostic(error); return
+      }
+      this.removeConflicts = [...this.selectedBlockers]
+      this.conflictBlockers = []
+      await this.analyze()
+    },
+    async submitInstall() {
+      if (this.busy || this.pending || !this.preview || this.frozen || this.expired) return
+      await this.executeOperation('install', this.values(), {
+        preview_id: this.preview.preview_id,
+        expected_fingerprint: this.preview.fingerprint,
+        summary_revision: this.preview.summary_revision,
+        remove_conflicts: this.removeConflicts,
+      })
+    },
+    async executeOperation(handleType, dependencies, extra = {}) {
+      this.operationId = newOperationId()
+      sessionStorage.setItem(this.trackingKey, this.operationId)
+      const epoch = ++this.epoch
+      this.busy = true
+      this.error = ''
+      this.result = { status: 'running', apply_mode: 'preparing' }
+      try {
+        const result = await this.request('post', '/plugin/install_dependencies', {
+          dependencies,
+          handle_type: handleType,
+          operation_id: this.operationId,
+          confirmed: true,
+          confirm_source_build: true,
+          ...extra,
+        })
+        if (epoch !== this.epoch) return
+        this.result = result
+        this.preview = null
+        this.conflictBlockers = []
+        this.removeConflicts = []
+        if (handleType === 'uninstall') {
+          this.selectedPackages = []
         }
-        this.error = `${this.diagnostic(error)}；请查询原操作状态，不要重复提交。`
-        await this.refreshOperation()
-      } finally { if (epoch === this.epoch) this.busy = false }
+        this.notifyChange()
+        await this.loadInventory()
+      } catch (error) {
+        if (epoch !== this.epoch) return
+        this.result = null
+        this.operationId = ''
+        sessionStorage.removeItem(this.trackingKey)
+        this.error = this.diagnostic(error)
+      } finally {
+        if (epoch === this.epoch) this.busy = false
+      }
     },
     async refreshOperation() {
       clearTimeout(this.timer)
@@ -178,44 +691,330 @@ export default {
       try {
         const record = await this.request('get', `/store/operations/${this.operationId}`)
         if (epoch !== this.epoch || readEpoch !== this.readEpoch) return
-        this.operationMissing = false
         const changed = this.result?.status !== record.status || this.result?.apply_mode !== record.result?.apply_mode
         this.result = { ...record.result, status: record.status }
         if (changed) this.notifyChange()
         if (this.result.diagnostic) this.error = this.result.diagnostic
         if (record.status === 'running') this.timer = setTimeout(() => this.refreshOperation(), 1000)
-      } catch (error) { if (epoch === this.epoch && readEpoch === this.readEpoch) { this.operationMissing = error?.info === 'plugin_operation_not_found'; this.error = this.diagnostic(error) } }
+      } catch (error) {
+        if (epoch === this.epoch && readEpoch === this.readEpoch) {
+          if (error?.info === 'plugin_operation_not_found') {
+            this.operationId = ''
+            sessionStorage.removeItem(this.trackingKey)
+          } else {
+            this.error = this.diagnostic(error)
+          }
+        }
+      }
     },
     async cancelOperation() {
       if (this.busy || this.frozen || this.expired || !this.operationId) return
       const identity = this.operationId
-      try { await this.$confirm('将撤销本次待重启操作及其后依赖它的操作，或清除对应的失败事务记录。已生效的环境保持不变。', '确认处理依赖事务', { type: 'warning', confirmButtonText: '确认', cancelButtonText: '保留' }) }
-      catch (_) { return }
-      if (this.frozen || this.expired || identity !== this.operationId) return
-      const epoch = ++this.epoch; this.busy = true; this.error = ''
+      try {
+        await this.$confirm('将撤销本次待重启的依赖变更，已生效的环境保持不变。', '撤销待重启操作', {
+          type: 'warning',
+          confirmButtonText: '确认撤销',
+          cancelButtonText: '保留',
+        })
+      } catch (_) {
+        return
+      }
+      const epoch = ++this.epoch
+      this.busy = true
+      this.error = ''
       try {
         await this.request('delete', `/store/transactions/pending/${identity}`)
         if (epoch !== this.epoch) return
         this.preview = null
         await this.refreshOperation()
         this.notifyChange()
-      } catch (error) { if (epoch === this.epoch) this.error = this.diagnostic(error) }
-      finally { if (epoch === this.epoch) this.busy = false }
+      } catch (error) {
+        if (epoch === this.epoch) this.error = this.diagnostic(error)
+      } finally {
+        if (epoch === this.epoch) this.busy = false
+      }
     },
     showOperation() {
       if (!this.operationId || this.$store.state.pluginOperation.active) return
-      const operationId = startPluginOperation(this.$store, { operationId: this.operationId, action: this.action, pluginName: '手动依赖', store: 'nonebot' })
-      this.$store.commit('FINISH_PLUGIN_OPERATION', { operationId, status: 'pending', title: '依赖事务等待重启', message: '候选环境已准备，重启并通过启动验证后生效。', applyMode: 'restart_pending', restartAvailable: this.result.restart_available, accessUrls: this.result.access_urls || [], accessTargets: this.result.access_targets || [] })
+      const operationId = startPluginOperation(this.$store, {
+        operationId: this.operationId,
+        action: this.mode === 'inventory' ? 'uninstall' : 'install',
+        pluginName: '依赖管理',
+        store: 'nonebot',
+      })
+      this.$store.commit('FINISH_PLUGIN_OPERATION', {
+        operationId,
+        status: 'pending',
+        title: '依赖变更等待重启',
+        message: '重启并通过启动验证后生效。',
+        applyMode: 'restart_pending',
+        restartAvailable: this.result?.restart_available,
+        accessUrls: this.result?.access_urls || [],
+        accessTargets: this.result?.access_targets || [],
+      })
     },
   },
 }
 </script>
 
 <style scoped>
-.el-radio-group, .el-textarea, .el-alert { margin-bottom: 16px; }
-.operation-history { width: 100%; margin-bottom: 12px; }
-.dependency-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 8px 0; }
-p, code, .dependency-result { overflow-wrap: anywhere; white-space: pre-wrap; }
-::v-deep .el-dialog__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-::v-deep .el-checkbox__label { white-space: normal; }
+.dep-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dep-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dep-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--bg-color);
+  color: var(--text-color-secondary);
+  border: 1px solid var(--border-color-light);
+}
+
+.dep-pill.is-core {
+  color: var(--info-color);
+}
+
+.dep-pill.is-warn {
+  color: var(--warning-color);
+}
+
+.dep-pill.is-clean {
+  color: var(--success-color);
+}
+
+.dep-alert {
+  margin-bottom: 12px;
+}
+
+.inventory-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.toolbar-search {
+  flex: 1 1 220px;
+}
+
+.toolbar-filter {
+  flex: 0 1 220px;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 8px;
+  font-size: 12px;
+  color: var(--text-color-secondary);
+}
+
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pkg-list {
+  max-height: min(420px, 52vh);
+  overflow-y: auto;
+  border: 1px solid var(--border-color-light);
+  border-radius: 12px;
+  background: var(--bg-color);
+}
+
+.pkg-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--text-color-secondary);
+  font-size: 13px;
+}
+
+.pkg-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-color-light);
+  background: var(--bg-color-secondary);
+  transition: background-color 0.15s ease;
+}
+
+.pkg-row:last-child {
+  border-bottom: none;
+}
+
+.pkg-row:hover {
+  background: var(--bg-color-hover);
+}
+
+.pkg-row.is-selected {
+  background: var(--palette-tint);
+}
+
+.pkg-row.is-core {
+  opacity: 0.78;
+}
+
+.pkg-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pkg-check {
+  margin-right: 0;
+}
+
+.pkg-name {
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.pkg-ver {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--text-color-secondary);
+}
+
+.pkg-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pkg-usage {
+  margin-top: 6px;
+  padding-left: 24px;
+  font-size: 12px;
+  color: var(--text-color-secondary);
+  overflow-wrap: anywhere;
+}
+
+.conflict-panel {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-color);
+}
+
+.conflict-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--text-color);
+}
+
+.conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.conflict-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-color-secondary);
+  border: 1px solid var(--border-color-light);
+}
+
+.preview-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color-light);
+}
+
+.dependency-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--border-color-light);
+}
+
+.dependency-row:last-of-type {
+  border-bottom: none;
+}
+
+.preview-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-color-secondary);
+}
+
+.impact-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-color-secondary);
+  border: 1px solid var(--el-color-warning);
+  font-size: 12px;
+  color: var(--warning-color);
+}
+
+.impact-row {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-color);
+}
+
+.dep-result-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color-light);
+}
+
+.dependency-result {
+  margin: 0;
+  color: var(--text-color);
+  overflow-wrap: anywhere;
+}
+
+.op-id {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-color-secondary);
+}
+
+::v-deep .el-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+::v-deep .el-checkbox__label {
+  white-space: normal;
+}
 </style>

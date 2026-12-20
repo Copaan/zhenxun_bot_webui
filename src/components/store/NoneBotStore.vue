@@ -37,9 +37,6 @@
       Registry 数据：{{ formatTime(registryMeta.fetched_at) }}
       <el-tag v-if="registryMeta.stale" size="mini" type="warning" effect="plain">离线缓存</el-tag>
       <el-tag v-else-if="registryMeta.cached" size="mini" type="info" effect="plain">缓存</el-tag>
-      <el-tag v-if="registryMeta.invalid_entries" size="mini" type="warning" effect="plain">
-        已隔离 {{ registryMeta.invalid_entries }} 条异常数据
-      </el-tag>
     </div>
 
     <el-alert v-if="registryMeta.unavailable" title="远端目录暂不可用，仍可管理和卸载本地托管插件。" type="warning" :closable="false" />
@@ -51,7 +48,7 @@
       <div><strong>基础环境修复已准备，等待手动重启</strong></div>
       <el-button :disabled="readsPaused || authExpired || repairing" @click="cancelPreparedRepair">撤销待执行修复</el-button>
     </div>
-    <div v-if="environment" class="environment-status" :class="`is-${environmentTone}`">
+    <div v-if="environment && (coreSummary.status !== 'healthy' || environment.repairable)" class="environment-status" :class="`is-${environmentTone}`">
       <i :class="environmentIcon"></i>
       <div>
         <strong>{{ environmentTitle }}</strong>
@@ -269,6 +266,35 @@
                   </div>
                 </div>
               </div>
+              <div v-if="analysisConflictBlockers.length" class="store-conflict-panel">
+                <div class="store-conflict-head">
+                  <strong>检测到可卸载的非核心冲突包（{{ analysisConflictBlockers.length }}）</strong>
+                </div>
+                <div v-for="blocker in analysisConflictBlockers" :key="blocker.name" class="store-conflict-item">
+                  <el-checkbox v-model="selectedConflictBlockers" :label="blocker.name">
+                    <code>{{ blocker.name }}</code>
+                    <span class="store-conflict-ver">{{ blocker.version }}</span>
+                  </el-checkbox>
+                  <div class="store-conflict-tags">
+                    <el-tag size="mini" :type="blocker.risk === 'unreferenced' ? 'success' : 'warning'" effect="plain">
+                      {{ blocker.risk === 'unreferenced' ? '未检测到引用' : blocker.risk === 'dev_only' ? '开发组' : '使用中' }}
+                    </el-tag>
+                    <el-tag size="mini" type="info" effect="plain">
+                      {{ blocker.location === 'layer' ? '依赖层' : blocker.location === 'both' ? '双层' : '基础环境' }}
+                    </el-tag>
+                  </div>
+                  <div v-if="blockerUsageText(blocker)" class="store-conflict-usage">{{ blockerUsageText(blocker) }}</div>
+                </div>
+                <el-button
+                  type="warning"
+                  size="small"
+                  :loading="uninstallingBlockers"
+                  :disabled="!selectedConflictBlockers.length || readsPaused || authExpired"
+                  @click="uninstallConflictBlockersAndRetry"
+                >
+                  卸载选中冲突包并重新分析（{{ selectedConflictBlockers.length }}）
+                </el-button>
+              </div>
               <el-button v-if="analysis.environment && analysis.environment.repairable" type="warning" plain icon="el-icon-refresh" :loading="repairing" @click="repairEnvironment">预览依赖修复</el-button>
               <el-button v-if="(analysis.blocked_reasons || []).some(reason => reason.code === 'dependency_source_metadata_unavailable')" type="warning" plain icon="el-icon-cpu" @click="startAnalysis(analysis.action, analysisPlugin, analysis.prefer_existing !== false, true)">允许源码构建并重新分析</el-button>
             </el-alert>
@@ -312,7 +338,7 @@
                 <p>将在临时目录构建，失败不改动当前环境；成功后需重启验证。</p>
               </el-alert>
               <el-alert v-if="analysis.plan.database_migration_possible" title="插件可能包含数据库迁移" type="warning" :closable="false" show-icon>
-                <p v-if="analysis.plan.database_type === 'external'">外部数据库仅检查不自动迁移，未完成将保留旧版本。</p>
+                <p v-if="analysis.plan.database_type === 'external'">重启时将执行插件数据库迁移，建议先导出备份。</p>
                 <p v-else>重启时自动备份 SQLite 并执行迁移，失败自动恢复。</p>
               </el-alert>
 
@@ -323,10 +349,6 @@
               <el-alert v-else title="需要重启生效" type="info" :closable="false" show-icon>
                 <p>准备完成后需重启生效；若插件因缺配置加载失败，将跳过并提示原因。</p>
               </el-alert>
-
-              <div class="confirmations">
-                <p>已安装的 ORM 包版本不变；缺少的新 ORM 包将随依赖安装。</p>
-              </div>
             </template>
           </template>
         </template>
@@ -367,7 +389,7 @@
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restart-network'
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { apiErrorDetail } from "@/utils/api-error"
-import { clearPluginOperation, pluginOperationResult, reasonLabels, reasonText, startPluginOperation } from "@/utils/plugin-operation"
+import { clearPluginOperation, newOperationId, pluginOperationResult, reasonLabels, reasonText, startPluginOperation } from "@/utils/plugin-operation"
 import { paletteAsset } from "@/utils/workspaces"
 import { focusAction } from "@/utils/panel-focus"
 
@@ -386,6 +408,7 @@ export default {
       transactionAction: "", retrySummary: null, retryingSummary: false,
       detailVisible: false, detailLoading: false, detail: null,
       environment: null, repairing: false, repairVisible: false, repairPreview: null, repairSelected: [], repairError: "",
+      selectedConflictBlockers: [], uninstallingBlockers: false,
       pluginLoadInFlight: false, queuedPluginLoad: null, componentDestroyed: false, routeActionConsumed: false,
       readsPaused: false, readEpoch: 0, analysisEpoch: 0, detailEpoch: 0, repairEpoch: 0, repairSubmitting: false, authExpired: false,
     }
@@ -436,8 +459,24 @@ export default {
     applyButtonLabel() {
       return { install: "安装插件", update: "更新插件", uninstall: "卸载插件" }[this.analysis?.action] || "应用"
     },
+    analysisConflictBlockers() {
+      const seen = new Map()
+      for (const reason of this.analysis?.blocked_reasons || []) {
+        const list = reason?.details?.conflict_blockers
+        if (!Array.isArray(list)) continue
+        for (const item of list) {
+          if (item?.name && item.removable && !seen.has(item.name)) {
+            seen.set(item.name, item)
+          }
+        }
+      }
+      return Array.from(seen.values())
+    },
   },
   watch: {
+    analysisConflictBlockers(list) {
+      this.selectedConflictBlockers = (list || []).filter((item) => item.risk === "unreferenced").map((item) => item.name)
+    },
     analysisVisible(value) { if (!value) { this.analysisEpoch++; clearTimeout(this.analysisTimer); this.analysisLoading = false } },
     detailVisible(value) { if (!value) { this.detailEpoch++; this.detailLoading = false } },
     repairVisible(value) { if (!value && !this.repairSubmitting) { this.repairEpoch++; this.repairing = false } },
@@ -635,7 +674,7 @@ export default {
       finally { if (epoch === this.detailEpoch) this.detailLoading = false }
     },
     openHomepage(url) { window.open(url, "_blank", "noopener,noreferrer") },
-    async startAnalysis(action, plugin, preferExisting = true, allowSourceBuild = false) {
+    async startAnalysis(action, plugin, preferExisting = true, allowSourceBuild = true) {
       if (this.readsPaused || this.componentDestroyed) return
       const epoch = ++this.analysisEpoch
       if (this.$store.state.pluginOperation.active) { this.$message.warning("已有插件操作正在进行，请等待完成。"); return }
@@ -788,6 +827,60 @@ export default {
         this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, status: "error", title: `插件${labels[action]}失败`, message: apiErrorDetail(error, "操作失败") })
       } finally { this.applying = false }
     },
+    blockerUsageText(item) {
+      const parts = []
+      const imported = Object.entries(item.imported_by || {})
+      if (imported.length) {
+        parts.push("源码导入：" + imported.slice(0, 2).map(([m, f]) => `${m} (${f})`).join("、"))
+      }
+      if ((item.loaded_modules || []).length) {
+        parts.push("已加载：" + item.loaded_modules.slice(0, 3).join("、"))
+      }
+      if ((item.dependents || []).length) {
+        parts.push("被依赖：" + item.dependents.slice(0, 3).join("、"))
+      }
+      return parts.join(" ｜ ")
+    },
+    async uninstallConflictBlockersAndRetry() {
+      if (!this.selectedConflictBlockers.length || this.uninstallingBlockers || !this.analysisPlugin) return
+      const byName = new Map(this.analysisConflictBlockers.map((item) => [item.name, item]))
+      const inUse = this.selectedConflictBlockers.map((n) => byName.get(n)).filter((item) => item && item.risk === "in_use_warning")
+      const lines = [`确认卸载以下 ${this.selectedConflictBlockers.length} 个非核心冲突包并重新分析？`, this.selectedConflictBlockers.join("、")]
+      if (inUse.length) {
+        lines.push(`风险提示：其中 ${inUse.map((i) => i.name).join("、")} 当前检测到被插件使用，卸载后对应插件可能失效。`)
+      }
+      try {
+        await this.$confirm(lines.join("\n"), inUse.length ? "风险确认：卸载使用中的冲突包" : "卸载冲突包并重新分析", {
+          type: "warning",
+          confirmButtonText: inUse.length ? "确认强制卸载" : "确认卸载并重分析",
+          cancelButtonText: "取消",
+        })
+      } catch (_) {
+        return
+      }
+      this.uninstallingBlockers = true
+      try {
+        const response = await this.postRequest(
+          `${this.$root.prefix}/plugin/install_dependencies`,
+          {
+            dependencies: [...this.selectedConflictBlockers],
+            handle_type: "uninstall",
+            operation_id: newOperationId(),
+            confirmed: true,
+            confirm_source_build: true,
+          },
+          { suppressErrorToast: true }
+        )
+        if (!response?.suc) throw new Error(reasonText(response?.info) || "卸载冲突包失败")
+        this.$message.success("已处理选中冲突包，正在重新分析…")
+        notifyRestartStatusChanged()
+        await this.startAnalysis(this.analysis?.action || "install", this.analysisPlugin, true, true)
+      } catch (error) {
+        this.$message.error(apiErrorDetail(error, "卸载冲突包失败"))
+      } finally {
+        this.uninstallingBlockers = false
+      }
+    },
   },
 }
 </script>
@@ -838,4 +931,10 @@ export default {
 .usage-table th { color: var(--text-color-secondary); font-weight: 500; white-space: nowrap; }
 .repair-group pre, .repair-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
 .verification-status { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.store-conflict-panel { margin-top: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); }
+.store-conflict-head { margin-bottom: 8px; font-size: 13px; }
+.store-conflict-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; margin-bottom: 6px; border-radius: 6px; background: var(--bg-color-secondary); border: 1px solid var(--border-color-light); }
+.store-conflict-ver { margin-left: 6px; font-size: 12px; color: var(--text-color-secondary); }
+.store-conflict-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.store-conflict-usage { width: 100%; padding-left: 24px; font-size: 12px; color: var(--text-color-secondary); overflow-wrap: anywhere; }
 </style>

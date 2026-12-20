@@ -284,7 +284,11 @@ export default {
           }
           response = await submit(true)
         }
-        if (!response.suc) throw new Error(response.info || `${label}失败`)
+        if (!response.suc) {
+          const err = new Error(response.info || `${label}失败`)
+          err.details = response.details
+          throw err
+        }
         const operation = storeOperationResult(response, action)
         notifyRestartStatusChanged()
         this.$store.commit("FINISH_PLUGIN_OPERATION", {
@@ -294,11 +298,15 @@ export default {
         })
         if (!this._isDestroyed) await this.loadPlugins(false)
       } catch (error) {
+        const blockers = error.details?.diagnostic?.conflict_blockers || error.details?.conflict_blockers
+        const blockerHint = Array.isArray(blockers) && blockers.length
+          ? `\n检测到可卸载的非核心冲突包：${blockers.slice(0, 6).map((b) => b.name).join("、")}，可在「插件列表 → 依赖管理」中勾选卸载后重试。`
+          : ""
         this.$store.commit("FINISH_PLUGIN_OPERATION", {
           operationId,
           status: "error",
           title: `插件${label}失败`,
-          message: reasonText(error.response?.data?.info || error.response?.data?.detail || error.message || `${label}失败`),
+          message: reasonText(error.response?.data?.info || error.response?.data?.detail || error.message || `${label}失败`) + blockerHint,
         })
       }
       finally { this.actionId = null; this.actionType = "" }

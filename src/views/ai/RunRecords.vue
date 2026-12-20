@@ -40,8 +40,9 @@
       <aside v-if="selectedId" :key="selectedId" class="call-detail" aria-label="运行详情" @keydown.esc.stop="closeRun()">
         <header>
           <strong><palette-icon name="log" />运行详情</strong>
-          <button type="button" aria-label="刷新详情" :aria-disabled="String(detailLoading)" @click="!detailLoading && loadDetail()"><palette-icon name="refresh" :size="18" /></button>
-          <button ref="close" type="button" aria-label="关闭详情" @click="closeRun()"><palette-icon name="close" /></button>
+          <button type="button" :title="copied ? '已复制' : '复制详情'" :aria-label="copied ? '已复制运行详情' : '复制运行详情'" :aria-disabled="String(!row)" @click="row && copyDetail()"><palette-icon :name="copied ? 'check' : 'copy'" :size="18" /></button>
+          <button type="button" title="刷新详情" aria-label="刷新详情" :aria-disabled="String(detailLoading)" @click="!detailLoading && loadDetail()"><palette-icon name="refresh" :size="18" /></button>
+          <button ref="close" type="button" title="关闭详情" aria-label="关闭详情" @click="closeRun()"><palette-icon name="close" /></button>
         </header>
         <p v-if="detailError" role="alert" class="error-text">{{ detailError }}</p>
         <p v-if="!row && detailLoading" role="status">正在加载…</p>
@@ -125,7 +126,7 @@ export default {
       query: { source: "", status: "", days: 0 },
       rows: [], pages: [], nextCursor: null, paginated: false, newRows: false,
       expanded: false, loaded: false, loading: false, listError: "",
-      selectedId: null, row: null, detailLoading: false, detailError: "",
+      selectedId: null, row: null, detailLoading: false, detailError: "", copied: false,
       listSeq: 0, detailSeq: 0, polling: false,
       decisionNames: { auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时", dsh: "DSH 执行" }, decisionTypes: { auto: "info", approved: "success", rejected: "danger", timeout: "warning", dsh: "info" },
       deliveryNames: { sent: "全部送达", partial: "部分送达", failed: "未送达", unknown: "结果未知", skipped: "已跳过发送", pending: "尚未结算" },
@@ -155,6 +156,7 @@ export default {
   },
   beforeDestroy() {
     clearInterval(this.timer)
+    clearTimeout(this.copiedTimer)
     this.unsubscribe?.()
     this.invalidate()
     document.removeEventListener("visibilitychange", this.visibility)
@@ -267,7 +269,8 @@ export default {
       if (!this.selectedId) return
       const id = this.selectedId
       this.selectedId = null; this.row = null; this.detailSeq++
-      this.detailLoading = false
+      this.detailLoading = false; this.copied = false
+      clearTimeout(this.copiedTimer)
       if (!restoreFocus) return
       this.$nextTick(() => {
         const list = this.$refs.list
@@ -279,9 +282,97 @@ export default {
     },
     selectRun(item) {
       this.selectedId = item.run_id
-      this.row = null; this.detailError = ""
+      this.row = null; this.detailError = ""; this.copied = false
+      clearTimeout(this.copiedTimer)
       this.loadDetail()
       this.$nextTick(() => this.$refs.close?.focus({ preventScroll: true }))
+    },
+    formatRunDetailText(row) {
+      const lines = []
+      const details = row.details || {}
+      lines.push(`状态：${this.runStatusLabel(row)} | 耗时：${this.elapsed(row)} | 用量：${row.tokens} tokens | 工具：${row.tools} 次`)
+      const meta = [this.formatTime(row.created_at), this.runSource(row), [row.user_id, row.persona].filter(Boolean).join(" ")].filter(Boolean)
+      if (meta.length) lines.push(meta.join(" · "))
+      if (row.model) lines.push(`模型：${row.model}`)
+      lines.push("", "【输入】", row.input || "无")
+      lines.push("", "【输出】", row.output || "无")
+      if (row.error) lines.push("", "【运行说明】", row.error)
+      if (details.delivery) {
+        const delivery = details.delivery
+        const dLines = []
+        if (delivery.reply_kind) {
+          dLines.push(`回复：${delivery.reply_issue === "silent_marker" ? "模型选择沉默" : this.replyKinds[delivery.reply_kind] || delivery.reply_kind}`)
+        }
+        dLines.push(`投递：${this.deliveryLabel(delivery)}${delivery.uncertain ? "（结果未知，不自动补发）" : ""}`)
+        if (delivery.text) dLines.push(`确认送达内容：\n${delivery.text}`)
+        if (this.deliveryError) dLines.push(`投递错误：${this.deliveryError}`)
+        if (delivery.permission_reason) dLines.push(`权限检查：${delivery.permission_reason}`)
+        if (dLines.length) lines.push("", "【投递】", ...dLines)
+      }
+      const prepLines = [`准备：${this.preparationLabel(details)}`]
+      if (details.configuration) {
+        prepLines.push(`执行器：${this.runnerNames[details.configuration.executor] || details.configuration.executor} · 人设：${row.persona || "内置默认"} · 模型：${details.configuration.model || "未记录"}`)
+      }
+      if (details.injections) {
+        prepLines.push(`${details.dsh ? "拟提供工具" : "可用工具"}：${(details.injections.tools || []).join("、") || "无"}`)
+      }
+      if (details.background) {
+        prepLines.push(`背景：已使用 ${details.background.confirmed} / ${details.background.read} 段${details.background.reason ? " · " + this.backgroundReason(details.background.reason) : ""}`)
+      }
+      lines.push("", "【本轮准备与注入】", ...prepLines)
+      const calls = Array.isArray(row.calls) ? row.calls : []
+      const dshTools = details.dsh_tools || {}
+      if (calls.length || Object.keys(dshTools).length) {
+        lines.push("", "【工具调用】")
+        for (const tool of Object.values(dshTools)) {
+          const st = tool.status === "completed" ? "已完成" : tool.status === "unknown" ? "结果待核验" : tool.status === "failed" ? "未完成" : "执行中"
+          lines.push(`DSH · ${tool.name} · ${st}`)
+        }
+        for (const call of calls) {
+          const head = [call.tool, this.decisionNames[call.decision] || call.decision]
+          if (call.decision === "auto" || call.decision === "approved" || call.decision === "dsh") {
+            head.push(call.is_error ? "失败" : "成功")
+            if (call.duration != null) head.push(`${call.duration}ms`)
+          }
+          lines.push(`- ${head.join(" | ")}`)
+          if (call.arguments) lines.push(`  参数：${call.arguments}`)
+          if (call.result) lines.push(`  结果：${call.result}`)
+        }
+      }
+      lines.push("", `运行标识：${row.run_id}`)
+      if (row.session_id) lines.push(`会话标识：${row.session_id}`)
+      return lines.join("\n")
+    },
+    async copyDetail() {
+      if (!this.row) return
+      const text = this.formatRunDetailText(this.row)
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text)
+        } else {
+          throw new Error("fallback")
+        }
+      } catch (error) {
+        try {
+          const input = document.createElement("textarea")
+          input.value = text
+          input.setAttribute("readonly", "")
+          input.style.position = "fixed"
+          input.style.opacity = "0"
+          document.body.appendChild(input)
+          input.select()
+          const ok = document.execCommand("copy")
+          input.remove()
+          if (!ok) throw new Error("execCommand failed")
+        } catch (fallbackError) {
+          this.$message.error("复制失败，请手动选择内容复制")
+          return
+        }
+      }
+      this.copied = true
+      clearTimeout(this.copiedTimer)
+      this.copiedTimer = setTimeout(() => { this.copied = false }, 1800)
+      this.$message.success("运行详情已复制")
     },
     async loadDetail() {
       const id = this.selectedId

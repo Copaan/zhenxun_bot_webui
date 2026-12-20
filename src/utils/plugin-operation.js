@@ -76,6 +76,9 @@ export const reasonLabels = {
   nonebot_transaction_not_cancelable: "该事务正在构建或验证，当前不能撤销。",
   nonebot_transaction_operation_not_found: "待重启事务中没有该操作。",
   nonebot_transaction_not_found: "没有待处理的 NoneBot 插件事务。",
+  dependency_core_protected: "所选包含真寻核心依赖，不允许卸载。",
+  dependency_base_uninstall_failed: "卸载基础环境中的非核心包失败，请查看诊断信息。",
+  dependency_build_interrupted: "上次依赖构建未完成，已自动回退到原依赖层。",
   nonebot_transaction_cancel_failed: "撤销 NoneBot 插件事务失败，请查看运行日志。",
 }
 
