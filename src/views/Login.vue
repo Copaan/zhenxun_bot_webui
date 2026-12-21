@@ -5,12 +5,12 @@
       <section class="login-card" aria-labelledby="login-heading">
         <div class="brand"><img :src="brandIcon" width="40" height="40" alt="">真寻 Bot</div>
         <h1 id="login-heading">管理员登录</h1>
-        <el-form @submit.native.prevent="submitLogin" v-loading="loading" element-loading-text="正在登录…" :rules="rules" ref="loginForm" :model="loginForm" label-position="top">
-          <el-form-item prop="username" label="账号"><el-input v-model="loginForm.username" placeholder="请输入用户名" prefix-icon="el-icon-user" autocomplete="username" /></el-form-item>
-          <el-form-item prop="password" label="密码"><el-input v-model="loginForm.password" placeholder="请输入密码" prefix-icon="el-icon-lock" type="password" show-password autocomplete="current-password" /></el-form-item>
-          <el-button native-type="submit" type="primary" class="login-submit" :loading="loading">登录</el-button>
+        <el-form @submit.native.prevent="submitLogin" :rules="rules" ref="loginForm" :model="loginForm" label-position="top">
+          <el-form-item prop="username" label="账号"><el-input v-model="loginForm.username" placeholder="请输入用户名" prefix-icon="el-icon-user" autocomplete="username" :disabled="loading" /></el-form-item>
+          <el-form-item prop="password" label="密码"><el-input v-model="loginForm.password" placeholder="请输入密码" prefix-icon="el-icon-lock" type="password" show-password autocomplete="current-password" :disabled="loading" /></el-form-item>
+          <el-button native-type="submit" type="primary" class="login-submit" :loading="loading">{{ loading ? "正在登录…" : "登录" }}</el-button>
         </el-form>
-        <el-button type="text" @click="handleForgetPassword">忘记密码？</el-button>
+        <el-button type="text" :disabled="loading" @click="handleForgetPassword">忘记密码？</el-button>
       </section>
     </div>
   </main>

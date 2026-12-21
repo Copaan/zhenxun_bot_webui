@@ -122,6 +122,7 @@ export default {
 .items { min-height: 80px; }
 .item { padding: 10px 0; border-bottom: 1px solid var(--border-color-light); font-size: 13px; }
 .item-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.item-head small { overflow-wrap: anywhere; }
 .item-head .actions { margin-left: auto; }
 .item-head .el-button + .el-button { margin-left: 8px; }
 .wrap { margin: 4px 0; overflow-wrap: anywhere; white-space: pre-wrap; }

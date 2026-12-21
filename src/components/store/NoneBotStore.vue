@@ -73,18 +73,35 @@
 
     <el-dialog title="依赖修复预览" :visible.sync="repairVisible" width="min(800px, 94vw)" append-to-body>
       <p v-if="repairPreview && repairPreview.mode === 'base'">按锁文件同步基础环境并重启验证，保留额外包且不改托管插件版本。</p>
+      <p v-else-if="repairPreview && !hasRepairableGroups && hasLeftoverGroups">当前冲突由未使用的残留包引起，可直接卸载下方残留包以消除冲突。</p>
+      <p v-else-if="repairPreview && !hasRepairableGroups">以下冲突无法通过自动调整版本修复，请核对约束来源后处理。</p>
       <p v-else>仅修复勾选组依赖（不改插件版本），准备后需重启验证。</p>
       <div v-if="repairPreview && repairPreview.mode === 'base'">
         <div v-for="item in repairPreview.changes || []" :key="item.name" class="dependency-change"><code>{{ item.name }}</code><span>{{ item.actual || '缺失' }} → {{ item.expected }}</span></div>
       </div>
       <el-alert v-if="repairError" :title="repairError" type="error" :closable="false" class="repair-error" />
-      <div v-for="group in repairPreview ? repairPreview.groups || [] : []" :key="group.id" class="repair-group">
-        <el-checkbox v-model="repairSelected" :label="group.id" :disabled="group.status !== 'repairable'">{{ group.roots.join('、') }}</el-checkbox>
-        <el-tag size="mini" :type="group.status === 'repairable' ? 'success' : group.leftover ? 'warning' : 'danger'">{{ group.status === 'repairable' ? '可定向修复' : group.leftover ? '残留包，建议卸载' : '无法自动修复' }}</el-tag>
+      <div v-for="group in repairGroups" :key="group.id" class="repair-group">
+        <div class="repair-group-head">
+          <el-checkbox v-if="group.status === 'repairable'" v-model="repairSelected" :label="group.id">{{ group.roots.join('、') }}</el-checkbox>
+          <strong v-else class="repair-group-title">{{ group.roots.join('、') }}</strong>
+          <el-tag size="mini" :type="group.status === 'repairable' ? 'success' : group.leftover ? 'warning' : 'danger'">{{ group.status === 'repairable' ? '可定向修复' : group.leftover ? '残留包，建议卸载' : '无法自动修复' }}</el-tag>
+        </div>
         <div v-if="group.status !== 'repairable'" class="repair-reason">
           <p v-if="group.leftover"><code>{{ group.owners.join('、') }}</code> 为未使用的旧版残留，建议连同关联包共 {{ group.removable.length }} 个一并卸载以消除冲突：</p>
           <p v-else>{{ reasonText(group.code) }}</p>
-          <div v-if="group.uninstall_command" class="repair-command"><pre>{{ group.uninstall_command }}</pre><el-button size="mini" icon="el-icon-document-copy" @click="copyText(group.uninstall_command)">复制</el-button></div>
+          <div v-if="group.leftover && (group.removable || []).length" class="repair-leftover-actions">
+            <el-button
+              size="small"
+              type="warning"
+              :loading="uninstallingLeftoverId === group.id"
+              :disabled="readsPaused || repairing || Boolean(uninstallingLeftoverId)"
+              @click="uninstallLeftoverGroup(group)"
+            >卸载这 {{ group.removable.length }} 个残留包</el-button>
+          </div>
+          <details v-if="group.uninstall_command" class="repair-command-details">
+            <summary>手动卸载命令</summary>
+            <div class="repair-command"><pre>{{ group.uninstall_command }}</pre><el-button size="mini" icon="el-icon-document-copy" @click="copyText(group.uninstall_command)">复制</el-button></div>
+          </details>
           <table v-if="(group.usage || []).length" class="usage-table">
             <thead><tr><th>包</th><th>依赖来源</th><th>源码导入</th><th>已加载</th><th>被谁要求</th></tr></thead>
             <tbody><tr v-for="item in group.usage" :key="item.name">
@@ -104,7 +121,7 @@
       <template #footer>
         <el-button @click="repairVisible = false">关闭</el-button>
         <el-button v-if="!repairPreview" :disabled="readsPaused || repairing" @click="repairEnvironment">重新分析</el-button>
-        <el-button type="primary" :loading="repairing" :disabled="readsPaused || (!repairSelected.length && repairPreview?.mode !== 'base') || repairing" @click="applyEnvironmentRepair">确认修复</el-button>
+        <el-button v-if="!repairPreview || repairPreview.mode === 'base' || hasRepairableGroups" type="primary" :loading="repairing" :disabled="readsPaused || (!repairSelected.length && repairPreview?.mode !== 'base') || repairing || Boolean(uninstallingLeftoverId)" @click="applyEnvironmentRepair">确认修复</el-button>
       </template>
     </el-dialog>
 
@@ -407,7 +424,7 @@ export default {
       analysis: null, analysisPlugin: null, analysisTimer: null, applying: false,
       transactionAction: "", retrySummary: null, retryingSummary: false,
       detailVisible: false, detailLoading: false, detail: null,
-      environment: null, repairing: false, repairVisible: false, repairPreview: null, repairSelected: [], repairError: "",
+      environment: null, repairing: false, repairVisible: false, repairPreview: null, repairSelected: [], repairError: "", uninstallingLeftoverId: "",
       selectedConflictBlockers: [], uninstallingBlockers: false,
       pluginLoadInFlight: false, queuedPluginLoad: null, componentDestroyed: false, routeActionConsumed: false,
       readsPaused: false, readEpoch: 0, analysisEpoch: 0, detailEpoch: 0, repairEpoch: 0, repairSubmitting: false, authExpired: false,
@@ -416,6 +433,15 @@ export default {
   computed: {
     coreSummary() {
       return this.environment?.core_summary || { status: "unconfirmed", checked_count: 0, issues: [] }
+    },
+    repairGroups() {
+      return this.repairPreview?.groups || []
+    },
+    hasRepairableGroups() {
+      return this.repairGroups.some((group) => group.status === "repairable")
+    },
+    hasLeftoverGroups() {
+      return this.repairGroups.some((group) => group.leftover && (group.removable || []).length)
     },
     environmentIssues() {
       return this.coreSummary.issues || []
@@ -746,6 +772,89 @@ export default {
       } catch (error) { if (epoch === this.repairEpoch) this.repairError = this.diagnostic(error) }
       finally { this.readControllers.delete(controller); if (epoch === this.repairEpoch) this.repairing = false }
     },
+    async uninstallLeftoverGroup(group) {
+      const packages = Array.isArray(group?.removable) ? [...group.removable] : []
+      if (!packages.length || this.uninstallingLeftoverId || this.repairing || this.readsPaused || this.authExpired) return
+      if (this.$store.state.pluginOperation.active) {
+        this.$message.warning("已有插件或依赖操作正在进行，请等待完成。")
+        return
+      }
+      try {
+        await this.$confirm(
+          `确认卸载以下 ${packages.length} 个未使用的残留包以消除冲突？\n${packages.join("、")}`,
+          "卸载残留依赖包",
+          {
+            type: "warning",
+            confirmButtonText: "确认卸载",
+            cancelButtonText: "取消",
+          }
+        )
+      } catch (_) {
+        return
+      }
+      this.uninstallingLeftoverId = group.id
+      this.repairError = ""
+      const operationId = startPluginOperation(this.$store, {
+        store: "nonebot",
+        action: "uninstall",
+        pluginName: "残留依赖",
+        title: "正在卸载残留依赖包",
+        message: `正在卸载 ${packages.length} 个未使用的残留包…`,
+      })
+      try {
+        const response = await this.postRequest(
+          `${this.$root.prefix}/plugin/install_dependencies`,
+          {
+            dependencies: packages,
+            handle_type: "uninstall",
+            operation_id: operationId,
+            confirmed: true,
+            confirm_source_build: true,
+            only_unreferenced: true,
+          },
+          { suppressErrorToast: true }
+        )
+        if (this.componentDestroyed || this.authExpired) return
+        if (!response?.suc) throw response || new Error("卸载残留包失败")
+        this.$store.commit("FINISH_PLUGIN_OPERATION", {
+          operationId,
+          ...pluginOperationResult({ result: response.data, status: response.data?.status }, true),
+        })
+        notifyRestartStatusChanged()
+        await this.loadEnvironment()
+        if (this.analysis?.environment && this.environment) {
+          this.analysis = { ...this.analysis, environment: this.environment }
+        }
+        const stagedTransaction = Boolean(response.data?.transaction_revision)
+        if (!this.environment?.repairable || stagedTransaction) {
+          this.repairVisible = false
+          this.$message.success(response.info || `已卸载 ${packages.length} 个残留包`)
+        } else {
+          this.$message.success(response.info || `已卸载 ${packages.length} 个残留包，正在刷新冲突状态…`)
+          this.uninstallingLeftoverId = ""
+          await this.repairEnvironment()
+        }
+      } catch (error) {
+        if (!this.componentDestroyed && !this.authExpired) {
+          const inUse = error?.details?.impact_warnings || error?.response?.data?.details?.impact_warnings
+          if (Array.isArray(inUse) && inUse.length) {
+            const names = inUse.map(item => item.name).filter(Boolean).join("、")
+            this.repairError = `检测到 ${names || "目标依赖"} 正在被其他插件使用，已取消卸载。请刷新后再操作。`
+          } else {
+            this.repairError = this.diagnostic(error)
+          }
+          this.$store.commit("FINISH_PLUGIN_OPERATION", {
+            operationId,
+            status: "error",
+            title: "卸载残留依赖失败",
+            message: this.repairError,
+            applyMode: "failed",
+          })
+        }
+      } finally {
+        this.uninstallingLeftoverId = ""
+      }
+    },
     async applyEnvironmentRepair() {
       if (this.$store.state.pluginOperation.active || this.readsPaused || this.repairing || !this.repairPreview || (!this.repairSelected.length && this.repairPreview.mode !== 'base')) return
       this.repairing = true; this.repairSubmitting = true; this.repairError = ""
@@ -922,7 +1031,11 @@ export default {
 .environment-details { margin: 12px 0 20px; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; }
 .environment-details summary, .repair-group summary { cursor: pointer; }
 .repair-group { padding: 16px 0; border-bottom: 1px solid var(--border-color); }
-.repair-group .el-checkbox { max-width: 100%; white-space: normal; margin-bottom: 10px; }
+.repair-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.repair-group-head .el-checkbox { max-width: 100%; white-space: normal; margin-right: 0; }
+.repair-group-title { font-size: 14px; color: var(--text-color); overflow-wrap: anywhere; }
+.repair-leftover-actions { margin: 10px 0; }
+.repair-command-details { margin: 8px 0; }
 .repair-reason p { margin: 6px 0; color: var(--text-color-secondary); font-size: 13px; line-height: 1.6; }
 .repair-command { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
 .repair-command pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: 4px; background: var(--bg-color-secondary); }

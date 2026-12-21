@@ -134,6 +134,39 @@
       </details>
     </div>
 
+    <div v-if="installProgress && (installProgress.steps || []).length" class="archive-progress-box">
+      <div class="archive-progress-head">
+        <span>{{ installing ? (installProgress.label ? `当前步骤：${installProgress.label}` : '正在安装插件…') : (error ? '安装未完成' : '安装步骤') }}</span>
+        <span class="archive-progress-pct">{{ Math.round(installProgress.percent || 0) }}%</span>
+      </div>
+      <el-progress
+        :percentage="Math.max(0, Math.min(100, Math.round(installProgress.percent || 0)))"
+        :status="installing ? undefined : (error || installResult?.rolled_back ? 'exception' : (installResult?.apply_mode === 'restart_pending' ? 'warning' : 'success'))"
+        :show-text="false"
+        :stroke-width="6"
+      />
+      <ol class="archive-steps">
+        <li
+          v-for="(step, idx) in installProgress.steps"
+          :key="step.key || idx"
+          class="archive-step"
+          :class="`step-${step.status}`"
+        >
+          <span class="archive-step-dot" aria-hidden="true">
+            <i v-if="step.status === 'done'" class="el-icon-check"></i>
+            <i v-else-if="step.status === 'active'" class="el-icon-loading"></i>
+            <i v-else-if="step.status === 'error'" class="el-icon-close"></i>
+            <i v-else-if="step.status === 'warning'" class="el-icon-time"></i>
+            <span v-else>{{ idx + 1 }}</span>
+          </span>
+          <div class="archive-step-text">
+            <span>{{ step.label }}</span>
+            <small v-if="step.status === 'active' && installProgress.detail">{{ installProgress.detail }}</small>
+          </div>
+        </li>
+      </ol>
+    </div>
+
     <el-alert
       v-if="installResult"
       :type="installResult.rolled_back ? 'error' : 'success'"
@@ -160,7 +193,7 @@
 
 <script>
 import { notifyRestartStatusChanged } from '@/utils/apply-result'
-import { newOperationId, reasonText } from '@/utils/plugin-operation'
+import { createInitialProgress, finalizeOperationProgress, newOperationId, reasonText } from '@/utils/plugin-operation'
 
 export default {
   name: 'PluginArchiveImportDialog',
@@ -178,6 +211,8 @@ export default {
     selectedExtraPackages: [],
     selectedRemoveConflicts: [],
     installResult: null,
+    installProgress: null,
+    installPollTimer: null,
   }),
   computed: {
     depChangesList() {
@@ -214,8 +249,40 @@ export default {
       if (!val) this.reset()
     },
   },
+  beforeDestroy() {
+    this.stopInstallPoll()
+  },
   methods: {
+    stopInstallPoll() {
+      if (this.installPollTimer) {
+        clearTimeout(this.installPollTimer)
+        this.installPollTimer = null
+      }
+    },
+    scheduleInstallPoll(operationId) {
+      this.stopInstallPoll()
+      if (!this.installing || this._isDestroyed) return
+      this.installPollTimer = setTimeout(async () => {
+        if (!this.installing || this._isDestroyed) return
+        try {
+          const res = await this.getRequest(
+            `${this.$root.prefix}/store/operations/${operationId}`,
+            {},
+            { suppressErrorToast: true }
+          )
+          const live = res?.data?.progress || res?.data?.result?.progress
+          if (live && this.installing) {
+            const prev = Number(this.installProgress?.percent || 0)
+            this.installProgress = { ...live, percent: Math.max(prev, Number(live.percent || 0)) }
+          }
+        } catch (err) {
+          // 轮询出错不中断主安装请求
+        }
+        if (this.installing && !this._isDestroyed) this.scheduleInstallPoll(operationId)
+      }, 650)
+    },
     reset() {
+      this.stopInstallPoll()
       this.dragging = false
       this.uploading = false
       this.installing = false
@@ -226,6 +293,7 @@ export default {
       this.selectedExtraPackages = []
       this.selectedRemoveConflicts = []
       this.installResult = null
+      this.installProgress = null
       if (this.$refs.fileInput) this.$refs.fileInput.value = ''
     },
     close() {
@@ -273,6 +341,9 @@ export default {
       if (!this.canInstall) return
       this.installing = true
       this.error = ''
+      const operationId = newOperationId()
+      this.installProgress = createInitialProgress('archive', 'install', '正在准备安装插件包…')
+      this.scheduleInstallPoll(operationId)
       try {
         const res = await this.postRequest(
           `${this.$root.prefix}/plugin/archive/install`,
@@ -282,7 +353,7 @@ export default {
             extra_requirements: [...this.selectedExtraPackages],
             remove_conflicts: [...this.selectedRemoveConflicts],
             overwrite: this.overwrite,
-            operation_id: newOperationId(),
+            operation_id: operationId,
           },
           { suppressErrorToast: true }
         )
@@ -294,11 +365,15 @@ export default {
           throw new Error(res?.details?.message || reasonText(res?.info) || '安装失败')
         }
         this.installResult = res.data
+        const finalStatus = res.data?.rolled_back ? 'error' : res.data?.apply_mode === 'restart_pending' ? 'pending' : 'success'
+        this.installProgress = finalizeOperationProgress(this.installProgress, finalStatus, res.data?.apply_mode)
         notifyRestartStatusChanged()
         this.$emit('installed', res.data)
       } catch (err) {
         this.error = err?.response?.data?.details?.message || err?.message || '插件安装失败'
+        this.installProgress = finalizeOperationProgress(this.installProgress, 'error', 'failed')
       } finally {
+        this.stopInstallPoll()
         this.installing = false
       }
     },
@@ -487,5 +562,117 @@ export default {
 .sample-file {
   padding: 2px 0 0 12px;
   font-family: Consolas, monospace;
+}
+
+.archive-progress-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color-light);
+}
+
+.archive-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.archive-progress-pct {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-color-secondary);
+}
+
+.archive-steps {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.archive-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-color-secondary);
+}
+
+.archive-step-dot {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1.5px solid var(--border-color);
+  background: var(--card-bg, var(--bg-color));
+}
+
+.archive-step.step-done {
+  color: var(--text-color);
+}
+
+.archive-step.step-done .archive-step-dot {
+  border-color: var(--success-color);
+  background: var(--success-color);
+  color: #ffffff;
+}
+
+.archive-step.step-active {
+  color: var(--text-color);
+  font-weight: 600;
+}
+
+.archive-step.step-active .archive-step-dot {
+  border-color: var(--primary-color);
+  background: var(--palette-tint);
+  color: var(--primary-color);
+}
+
+.archive-step.step-warning {
+  color: var(--text-color);
+}
+
+.archive-step.step-warning .archive-step-dot {
+  border-color: var(--warning-color);
+  background: var(--warning-color);
+  color: #ffffff;
+}
+
+.archive-step.step-error {
+  color: var(--danger-color);
+  font-weight: 600;
+}
+
+.archive-step.step-error .archive-step-dot {
+  border-color: var(--danger-color);
+  background: var(--danger-color);
+  color: #ffffff;
+}
+
+.archive-step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.archive-step-text small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-color-secondary);
+  overflow-wrap: anywhere;
 }
 </style>

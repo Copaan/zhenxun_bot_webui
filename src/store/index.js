@@ -5,6 +5,7 @@ import statusWebSocket from "@/utils/websocket/status-websocket"
 import logWebSocket from "@/utils/websocket/log-websocket"
 import chatWebSocket from "@/utils/websocket/chat-websocket"
 import { handleWebuiRevision } from "@/utils/webui-revision"
+import { createInitialProgress, finalizeOperationProgress } from "@/utils/plugin-operation"
 import restartStatus from "./restart-status"
 
 Vue.use(Vuex)
@@ -15,6 +16,7 @@ const emptyPluginOperation = () => ({
   visible: false,
   active: false,
   status: "idle",
+  store: "",
   action: "",
   pluginName: "",
   title: "",
@@ -24,6 +26,7 @@ const emptyPluginOperation = () => ({
   restartAvailable: false,
   accessUrls: [],
   accessTargets: [],
+  progress: null,
 })
 
 const chatMessageKey = item => item.message_id != null && String(item.message_id) !== "" ? "message:" + item.message_id : item.history_id != null ? "history:" + item.history_id : null
@@ -99,6 +102,8 @@ export default new Vuex.Store({
       if (bot) bot.status = status
     },
     START_PLUGIN_OPERATION(state, payload) {
+      const store = payload.store || "zhenxun"
+      const progress = payload.progress || createInitialProgress(store, payload.action, payload.message)
       state.pluginOperation = {
         ...emptyPluginOperation(),
         operationId: payload.operationId,
@@ -106,10 +111,25 @@ export default new Vuex.Store({
         visible: true,
         active: true,
         status: "running",
+        store,
         action: payload.action,
         pluginName: payload.pluginName,
         title: payload.title,
         message: payload.message,
+        progress,
+      }
+    },
+    UPDATE_PLUGIN_OPERATION_PROGRESS(state, payload) {
+      if (!state.pluginOperation.active || !payload?.operationId || payload.operationId !== state.pluginOperation.operationId) return
+      if (!payload.progress) return
+      const prevPercent = Number(state.pluginOperation.progress?.percent || 0)
+      const nextPercent = Number(payload.progress.percent || 0)
+      state.pluginOperation = {
+        ...state.pluginOperation,
+        progress: {
+          ...payload.progress,
+          percent: Math.max(prevPercent, nextPercent),
+        },
       }
     },
     FINISH_PLUGIN_OPERATION(state, payload) {
@@ -127,6 +147,7 @@ export default new Vuex.Store({
         restartAvailable: Boolean(payload.restartAvailable),
         accessUrls: payload.accessUrls || [],
         accessTargets: payload.accessTargets || [],
+        progress: finalizeOperationProgress(state.pluginOperation.progress, payload.status, payload.applyMode),
       }
     },
     CLEAR_PLUGIN_OPERATION(state, operationId) {

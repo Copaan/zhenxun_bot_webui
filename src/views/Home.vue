@@ -902,7 +902,8 @@ export default {
     },
     schedulePluginOperation() {
       clearTimeout(this.pluginOperationTimer)
-      if (!this._isDestroyed && !this._isBeingDestroyed && !document.hidden && !isBusinessNetworkFrozen() && hasValidAuthToken()) this.pluginOperationTimer = setTimeout(() => this.restorePluginOperation(), 1500)
+      const interval = this.$store.state.pluginOperation.active ? 650 : 1500
+      if (!this._isDestroyed && !this._isBeingDestroyed && !document.hidden && !isBusinessNetworkFrozen() && hasValidAuthToken()) this.pluginOperationTimer = setTimeout(() => this.restorePluginOperation(), interval)
     },
     async restorePluginOperation() {
       this.pausePluginOperation()
@@ -955,17 +956,25 @@ export default {
         if (!current()) return
       }
       // 日志可能先于提交响应到达。授权由原请求发起，页面恢复只展示结果。
+      const liveProgress = entry?.progress || entry?.result?.progress || null
       if (operation.submitting && (!entry || entry.status === "running" || entry.result?.reason === buildConfirmation)) {
+        if (liveProgress) {
+          this.$store.commit("UPDATE_PLUGIN_OPERATION_PROGRESS", { operationId: saved.operationId, progress: liveProgress })
+        }
         this.schedulePluginOperation()
         return
       }
-      const context = { operationId: saved.operationId, action: saved.action, pluginName: saved.pluginName || "插件" }
+      const context = { operationId: saved.operationId, action: saved.action, store: store || saved.store || "zhenxun", pluginName: saved.pluginName || "插件" }
       const result = pluginOperationResult({ ...entry, action: saved.action }, this.restartAvailable, store)
       if (saved.dismissed && (!entry || result.applyMode === "restart_pending")) return
       const running = entry?.status === "running"
       if (running || ["preparing", "applying", "verifying"].includes(result.applyMode)) {
         const notice = running ? { title: "插件操作仍在进行", message: "页面已恢复操作进度，请等待后端完成。" } : result
-        this.$store.commit("START_PLUGIN_OPERATION", { ...context, title: notice.title, message: notice.message })
+        if (!operation.active) {
+          this.$store.commit("START_PLUGIN_OPERATION", { ...context, title: notice.title, message: notice.message, progress: liveProgress })
+        } else if (liveProgress) {
+          this.$store.commit("UPDATE_PLUGIN_OPERATION_PROGRESS", { operationId: saved.operationId, progress: liveProgress })
+        }
         this.schedulePluginOperation()
         return
       }

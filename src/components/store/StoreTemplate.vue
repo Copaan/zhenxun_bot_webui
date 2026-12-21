@@ -108,7 +108,10 @@
               <el-button v-if="plugin.installed && plugin.update_available" type="warning" size="small" :loading="actionId === (plugin.store_key || plugin.id) && actionType === 'update'" :disabled="Boolean(actionId) || pluginOperation.active" @click="runAction('update', plugin)">更新插件</el-button>
               <el-dropdown v-if="plugin.installed && !plugin.local" trigger="click" @command="runAction($event, plugin)">
                 <el-button size="small">已安装<i class="el-icon-arrow-down el-icon--right" /></el-button>
-                <el-dropdown-menu slot="dropdown"><el-dropdown-item command="remove">卸载</el-dropdown-item></el-dropdown-menu>
+                <el-dropdown-menu slot="dropdown">
+                  <el-dropdown-item v-if="!plugin.update_available" command="reinstall">重新拉取</el-dropdown-item>
+                  <el-dropdown-item command="remove">卸载</el-dropdown-item>
+                </el-dropdown-menu>
               </el-dropdown>
             </template>
           </footer>
@@ -232,40 +235,43 @@ export default {
       } finally { this.loading = false }
     },
     async runAction(action, plugin) {
-      const label = storeActionLabels[action]
-      const downloads = ["install", "update"].includes(action)
+      const forceUpdate = action === "reinstall"
+      const apiAction = forceUpdate ? "update" : action
+      const label = storeActionLabels[action] || storeActionLabels[apiAction]
+      const downloads = ["install", "update"].includes(apiAction)
       const actionKey = plugin.store_key || plugin.id
       if (this.pluginOperation.active || this.actionId) {
         this.$message.warning("已有插件操作正在进行，请等待完成。")
         return
       }
-      if (action === "install" && plugin.catalog_status === "missing") {
+      if (apiAction === "install" && plugin.catalog_status === "missing") {
         this.$message.error("目录中的插件路径已失效，请等待目录维护者修复。")
         return
       }
       this.actionId = actionKey
-      this.actionType = action
+      this.actionType = apiAction
       const requestedSource = this.downloadSource
       const sourceLabel = { auto: "自动（阿里优先，GitHub 后备）", ali: "仅阿里", git: "仅 GitHub" }[requestedSource]
-      const overwrite = action === "update" && plugin.install_state === "locally_modified" ? " 本地修改将被覆盖。" : ""
+      const overwrite = apiAction === "update" && (forceUpdate || plugin.install_state === "locally_modified") ? " 将覆盖插件目录内的全部文件，保存在 configs/ 与 data/ 中的配置和数据不受影响。" : ""
       const canSubmit = () => !this._isDestroyed && !this._isBeingDestroyed && !this.pluginOperation.operationId
       let operationId
       const submit = (confirmBuild = false) => {
         operationId = startPluginOperation(this.$store, {
-          action,
+          action: apiAction,
           pluginName: plugin.name,
           title: `正在${downloads ? "下载并" : ""}${label}插件`,
           message: "操作进行中，请勿刷新页面。",
         })
-        const payload = action === "reload"
+        const payload = apiAction === "reload"
           ? { store_key: plugin.store_key, module: plugin.runtime_module || plugin.module, operation_id: operationId }
           : { store_key: plugin.store_key, id: plugin.id, operation_id: operationId }
         if (downloads) payload.download_source = requestedSource
+        if (forceUpdate) payload.force = true
         if (confirmBuild) payload.confirm_source_build = true
-        return this.postRequest(`${this.$root.prefix}/store/${action}_plugin`, payload, { suppressErrorToast: true })
+        return this.postRequest(`${this.$root.prefix}/store/${apiAction}_plugin`, payload, { suppressErrorToast: true })
       }
       try {
-        const confirmed = await this.$confirmAction({ title: `${label}插件`, message: `确认${label}“${plugin.name}”？${downloads ? ` 下载源：${sourceLabel}` : ""}${overwrite}`, confirmButtonText: "确认", cancelButtonText: "取消", type: action === "remove" || overwrite ? "warning" : "info" })
+        const confirmed = await this.$confirmAction({ title: `${label}插件`, message: `确认${label}“${plugin.name}”？${downloads ? ` 下载源：${sourceLabel}` : ""}${overwrite}`, confirmButtonText: "确认", cancelButtonText: "取消", type: apiAction === "remove" || overwrite ? "warning" : "info" })
         if (!confirmed || !canSubmit()) return
         let response = await submit()
         if (!response.suc && downloads && response.info === buildConfirmation) {
@@ -289,7 +295,7 @@ export default {
           err.details = response.details
           throw err
         }
-        const operation = storeOperationResult(response, action)
+        const operation = storeOperationResult(response, apiAction)
         notifyRestartStatusChanged()
         this.$store.commit("FINISH_PLUGIN_OPERATION", {
           operationId,

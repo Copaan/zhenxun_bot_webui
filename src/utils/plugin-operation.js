@@ -2,7 +2,121 @@ import { restartChangeText } from "@/store/restart-status"
 
 export const pluginOperationKey = "zhenxun_plugin_operation"
 export const buildConfirmation = "source_build_confirmation_required"
-export const storeActionLabels = { install: "安装", update: "更新", remove: "卸载", reload: "热重载" }
+export const storeActionLabels = { install: "安装", update: "更新", reinstall: "重新拉取", remove: "卸载", reload: "热重载" }
+
+const OPERATION_STEP_TEMPLATES = {
+  "zhenxun:install": [
+    { key: "download", label: "下载源码" },
+    { key: "dependencies", label: "预检依赖" },
+    { key: "deploy", label: "部署文件" },
+    { key: "runtime", label: "加载生效" },
+  ],
+  "zhenxun:update": [
+    { key: "download", label: "下载源码" },
+    { key: "dependencies", label: "预检依赖" },
+    { key: "deploy", label: "部署文件" },
+    { key: "runtime", label: "加载生效" },
+  ],
+  "zhenxun:reinstall": [
+    { key: "download", label: "下载源码" },
+    { key: "dependencies", label: "预检依赖" },
+    { key: "deploy", label: "部署文件" },
+    { key: "runtime", label: "加载生效" },
+  ],
+  "zhenxun:remove": [
+    { key: "unload", label: "卸载运行时" },
+    { key: "cleanup", label: "清理文件与记录" },
+  ],
+  "nonebot:install": [
+    { key: "prepare", label: "准备事务" },
+    { key: "build", label: "构建依赖层" },
+    { key: "verify", label: "检查与验证" },
+    { key: "runtime", label: "应用并生效" },
+  ],
+  "nonebot:update": [
+    { key: "prepare", label: "准备事务" },
+    { key: "build", label: "构建依赖层" },
+    { key: "verify", label: "检查与验证" },
+    { key: "runtime", label: "应用并生效" },
+  ],
+  "nonebot:uninstall": [
+    { key: "prepare", label: "准备事务" },
+    { key: "build", label: "重建依赖层" },
+    { key: "runtime", label: "卸载并生效" },
+  ],
+  "nonebot:repair": [
+    { key: "prepare", label: "分析依赖状态" },
+    { key: "build", label: "重建依赖层" },
+  ],
+  "archive:install": [
+    { key: "dependencies", label: "处理依赖" },
+    { key: "deploy", label: "写入插件文件" },
+    { key: "runtime", label: "加载生效" },
+  ],
+}
+
+export function createInitialProgress(store = "zhenxun", action = "install", detail = "") {
+  const normalizedStore = store || "zhenxun"
+  const normalizedAction = action === "remove" && normalizedStore === "nonebot" ? "uninstall" : action
+  const template = OPERATION_STEP_TEMPLATES[`${normalizedStore}:${normalizedAction}`]
+  if (!template) return null
+  const steps = template.map((item, index) => ({
+    key: item.key,
+    label: item.label,
+    status: index === 0 ? "active" : "pending",
+  }))
+  return {
+    stage: steps[0].key,
+    label: steps[0].label,
+    percent: 6,
+    detail: detail || "",
+    steps,
+  }
+}
+
+export function finalizeOperationProgress(progress, status, applyMode = "") {
+  if (!progress || !Array.isArray(progress.steps) || !progress.steps.length) return progress
+  const steps = progress.steps.map(step => ({ ...step }))
+  const activeIndex = steps.findIndex(step => step.status === "active")
+  if (status === "success") {
+    return {
+      ...progress,
+      percent: 100,
+      detail: "",
+      steps: steps.map(step => ({ ...step, status: "done" })),
+    }
+  }
+  if (applyMode === "restart_pending") {
+    return {
+      ...progress,
+      percent: 100,
+      detail: "已暂存，等待重启后生效",
+      steps: steps.map((step, index) => ({
+        ...step,
+        status: index === steps.length - 1 ? "warning" : "done",
+      })),
+    }
+  }
+  if (status === "pending") {
+    return {
+      ...progress,
+      percent: 100,
+      detail: "",
+      steps: steps.map((step, index) => ({
+        ...step,
+        status: index === steps.length - 1 ? "warning" : "done",
+      })),
+    }
+  }
+  const failIndex = activeIndex >= 0 ? activeIndex : steps.length - 1
+  return {
+    ...progress,
+    steps: steps.map((step, index) => ({
+      ...step,
+      status: index < failIndex ? "done" : index === failIndex ? "error" : "pending",
+    })),
+  }
+}
 
 export const reasonLabels = {
   registry_module_invalid: "Registry 中的模块名不是有效的 Python 导入路径。",
@@ -77,6 +191,7 @@ export const reasonLabels = {
   nonebot_transaction_operation_not_found: "待重启事务中没有该操作。",
   nonebot_transaction_not_found: "没有待处理的 NoneBot 插件事务。",
   dependency_core_protected: "所选包含真寻核心依赖，不允许卸载。",
+  dependency_in_use_blocked: "部分目标依赖正在被其他插件使用，已取消卸载。请刷新依赖状态后重新核对。",
   dependency_base_uninstall_failed: "卸载基础环境中的非核心包失败，请查看诊断信息。",
   dependency_build_interrupted: "上次依赖构建未完成，已自动回退到原依赖层。",
   nonebot_transaction_cancel_failed: "撤销 NoneBot 插件事务失败，请查看运行日志。",
@@ -101,7 +216,7 @@ export function newOperationId() {
 /** 提交请求前用同一个编号登记页面恢复信息和进度弹窗。 */
 export function startPluginOperation(vuex, { operationId = newOperationId(), action, pluginName, store = "zhenxun", title, message }) {
   window.sessionStorage.setItem(pluginOperationKey, JSON.stringify({ operationId, action, pluginName, store }))
-  vuex.commit("START_PLUGIN_OPERATION", { operationId, action, pluginName, title, message, submitting: true })
+  vuex.commit("START_PLUGIN_OPERATION", { operationId, action, pluginName, store, title, message, submitting: true })
   return operationId
 }
 
@@ -131,11 +246,12 @@ export function storeOperationResult(response, action) {
   const labels = {
     hot_reloaded: data.unchanged ? "" : action === "remove" ? "已卸载并清理运行时资源。" : "运行时已热加载，无需重启。",
     restart_requested: "已请求受控重启，重启完成后生效。",
-    failed: data.rolled_back ? "运行时应用失败，插件文件已自动恢复。" : "运行时应用失败，请查看运行状态。",
+    failed: data.load_failed ? "插件已安装，补全配置后热重载或重启即可启用。" : data.rolled_back ? "运行时应用失败，插件文件已自动恢复。" : "运行时应用失败，请查看运行状态。",
   }
+  const loadFailed = mode === "failed" && Boolean(data.load_failed)
   return {
-    status: mode === "failed" ? "error" : "success",
-    title: mode === "failed" ? `插件${label}后应用失败` : `插件${label}完成`,
+    status: loadFailed ? "pending" : mode === "failed" ? "error" : "success",
+    title: loadFailed ? "插件已安装但未加载" : mode === "failed" ? `插件${label}后应用失败` : `插件${label}完成`,
     message: [response.info || `${label}已完成。`, labels[mode]].filter(Boolean).join("\n"),
     applyMode: mode,
     restartAvailable: Boolean(data.restart_available),
@@ -175,11 +291,12 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
   const inProgress = ['preparing', 'applying', 'verifying'].includes(mode)
   const attention = ['attention_required', 'unknown'].includes(mode)
   const recovery = mode === 'recovery_required' || entry.status === 'recovery_required'
-  const failed = mode === 'failed' || ['failed', 'interrupted'].includes(entry.status)
+  const loadFailed = mode === 'failed' && !result.rolled_back && Boolean(result.load_failed)
+  const failed = !loadFailed && (mode === 'failed' || ['failed', 'interrupted'].includes(entry.status))
   const canceled = (result.reason_codes || []).includes('transaction_canceled') || result.reason === 'transaction_canceled'
   const applied = !recovery && !failed && (canceled || ['applied', 'hot_reloaded', 'no_change', 'cleanup_pending'].includes(mode))
   const rolledBack = mode === 'rolled_back'
-  const skipped = applied && Boolean(result.load_failed)
+  const skipped = (applied && Boolean(result.load_failed)) || loadFailed
   const canRestart = pending && !manualMigration && (result.restart_available ?? restartAvailable)
   const pendingTitle = store === 'zhenxun' ? `${storeActionLabels[entry.action || result.action] || '插件变更'}已暂存，等待重启生效` : '插件事务等待重启'
   const pendingMessage = store === 'zhenxun' ? stagedMessage(result, canRestart) : '依赖已准备，重启验证后生效。'
@@ -187,7 +304,12 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
   if (inProgress) message = { preparing: '正在准备插件和依赖，请等待完成。', applying: '正在应用插件变更，请等待完成。', verifying: '正在等待新进程确认插件变更是否生效。' }[mode]
   if (attention || mode === 'cleanup_pending') message = restartChangeText({ state: mode, reason: manualMigration ? 'external_database_manual_migration_required' : result.reason })
   if (applied && result.remaining_conflicts?.length) message = `所选修复已生效；仍有 ${result.remaining_conflicts.length} 项依赖问题待处理。`
-  if (skipped) message = '插件已安装，但未能加载，已跳过该插件。补全配置或资源后重启即可加载。'
+  if (skipped) {
+    const missing = (result.reason_codes || []).find(Boolean) || result.reason
+    message = missing
+      ? `插件已安装，但未能加载。${reasonText(missing)}`
+      : '插件已安装，但未能加载，已跳过该插件。补全配置或资源后重启即可加载。'
+  }
   if (result.cleanup_error && applied && mode !== 'cleanup_pending') message += ' 清理待重试，不影响已确认的生效结果。'
   if ((rolledBack || failed) && !canceled && result.reason) message += `\n${reasonText(result.reason)}`
   if (result.diagnostic) message += `\n${result.diagnostic}`

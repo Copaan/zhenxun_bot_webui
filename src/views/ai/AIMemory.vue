@@ -36,9 +36,9 @@
         <div class="mem-layout">
           <aside class="zx-panel scope-list">
             <el-button type="primary" size="small" icon="el-icon-plus" class="full" @click="editMemory(null)">添加记忆</el-button>
-            <button v-for="s in status.scopes" :key="scopeKey(s)" type="button" class="scope-item" :class="{ active: current && scopeKey(current) === scopeKey(s) }" @click="selectScope(s)">
-              <span>{{ scopeName(s) }}</span>
-              <small class="muted">{{ s.count }} 条</small>
+            <button v-for="s in status.scopes" :key="scopeKey(s)" type="button" class="scope-item" :class="{ active: current && scopeKey(current) === scopeKey(s) }" :title="scopeName(s)" @click="selectScope(s)">
+              <span class="scope-name">{{ scopeLabel(s) }}</span>
+              <small class="scope-count muted">{{ s.count }} 条</small>
             </button>
             <p v-if="!status.scopes.length" class="muted">还没有记忆。</p>
             <small v-if="status.archived" class="muted">另有 {{ status.archived }} 条已归档</small>
@@ -169,6 +169,17 @@ export default {
     formatTime(value) { return value ? new Date(value).toLocaleString() : "" },
     scopeKey(s) { return s.group_id ? `g:${s.group_id}` : `u:${s.user_id}` },
     scopeName(s) { return s.group_id ? `群 ${s.group_id}` : `私聊 ${s.user_id}` },
+    shortTarget(value) {
+      const text = String(value || "")
+      if (text.length <= 16) return text
+      const colon = text.indexOf(":")
+      if (colon > 0 && colon <= 12 && text.length - colon - 1 > 10) {
+        const body = text.slice(colon + 1)
+        return `${text.slice(0, colon + 1)}${body.slice(0, 5)}…${body.slice(-4)}`
+      }
+      return `${text.slice(0, 6)}…${text.slice(-4)}`
+    },
+    scopeLabel(s) { return s.group_id ? `群 ${this.shortTarget(s.group_id)}` : `私聊 ${this.shortTarget(s.user_id)}` },
     scopeParams(s) { return s.group_id ? { group_id: s.group_id } : { user_id: s.user_id } },
     /**
      * 加载记忆概况，保持当前选中的范围
@@ -323,12 +334,18 @@ export default {
 .search { width: 180px; }
 .filter { width: 120px; }
 .query { width: 360px; max-width: 100%; }
-.mem-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; align-items: start; }
-.scope-list { display: flex; flex-direction: column; gap: 6px; }
+.mem-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 14px; align-items: start; }
+.scope-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .scope-list .full { margin-bottom: 6px; }
-.scope-item { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-color); text-align: left; cursor: pointer; }
+.scope-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-color); text-align: left; cursor: pointer; }
+.scope-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-count { flex: none; white-space: nowrap; }
 .scope-item:hover { background: var(--bg-color-hover); }
 .scope-item.active { border-color: var(--primary-color); background: var(--bg-color-hover); }
+.mem-detail { min-width: 0; }
+.mem-detail > .zx-section-heading { flex-wrap: wrap; gap: 10px; }
+.mem-detail > .zx-section-heading > div:first-child { flex: 1 1 240px; min-width: 0; }
+.mem-detail > .zx-section-heading h2 { overflow-wrap: anywhere; word-break: break-word; }
 .memories { min-height: 80px; }
 .memory, .hit { padding: 10px 0; border-bottom: 1px solid var(--border-color-light); font-size: 13px; }
 .memory-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
