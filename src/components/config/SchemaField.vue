@@ -109,7 +109,7 @@ export default {
     objectValue() { return this.value && typeof this.value === "object" && !Array.isArray(this.value) ? this.value : {} },
     objectKeys() { return [...new Set([...Object.keys(this.objectProperties), ...Object.keys(this.objectValue)])] },
     arrayValue() { return Array.isArray(this.value) ? this.value : [] },
-    options() { return (this.ui.options || this.resolvedSchema.enum || []).map(item => item && typeof item === "object" ? item : { value: item, label: String(item) }) },
+    options() { return (this.ui.options || this.resolvedSchema["x-enum-options"] || this.resolvedSchema.enum || []).map(item => item && typeof item === "object" ? item : { value: item, label: String(item) }) },
     fieldError() { return this.issues.find(item => item.path === this.path || String(item.path || "").endsWith(`.${this.path}`))?.message || "" },
   },
   watch: { value(value) { this.localError = ""; if (this.selectedVariant !== null && !matchesSchema(value, this.variants[this.selectedVariant] || {}, this.effectiveRoot)) this.selectedVariant = null } },

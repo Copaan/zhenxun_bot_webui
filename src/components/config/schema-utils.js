@@ -22,7 +22,13 @@ export function resolveReference(schema = {}, root = schema, seen = new Set()) {
     const { allOf, ...base } = schema
     return allOf.reduce((result, item) => {
       const next = resolveReference(item, root, new Set(seen))
-      return { ...result, ...next, properties: { ...result.properties, ...next.properties }, required: [...new Set([...(result.required || []), ...(next.required || [])])] }
+      return {
+        ...result,
+        ...next,
+        description: base.description || result.description || next.description,
+        properties: { ...result.properties, ...next.properties },
+        required: [...new Set([...(result.required || []), ...(next.required || [])])],
+      }
     }, base)
   }
   return schema

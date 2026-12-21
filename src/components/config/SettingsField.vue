@@ -21,7 +21,7 @@
           <template v-else-if="simpleArray">
             <div class="direct-list">
               <div v-for="(item, index) in arrayValue" :key="index" class="direct-list-item">
-                <el-select v-if="simpleItem.enum" :value="item" :aria-label="`${label} 第 ${index + 1} 项`" @input="updateItem(index, $event)"><el-option v-for="option in simpleItem.enum" :key="String(option)" :value="option" :label="String(option)" /></el-select>
+                <el-select v-if="simpleItemOptions.length" :value="item" :aria-label="`${label} 第 ${index + 1} 项`" @input="updateItem(index, $event)"><el-option v-for="option in simpleItemOptions" :key="String(option.value)" :value="option.value" :label="option.label" /></el-select>
                 <el-switch v-else-if="simpleItem.type === 'boolean'" :value="item === true" :aria-label="`${label} 第 ${index + 1} 项`" @input="updateItem(index, $event)" />
                 <el-input-number v-else-if="['number','integer'].includes(simpleItem.type)" :value="item" :precision="simpleItem.type === 'integer' ? 0 : undefined" :min="simpleItem.minimum" :max="simpleItem.maximum" :aria-label="`${label} 第 ${index + 1} 项`" @change="updateItem(index, $event)" />
                 <el-input v-else :value="item" :aria-label="`${label} 第 ${index + 1} 项`" :placeholder="item === '' ? '空字符串（有效值）' : ''" :show-password="secret" autocomplete="off" @input="updateItem(index, $event)" />
@@ -114,6 +114,7 @@ export default {
     untyped() { return !this.base.type && !this.base.properties && !this.variants.length },
     complex() { return ['object', 'array'].includes(this.type) },
     simpleItem() { return resolveReference(this.resolved.items || {}, this.root) },
+    simpleItemOptions() { return (this.simpleItem['x-enum-options'] || this.simpleItem.enum || []).map(item => item && typeof item === 'object' ? item : { label: String(item), value: item }) },
     simpleArray() { const item = this.simpleItem; return this.type === 'array' && !this.resolved.prefixItems && !Array.isArray(this.resolved.items) && (['string','number','integer','boolean'].includes(item.type) || (!item.type && this.arrayValue.length > 0 && this.arrayValue.every(value => typeof value === 'string'))) },
     nullable() { return this.base.type === 'null' || this.variants.some(item => item.type === 'null') || this.untyped },
     hasDefault() { return !this.base.writeOnly && Object.prototype.hasOwnProperty.call(this.base, 'default') },
@@ -124,7 +125,7 @@ export default {
       return this.hasDefault ? `默认：${valueSummary(this.base.default)}` : '未设置'
     },
     description() { return this.ui.description || this.resolved.description || '' },
-    options() { return (this.ui.options || this.resolved.enum || []).map(item => item && typeof item === 'object' ? item : { label: String(item), value: item }) },
+    options() { return (this.ui.options || this.resolved['x-enum-options'] || this.resolved.enum || []).map(item => item && typeof item === 'object' ? item : { label: String(item), value: item }) },
     matches() { return fieldMatches(this.query, `${this.path} ${this.label} ${this.description}`, this.schema, this.value, this.root) },
     childQuery() { return `${this.path} ${this.label} ${this.description}`.toLowerCase().includes(this.query.trim().toLowerCase()) ? '' : this.query },
     error() { return this.localError || this.issues.find(item => item.path === this.path || String(item.path || '').startsWith(`${this.path}.`))?.message || '' },
