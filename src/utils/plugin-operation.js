@@ -69,12 +69,14 @@ export function createInitialProgress(store = "zhenxun", action = "install", det
     stage: steps[0].key,
     label: steps[0].label,
     percent: 6,
+    initial: true,
     detail: detail || "",
     steps,
   }
 }
 
-export function finalizeOperationProgress(progress, status, applyMode = "") {
+export function finalizeOperationProgress(progress, status, applyMode = "", failedStage = "") {
+  if (applyMode === "unknown") return null
   if (!progress || !Array.isArray(progress.steps) || !progress.steps.length) return progress
   const steps = progress.steps.map(step => ({ ...step }))
   const activeIndex = steps.findIndex(step => step.status === "active")
@@ -108,9 +110,14 @@ export function finalizeOperationProgress(progress, status, applyMode = "") {
       })),
     }
   }
-  const failIndex = activeIndex >= 0 ? activeIndex : steps.length - 1
+  const reportedIndex = steps.findIndex(step => step.key === failedStage)
+  const failIndex = reportedIndex >= 0 ? reportedIndex : activeIndex
+  if (failIndex < 0 || (reportedIndex < 0 && progress.initial)) return null
   return {
     ...progress,
+    stage: steps[failIndex].key,
+    label: steps[failIndex].label,
+    detail: "",
     steps: steps.map((step, index) => ({
       ...step,
       status: index < failIndex ? "done" : index === failIndex ? "error" : "pending",
@@ -128,7 +135,7 @@ export const reasonLabels = {
   nonebot2_version_incompatible: "插件要求的 NoneBot 2 版本与当前环境冲突。",
   pydantic_version_incompatible: "插件要求的 Pydantic 版本与当前环境冲突。",
   core_dependency_conflict: "安装会改变真寻核心依赖，已阻止操作。",
-  third_party_dependency_conflict: "该插件与现有插件或手动依赖的版本约束冲突，无法找到同时满足的版本组合。",
+  third_party_dependency_conflict: "新插件与现有依赖的版本要求冲突。请在「依赖管理」核对相关包的使用情况。",
   plugin_dependency_invalid: "插件自身的依赖声明无法得到一致解。",
   dependency_layer_state_mismatch: "依赖层记录与实际安装内容不一致，请先“预览依赖修复”，按记录重建依赖层后再操作。",
   current_environment_dependency_conflict: "本次操作涉及的依赖存在实际冲突，请查看具体包和使用者。",
@@ -190,8 +197,14 @@ export const reasonLabels = {
   nonebot_transaction_not_cancelable: "该事务正在构建或验证，当前不能撤销。",
   nonebot_transaction_operation_not_found: "待重启事务中没有该操作。",
   nonebot_transaction_not_found: "没有待处理的 NoneBot 插件事务。",
-  dependency_core_protected: "所选包含真寻核心依赖，不允许卸载。",
-  dependency_in_use_blocked: "部分目标依赖正在被其他插件使用，已取消卸载。请刷新依赖状态后重新核对。",
+  dependency_request_invalid: "调整选项无效，请重新选择需要处理的包或插件。",
+  dependency_requirement_invalid: "依赖格式无效，请检查包名或版本范围。",
+  dependency_core_protected: "所选包由本体或插件管理，不能在这里直接调整。",
+  dependency_in_use_blocked: "其他插件或包仍需要这项依赖，请检查关联项或改选兼容版本。",
+  dependency_manual_layer_required: "仅可移除单独登记在插件依赖层的手动包，请到依赖管理核对安装来源。",
+  dependency_environment_repair_required: "依赖层存在其他异常，请先修复依赖环境。",
+  dependency_layer_build_failed: "依赖层构建失败，请核对安装器返回的诊断。",
+  dependency_preview_changed: "源码、环境或变更清单已变化，请重新预演。",
   dependency_base_uninstall_failed: "卸载基础环境中的非核心包失败，请查看诊断信息。",
   dependency_build_interrupted: "上次依赖构建未完成，已自动回退到原依赖层。",
   nonebot_transaction_cancel_failed: "撤销 NoneBot 插件事务失败，请查看运行日志。",
@@ -236,9 +249,35 @@ export function clearPluginOperation(vuex, operationId) {
   return true
 }
 
+/** 首次响应和恢复查询共用后端报告的阶段，不用轮询到的旧百分比猜测失败位置。 */
+export function storeFailureResult(result, action) {
+  const reason = result.reason || "插件操作失败"
+  const stages = {
+    source_download: "download", download_validation: "download",
+    dependency_preflight: "dependencies", candidate_prepare: "deploy",
+    candidate_publish: "deploy", source_copy: "deploy", publish_directory: "deploy",
+  }
+  const failedStage = stages[result.stage] || (/^(third_party_dependency_conflict|project_dependency_conflict|core_dependency_conflict)$/.test(reason) ? "dependencies" : "")
+  const constraints = Array.isArray(result.constraints) ? result.constraints.filter(item => item?.owner && item.requirement) : []
+  const diagnostic = typeof result.diagnostic === "string" ? result.diagnostic : ""
+  const blockers = result.conflict_blockers || result.diagnostic?.conflict_blockers
+  const hints = Array.isArray(blockers) ? blockers.slice(0, 6).map(item => item.name).filter(Boolean) : []
+  const message = [reasonText(reason)]
+  if (!constraints.length && diagnostic) message.push(diagnostic)
+  if (!constraints.length && hints.length) message.push(`相关包：${hints.join("、")}。`)
+  return {
+    status: "error", applyMode: "failed", reason, failedStage,
+    title: failedStage === "dependencies" ? "依赖预检失败" : `插件${storeActionLabels[action] || "操作"}失败`,
+    message: message.join("\n"),
+    constraints,
+    diagnostic: constraints.length ? diagnostic : "",
+  }
+}
+
 export function storeOperationResult(response, action) {
   const data = response.data || {}
   const mode = data.apply_mode
+  if (mode === "failed" && data.stage && !data.load_failed) return storeFailureResult(data, action)
   if (['restart_pending', 'preparing', 'applying', 'verifying', 'attention_required', 'recovery_required', 'unknown', 'cleanup_pending', 'rolled_back'].includes(mode) || data.transaction_state || data.preparation_only || data.rollback_confirmed || data.verification_confirmed) {
     return pluginOperationResult({ result: data, action }, data.restart_available, 'zhenxun')
   }
@@ -293,6 +332,9 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
   const recovery = mode === 'recovery_required' || entry.status === 'recovery_required'
   const loadFailed = mode === 'failed' && !result.rolled_back && Boolean(result.load_failed)
   const failed = !loadFailed && (mode === 'failed' || ['failed', 'interrupted'].includes(entry.status))
+  if (store === "zhenxun" && failed && !transactionState && !recovery && (result.stage || result.reason === "third_party_dependency_conflict")) {
+    return storeFailureResult(result, entry.action || result.action)
+  }
   const canceled = (result.reason_codes || []).includes('transaction_canceled') || result.reason === 'transaction_canceled'
   const applied = !recovery && !failed && (canceled || ['applied', 'hot_reloaded', 'no_change', 'cleanup_pending'].includes(mode))
   const rolledBack = mode === 'rolled_back'
@@ -300,7 +342,7 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
   const canRestart = pending && !manualMigration && (result.restart_available ?? restartAvailable)
   const pendingTitle = store === 'zhenxun' ? `${storeActionLabels[entry.action || result.action] || '插件变更'}已暂存，等待重启生效` : '插件事务等待重启'
   const pendingMessage = store === 'zhenxun' ? stagedMessage(result, canRestart) : '依赖已准备，重启验证后生效。'
-  let message = canceled ? '待应用的插件变更已相互抵消，当前运行版本保持不变。' : pending ? pendingMessage : applied ? '插件变更已经生效。' : rolledBack ? '本次操作已回滚，原环境已恢复。' : recovery ? '回滚尚未确认，请保留事务记录并处理诊断。' : failed ? '操作未完成，请查看失败阶段和诊断。' : '操作结果待确认，正在继续查询原任务。'
+  let message = canceled ? '待应用的插件变更已相互抵消，当前运行版本保持不变。' : pending ? pendingMessage : applied ? '插件变更已经生效。' : rolledBack ? '本次插件和依赖层变更已回滚。' : recovery ? '回滚尚未确认，请保留事务记录并处理诊断。' : failed ? '操作未完成，请查看失败阶段和诊断。' : '操作结果待确认，正在继续查询原任务。'
   if (inProgress) message = { preparing: '正在准备插件和依赖，请等待完成。', applying: '正在应用插件变更，请等待完成。', verifying: '正在等待新进程确认插件变更是否生效。' }[mode]
   if (attention || mode === 'cleanup_pending') message = restartChangeText({ state: mode, reason: manualMigration ? 'external_database_manual_migration_required' : result.reason })
   if (applied && result.remaining_conflicts?.length) message = `所选修复已生效；仍有 ${result.remaining_conflicts.length} 项依赖问题待处理。`
@@ -310,13 +352,15 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
       ? `插件已安装，但未能加载。${reasonText(missing)}`
       : '插件已安装，但未能加载，已跳过该插件。补全配置或资源后重启即可加载。'
   }
+  if (rolledBack && result.base_uninstalled?.length) message += ' 基础环境中已卸载的包需要手动恢复：' + result.base_uninstalled.join('、')
   if (result.cleanup_error && applied && mode !== 'cleanup_pending') message += ' 清理待重试，不影响已确认的生效结果。'
   if ((rolledBack || failed) && !canceled && result.reason) message += `\n${reasonText(result.reason)}`
   if (result.diagnostic) message += `\n${result.diagnostic}`
   return {
-    status: skipped || pending || inProgress || attention ? 'pending' : applied || (rolledBack && canceled) ? 'success' : 'error',
+    status: skipped || pending || inProgress || attention || (!mode && !failed && !recovery) ? 'pending' : applied || (rolledBack && canceled) ? 'success' : 'error',
     title: manualMigration ? '等待手工数据库迁移' : inProgress || attention ? restartChangeText({ state: mode }) : pending ? pendingTitle : canceled ? '插件变更已抵消' : skipped ? '插件已安装但未加载' : applied ? '插件操作完成' : rolledBack ? '插件操作已回滚' : recovery ? '事务需要恢复处理' : failed ? '插件操作未完成' : '操作结果待确认',
     message, applyMode: mode || 'unknown',
+    failedStage: failed ? result.failed_stage : "",
     restartAvailable: canRestart,
     accessUrls: result.access_urls || [], accessTargets: result.access_targets || [],
   }

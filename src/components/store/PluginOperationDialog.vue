@@ -6,26 +6,36 @@
     :close-on-click-modal="false"
     :close-on-press-escape="!operation.active"
     :before-close="close"
-    width="min(460px, 94vw)"
+    :title="operation.title"
+    width="min(500px, 94vw)"
     custom-class="plugin-operation-dialog"
   >
-    <div class="operation-content" :class="`is-${operation.status}`">
-      <i :class="iconClass" class="operation-status-icon"></i>
-      <div class="operation-body">
-        <div class="operation-heading">
-          <h3>{{ operation.title }}</h3>
-          <span v-if="operation.pluginName" class="operation-target">{{ operation.pluginName }}</span>
-        </div>
-        <p v-if="operation.message" class="operation-message">{{ operation.message }}</p>
+    <div slot="title" class="operation-content" :class="`is-${operation.status}`">
+      <i :class="iconClass" class="operation-status-icon" aria-hidden="true"></i>
+      <div class="operation-heading">
+        <h3>{{ operation.title }}</h3>
+        <span v-if="operation.pluginName" class="operation-target">{{ operation.pluginName }}</span>
       </div>
     </div>
+    <p v-if="operation.message" class="operation-message">{{ operation.message }}</p>
+    <dl v-if="operation.constraints && operation.constraints.length" class="operation-constraints">
+      <div v-for="item in operation.constraints" :key="item.owner + ':' + item.requirement">
+        <dt>{{ item.owner }}</dt>
+        <dd>{{ item.requirement }}</dd>
+      </div>
+    </dl>
+    <details v-if="operation.diagnostic" class="operation-diagnostic">
+      <summary>查看解析详情</summary>
+      <p class="operation-message">{{ operation.diagnostic }}</p>
+    </details>
 
     <div v-if="steps.length" class="operation-progress-panel">
       <div class="progress-meta">
         <span class="progress-stage-label">{{ currentStageText }}</span>
-        <span class="progress-percent">{{ progressPercent }}%</span>
+        <span v-if="operation.status !== 'error'" class="progress-percent">{{ progressPercent }}%</span>
       </div>
       <el-progress
+        v-if="operation.status !== 'error'"
         :percentage="progressPercent"
         :status="progressBarStatus"
         :show-text="false"
@@ -65,7 +75,7 @@
         <el-button @click="close">稍后处理</el-button>
         <el-button v-if="operation.restartAvailable" type="primary" :loading="restarting" @click="restart">立即重启</el-button>
       </template>
-      <el-button v-else type="primary" @click="close">完成</el-button>
+      <el-button v-else type="primary" @click="close">{{ operation.applyMode === 'unknown' ? '关闭' : '完成' }}</el-button>
     </span>
   </el-dialog>
 </template>
@@ -96,13 +106,13 @@ export default {
       return Math.max(0, Math.min(100, Math.round(val)))
     },
     progressDetail() {
-      return this.progress?.detail || ""
+      return this.progress?.detail === this.operation.message ? "" : this.progress?.detail || ""
     },
     currentStageText() {
       if (!this.operation.active) {
         if (this.operation.status === "success") return "全部步骤已完成"
         if (this.operation.applyMode === "restart_pending") return "等待重启生效"
-        if (this.operation.status === "error") return "执行中断"
+        if (this.operation.status === "error") return "执行步骤"
         return "待后续处理"
       }
       const active = this.steps.find(item => item.status === "active")
@@ -111,12 +121,11 @@ export default {
     progressBarStatus() {
       if (this.operation.active) return undefined
       if (this.operation.status === "success") return "success"
-      if (this.operation.status === "error") return "exception"
       return "warning"
     },
     iconClass() {
       if (this.operation.active) return "el-icon-loading"
-      if (this.operation.applyMode === "restart_pending") return "el-icon-time"
+      if (this.operation.status === "pending") return "el-icon-time"
       return this.operation.status === "success"
         ? "el-icon-circle-check"
         : "el-icon-warning-outline"
@@ -153,40 +162,66 @@ export default {
 }
 </script>
 
+<style>
+.el-dialog.plugin-operation-dialog {
+  --operation-inset: clamp(16px, 4vw, 22px);
+}
+.el-dialog.plugin-operation-dialog > .el-dialog__header {
+  padding: 18px 52px 10px var(--operation-inset);
+  border-bottom: 0;
+}
+.el-dialog.plugin-operation-dialog .el-dialog__headerbtn {
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+}
+.el-dialog.plugin-operation-dialog > .el-dialog__body {
+  padding: 2px var(--operation-inset) 8px;
+}
+.el-dialog.plugin-operation-dialog > .el-dialog__footer {
+  padding: 8px var(--operation-inset) 16px;
+}
+.el-dialog.plugin-operation-dialog > .el-dialog__body:last-child { padding-bottom: 16px; }
+@media (max-height: 460px) {
+  .el-dialog.plugin-operation-dialog > .el-dialog__header { padding-block: 10px 6px; }
+  .el-dialog.plugin-operation-dialog .el-dialog__headerbtn { top: 0; }
+  .el-dialog.plugin-operation-dialog > .el-dialog__body,
+  .el-dialog.plugin-operation-dialog > .el-dialog__footer { padding-bottom: 8px; }
+}
+</style>
+
 <style scoped>
 .operation-content {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 10px;
   color: var(--text-color);
 }
 .operation-status-icon {
-  margin-top: 2px;
   color: var(--primary-color);
-  font-size: 30px;
+  font-size: 24px;
   flex-shrink: 0;
 }
 .operation-content.is-success .operation-status-icon { color: var(--success-color); }
 .operation-content.is-error .operation-status-icon { color: var(--danger-color); }
 .operation-content.is-pending .operation-status-icon { color: var(--warning-color); }
-.operation-body {
-  flex: 1;
-  min-width: 0;
-}
 .operation-heading {
+  min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 6px;
 }
 .operation-heading h3 {
   margin: 0;
   font-size: 17px;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .operation-target {
   display: inline-block;
+  box-sizing: border-box;
   max-width: 100%;
   padding: 2px 8px;
   border-radius: 999px;
@@ -205,8 +240,40 @@ export default {
   overflow-wrap: anywhere;
 }
 
+.operation-constraints {
+  margin: 12px 0 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.operation-constraints > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.operation-constraints dt { color: var(--text-color-secondary); }
+.operation-constraints dd {
+  margin: 0;
+  color: var(--text-color);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.operation-diagnostic {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.operation-diagnostic summary {
+  cursor: pointer;
+  color: var(--primary-color);
+  padding-block: 6px;
+}
+@container dialog-body (max-width: 410px) {
+  .operation-constraints > div { flex-direction: column; }
+}
 .operation-progress-panel {
-  margin-top: 16px;
+  margin-top: 12px;
   padding: 12px 14px;
   border-radius: 12px;
   background: var(--bg-color);

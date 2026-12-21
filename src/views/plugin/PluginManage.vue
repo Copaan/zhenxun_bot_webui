@@ -11,6 +11,15 @@
       </div>
     </header>
 
+    <section v-if="pluginCount.paused_plugins && pluginCount.paused_plugins.length" class="zx-panel paused-plugins">
+      <strong>因依赖冲突暂停加载</strong>
+      <div v-for="name in pluginCount.paused_plugins" :key="name">
+        <code>{{ name }}</code>
+        <el-button type="text" @click="resumePlugin = name">预演恢复加载</el-button>
+      </div>
+    </section>
+    <ManualDependencyDialog v-if="resumePlugin" :visible="true" :resume-plugin="resumePlugin" @update:visible="resumePlugin = ''" @changed="getPluginCount" />
+
     <section class="zx-panel plugin-toolbar" :class="{ expanded: filtersOpen }">
       <div class="type-search">
         <el-input v-model="pluginSearch" clearable prefix-icon="el-icon-search" size="small" label="搜索名称、模块或作者" placeholder="名称 / 模块 / 作者" />
@@ -94,6 +103,7 @@
 <script>
 import PluginListTemplate from "@/components/plugin/PluginListTemplate.vue"
 import DependencyManage from "@/components/plugin/DependencyManage.vue"
+import ManualDependencyDialog from "@/components/plugin/ManualDependencyDialog.vue"
 import PluginArchiveImportDialog from "@/components/plugin/PluginArchiveImportDialog.vue"
 
 export default {
@@ -103,6 +113,7 @@ export default {
     PluginListTemplate,
     DependencyManage,
     PluginArchiveImportDialog,
+    ManualDependencyDialog,
   },
   data() {
     return {
@@ -126,6 +137,7 @@ export default {
       renameMenuTypeName: "",
       oldRenameMenuTypeName: "",
       showArchiveImportDialog: false,
+      resumePlugin: "",
     }
   },
   computed: {
@@ -357,6 +369,10 @@ export default {
 </script>
 
 <style scoped>
+.paused-plugins { padding: 14px 18px; margin-bottom: 14px; }
+.paused-plugins > div { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
+.paused-plugins .el-button { min-height: 44px; }
+
 .plugin-page {
   display: flex;
   flex-direction: column;

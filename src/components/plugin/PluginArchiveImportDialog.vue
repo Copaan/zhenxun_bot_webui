@@ -113,21 +113,12 @@
         </div>
       </div>
 
-      <!-- 依赖预检报错与可卸载非核心冲突包 -->
-      <div v-if="analysis.dependency_error" class="section-box is-danger">
-        <h3>依赖预检存在冲突</h3>
-        <p class="err-text">{{ analysis.dependency_error.message }}</p>
-        <div v-if="(analysis.conflict_blockers || []).length" class="blocker-list">
-          <p class="blocker-tip">勾选以下非核心冲突包，安装时将先安全卸载以解除冲突：</p>
-          <div v-for="b in analysis.conflict_blockers" :key="b.name" class="blocker-row">
-            <el-checkbox v-model="selectedRemoveConflicts" :label="b.name" :disabled="installing">
-              <code>{{ b.name }}</code>
-              <span class="missing-note">{{ b.version }} · {{ b.risk === 'unreferenced' ? '未检测到引用' : '使用中' }}</span>
-            </el-checkbox>
-          </div>
-        </div>
-      </div>
-
+      <template v-if="!installResult && analysis.dependency_error">
+        <p v-if="!plan" class="err-text">{{ analysis.dependency_error.message }}</p>
+        <dependency-conflict-resolver v-model="draft" :blockers="analysis.conflict_blockers"
+          :constraints="constraints" :plan="plan" :busy="installing"
+          @preview="submitInstall($event)" @edit="plan = null" />
+      </template>
       <details v-if="(analysis.sample_files || []).length" class="file-preview">
         <summary>查看文件列表（前 {{ analysis.sample_files.length }} 项）</summary>
         <div v-for="f in analysis.sample_files" :key="f" class="sample-file">{{ f }}</div>
@@ -183,7 +174,7 @@
         type="primary"
         :loading="installing"
         :disabled="!canInstall"
-        @click="submitInstall"
+        @click="submitInstall()"
       >
         {{ analysis.exists ? '覆盖并安装' : '确认安装插件' }}
       </el-button>
@@ -192,10 +183,12 @@
 </template>
 
 <script>
+import DependencyConflictResolver from "../plugin/DependencyConflictResolver.vue"
 import { notifyRestartStatusChanged } from '@/utils/apply-result'
 import { createInitialProgress, finalizeOperationProgress, newOperationId, reasonText } from '@/utils/plugin-operation'
 
 export default {
+  components: { DependencyConflictResolver },
   name: 'PluginArchiveImportDialog',
   props: {
     visible: Boolean,
@@ -209,7 +202,7 @@ export default {
     moduleName: '',
     overwrite: false,
     selectedExtraPackages: [],
-    selectedRemoveConflicts: [],
+    draft: {}, plan: null,
     installResult: null,
     installProgress: null,
     installPollTimer: null,
@@ -225,12 +218,13 @@ export default {
       if (Array.isArray(list)) return list.includes(this.moduleName)
       return Boolean(this.analysis.exists && this.moduleName === this.analysis.module_name)
     },
+    constraints() { return this.analysis?.dependency_error?.details?.constraints || [] },
     canInstall() {
       if (!this.analysis || this.installing) return false
       if (!this.moduleName || !/^[A-Za-z][A-Za-z0-9_]*$/.test(this.moduleName)) return false
       if (this.analysis.builtin_conflict && this.moduleName === this.analysis.module_name) return false
       if (this.targetExists && !this.overwrite) return false
-      if (this.analysis.dependency_error && !this.selectedRemoveConflicts.length) return false
+      if (this.analysis.dependency_error && !this.plan) return false
       return true
     },
     installResultText() {
@@ -245,6 +239,9 @@ export default {
     },
   },
   watch: {
+    moduleName() { this.plan = null },
+    selectedExtraPackages() { this.plan = null },
+    overwrite() { this.plan = null },
     visible(val) {
       if (!val) this.reset()
     },
@@ -291,7 +288,7 @@ export default {
       this.moduleName = ''
       this.overwrite = false
       this.selectedExtraPackages = []
-      this.selectedRemoveConflicts = []
+      this.draft = {}; this.plan = null
       this.installResult = null
       this.installProgress = null
       if (this.$refs.fileInput) this.$refs.fileInput.value = ''
@@ -330,28 +327,31 @@ export default {
         this.moduleName = res.data.module_name || ''
         this.overwrite = false
         this.selectedExtraPackages = (res.data.missing_imports || []).map(item => item.suggested_package)
-        this.selectedRemoveConflicts = []
+        this.draft = {}; this.plan = null
       } catch (err) {
         this.error = err?.response?.data?.details?.message || err?.message || '上传分析失败'
       } finally {
         this.uploading = false
       }
     },
-    async submitInstall() {
-      if (!this.canInstall) return
+    async submitInstall(resolution = null) {
+      if (this.installing || (!resolution && !this.canInstall)) return
       this.installing = true
       this.error = ''
       const operationId = newOperationId()
-      this.installProgress = createInitialProgress('archive', 'install', '正在准备安装插件包…')
-      this.scheduleInstallPoll(operationId)
+      if (!resolution) {
+        this.installProgress = createInitialProgress('archive', 'install', '正在准备安装插件包…')
+        this.scheduleInstallPoll(operationId)
+      }
       try {
         const res = await this.postRequest(
-          `${this.$root.prefix}/plugin/archive/install`,
+          `${this.$root.prefix}/plugin/archive/${resolution ? 'preview' : 'install'}`,
           {
             upload_id: this.analysis.upload_id,
             module_name: this.moduleName,
             extra_requirements: [...this.selectedExtraPackages],
-            remove_conflicts: [...this.selectedRemoveConflicts],
+            resolution: resolution || this.plan?.resolution,
+            resolution_revision: this.plan?.resolution_revision,
             overwrite: this.overwrite,
             operation_id: operationId,
           },
@@ -360,9 +360,14 @@ export default {
         if (!res?.suc) {
           const blockers = res?.details?.conflict_blockers
           if (Array.isArray(blockers) && blockers.length) {
-            this.analysis = { ...this.analysis, conflict_blockers: blockers }
+            this.plan = null
+            this.analysis = { ...this.analysis, conflict_blockers: blockers, dependency_error: { message: res.details.message, details: res.details.issues } }
           }
           throw new Error(res?.details?.message || reasonText(res?.info) || '安装失败')
+        }
+        if (resolution) {
+          this.plan = res.data.resolution_preview
+          return
         }
         this.installResult = res.data
         const finalStatus = res.data?.rolled_back ? 'error' : res.data?.apply_mode === 'restart_pending' ? 'pending' : 'success'
@@ -370,8 +375,9 @@ export default {
         notifyRestartStatusChanged()
         this.$emit('installed', res.data)
       } catch (err) {
+        this.plan = null
         this.error = err?.response?.data?.details?.message || err?.message || '插件安装失败'
-        this.installProgress = finalizeOperationProgress(this.installProgress, 'error', 'failed')
+        if (!resolution) this.installProgress = finalizeOperationProgress(this.installProgress, 'error', 'failed')
       } finally {
         this.stopInstallPoll()
         this.installing = false
@@ -526,8 +532,7 @@ export default {
   font-size: 12px;
 }
 
-.missing-row,
-.blocker-row {
+.missing-row {
   padding: 4px 0;
 }
 
@@ -537,17 +542,13 @@ export default {
   color: var(--text-color-secondary);
 }
 
-.err-text,
-.blocker-tip {
+.err-text {
   margin: 0 0 6px;
   font-size: 12px;
   color: var(--danger-color);
   overflow-wrap: anywhere;
 }
 
-.blocker-tip {
-  color: var(--text-color-secondary);
-}
 
 .file-preview {
   margin-top: 12px;

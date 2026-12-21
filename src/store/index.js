@@ -27,6 +27,8 @@ const emptyPluginOperation = () => ({
   accessUrls: [],
   accessTargets: [],
   progress: null,
+  diagnostic: "",
+  constraints: [],
 })
 
 const chatMessageKey = item => item.message_id != null && String(item.message_id) !== "" ? "message:" + item.message_id : item.history_id != null ? "history:" + item.history_id : null
@@ -147,7 +149,9 @@ export default new Vuex.Store({
         restartAvailable: Boolean(payload.restartAvailable),
         accessUrls: payload.accessUrls || [],
         accessTargets: payload.accessTargets || [],
-        progress: finalizeOperationProgress(state.pluginOperation.progress, payload.status, payload.applyMode),
+        diagnostic: payload.diagnostic || "",
+        constraints: payload.constraints || [],
+        progress: finalizeOperationProgress(state.pluginOperation.progress, payload.status, payload.applyMode, payload.failedStage),
       }
     },
     CLEAR_PLUGIN_OPERATION(state, operationId) {

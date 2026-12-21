@@ -956,6 +956,7 @@ export default {
         if (!current()) return
       }
       // 日志可能先于提交响应到达。授权由原请求发起，页面恢复只展示结果。
+      if (!entry && operation.visible && !operation.active && operation.applyMode !== "unknown") return
       const liveProgress = entry?.progress || entry?.result?.progress || null
       if (operation.submitting && (!entry || entry.status === "running" || entry.result?.reason === buildConfirmation)) {
         if (liveProgress) {

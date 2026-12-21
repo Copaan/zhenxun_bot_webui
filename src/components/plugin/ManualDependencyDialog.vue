@@ -22,33 +22,8 @@
 
     <el-alert v-if="error" type="error" :title="error" :closable="false" class="dep-alert" />
 
-    <!-- 冲突非核心包联动卸载面板 -->
-    <div v-if="conflictBlockers.length" class="conflict-panel">
-      <div class="conflict-panel-head">
-        <strong>检测到 {{ conflictBlockers.length }} 个可卸载的非核心冲突包</strong>
-        <el-button
-          type="warning"
-          size="mini"
-          :loading="busy"
-          :disabled="!selectedBlockers.length || frozen || expired"
-          @click="retryWithRemovedConflicts"
-        >
-          卸载选中冲突包并继续安装（{{ selectedBlockers.length }}）
-        </el-button>
-      </div>
-      <div class="conflict-list">
-        <label v-for="item in conflictBlockers" :key="item.name" class="conflict-item">
-          <el-checkbox v-model="selectedBlockers" :label="item.name">
-            <code>{{ item.name }}</code>
-            <span class="pkg-ver">{{ item.version }}</span>
-          </el-checkbox>
-          <div class="pkg-tags">
-            <el-tag size="mini" :type="riskTagType(item.risk)" effect="plain">{{ riskLabel(item.risk) }}</el-tag>
-            <el-tag size="mini" type="info" effect="plain">{{ locationLabel(item.location) }}</el-tag>
-          </div>
-          <div v-if="usageSummary(item)" class="pkg-usage">{{ usageSummary(item) }}</div>
-        </label>
-      </div>
+    <div v-if="mode === 'inventory' && inventory">
+      <el-button v-for="plugin in inventory.paused_plugins" :key="plugin" type="text" :disabled="busy || pending" @click="previewResume(plugin)">预演恢复加载 {{ plugin }}</el-button>
     </div>
 
     <!-- 视图 1：已安装依赖可视化框选清单 -->
@@ -169,7 +144,10 @@
         placeholder="每行一个包要求，例如 httpx>=0.27 或 example-package[extra]==1.2.0"
         @input="invalidate"
       />
-      <div v-if="preview" class="preview-box">
+      <dependency-conflict-resolver v-model="draft" :blockers="conflictBlockers" :constraints="constraints"
+        :plan="resolution ? preview : null" :busy="busy || pending || frozen || expired"
+        @preview="analyze" @edit="preview = null; resolution = null" />
+      <div v-if="preview && !resolution" class="preview-box">
         <p v-if="preview.no_change">依赖及声明无需变更。</p>
         <p v-else-if="preview.declaration_only">依赖版本无需变化，仅保存托管声明，无需重启。</p>
         <div v-for="change in preview.changes" :key="change.name" class="dependency-row">
@@ -177,7 +155,7 @@
           <span>{{ change.from || '未安装' }} → {{ change.to || '卸载' }}</span>
         </div>
         <div v-if="(preview.base_uninstall || []).length" class="preview-note">
-          将从基础环境卸载非核心包：<code>{{ preview.base_uninstall.join('、') }}</code>
+          重启时卸载以下基础包，后续回滚不能自动恢复：<code>{{ preview.base_uninstall.join('、') }}</code>
         </div>
         <div v-if="(preview.impact_warnings || []).length" class="impact-box">
           <strong>以下包仍被检测到使用，卸载可能影响对应插件：</strong>
@@ -237,11 +215,11 @@
       </template>
       <template v-else>
         <el-button
-          v-if="!pending && !preview"
+          v-if="!pending && !preview && !conflictBlockers.length"
           type="primary"
           :loading="busy"
           :disabled="frozen || expired || !values().length"
-          @click="analyze"
+          @click="analyze()"
         >
           分析变更
         </el-button>
@@ -252,7 +230,7 @@
           :disabled="frozen || expired"
           @click="submitInstall"
         >
-          确认安装
+          {{ resolution && resolution.resume && resolution.resume.length ? '确认恢复加载' : '确认安装' }}
         </el-button>
       </template>
     </template>
@@ -260,12 +238,14 @@
 </template>
 
 <script>
+import DependencyConflictResolver from "../plugin/DependencyConflictResolver.vue"
 import { newOperationId, reasonText, startPluginOperation } from '@/utils/plugin-operation'
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restart-network'
 
 const storageKey = 'zhenxun_manual_dependency_operation'
 
 export default {
+  components: { DependencyConflictResolver },
   name: 'ManualDependencyDialog',
   props: {
     visible: Boolean,
@@ -274,6 +254,7 @@ export default {
     operationIds: { type: Array, default: () => [] },
     initialFilter: { type: String, default: 'removable' },
     initialMode: { type: String, default: '' },
+    resumePlugin: { type: String, default: '' },
   },
   data: () => ({
     mode: 'inventory',
@@ -285,8 +266,7 @@ export default {
     input: '',
     preview: null,
     conflictBlockers: [],
-    selectedBlockers: [],
-    removeConflicts: [],
+    draft: {}, constraints: [], resolution: null,
     result: null,
     error: '',
     busy: false,
@@ -347,8 +327,9 @@ export default {
       if (this.result?.reason_codes?.includes('declaration_updated')) {
         return '托管声明已保存，依赖未改变，无需重启。'
       }
-      if ((this.result?.base_uninstalled || []).length && this.result?.status === 'completed') {
-        return `已从基础环境卸载：${this.result.base_uninstalled.join('、')}，重启后完全生效。`
+      if (this.result?.base_uninstalled?.length) {
+        const note = this.result.apply_mode === 'rolled_back' ? '依赖层已回滚，需手动恢复基础包：' : '已从基础环境卸载：'
+        return note + this.result.base_uninstalled.join('、')
       }
       const messages = {
         restart_pending: '变更已准备就绪，重启后验证并生效。',
@@ -454,8 +435,7 @@ export default {
       this.preview = null
       this.error = ''
       this.conflictBlockers = []
-      this.selectedBlockers = []
-      this.removeConflicts = []
+      this.draft = {}; this.constraints = []; this.resolution = null
       this.selectedPackages = []
       this.filterType = this.initialFilter || 'removable'
       this.mode = this.initialMode || (this.packages.length ? 'install' : 'inventory')
@@ -469,7 +449,8 @@ export default {
         if (this.packages.length && !this.pending) {
           this.input = this.packages.join('\n')
         }
-        await this.loadInventory()
+        if (this.resumePlugin && !this.pending) this.previewResume(this.resumePlugin)
+        else await this.loadInventory()
       }
     },
     async loadInventory() {
@@ -524,8 +505,7 @@ export default {
       this.preview = null
       this.error = ''
       this.conflictBlockers = []
-      this.selectedBlockers = []
-      this.removeConflicts = []
+      this.draft = {}; this.constraints = []; this.resolution = null
       if (!this.pending && this.result?.status !== 'not_found') {
         this.operationId = ''
         this.result = null
@@ -545,7 +525,7 @@ export default {
       const blockers = detail?.conflict_blockers || detail?.issues?.conflict_blockers
       if (Array.isArray(blockers) && blockers.length) {
         this.conflictBlockers = blockers
-        this.selectedBlockers = blockers.filter(item => item.risk === 'unreferenced').map(item => item.name)
+        this.constraints = detail?.issues?.constraints || []
       }
       const label = reasonText(code)
       return [label || '依赖操作失败', detail?.diagnostic && detail.diagnostic !== code ? detail.diagnostic : '']
@@ -574,7 +554,7 @@ export default {
       const inUse = selectedItems.filter(item => item.risk === 'in_use_warning')
       const baseCount = selectedItems.filter(item => item.location === 'base' || item.location === 'both').length
       const lines = [`确认卸载选中的 ${selectedItems.length} 个非核心包？`]
-      if (baseCount) lines.push(`其中 ${baseCount} 个位于基础环境，卸载后需重启 Bot 完全生效。`)
+      if (baseCount) lines.push(`其中 ${baseCount} 个位于基础环境，重启时在构建通过后卸载，后续回滚不能自动恢复。`)
       if (inUse.length) {
         lines.push(
           `风险提示：以下 ${inUse.length} 个包当前检测到仍被插件使用，强制卸载可能导致对应插件不可用：`
@@ -595,22 +575,22 @@ export default {
       }
       await this.executeOperation('uninstall', [...this.selectedPackages])
     },
-    async analyze() {
+    async analyze(resolution = null) {
       clearTimeout(this.analysisTimer)
       if (this.busy || this.pending || this.frozen || this.expired) return
-      if (!this.values().length) {
+      if (!this.values().length && !resolution?.resume) {
         this.error = '请输入至少一个包名'
         return
       }
       const epoch = ++this.epoch
       this.busy = true
       this.error = ''
-      this.conflictBlockers = []
+      this.resolution = resolution
       try {
         const result = await this.request('post', '/plugin/dependencies/preview', {
           dependencies: this.values(),
           handle_type: 'install',
-          remove_conflicts: this.removeConflicts,
+          resolution: this.resolution,
         })
         if (epoch === this.epoch) this.preview = result
       } catch (error) {
@@ -619,24 +599,12 @@ export default {
         if (epoch === this.epoch) this.busy = false
       }
     },
-    async retryWithRemovedConflicts() {
-      if (!this.selectedBlockers.length || this.busy) return
-      const byName = new Map(this.conflictBlockers.map(item => [item.name, item]))
-      const inUse = this.selectedBlockers.map(name => byName.get(name)).filter(item => item && item.risk === 'in_use_warning')
-      if (inUse.length) {
-        try {
-          await this.$confirm(
-            `选中的冲突包中包含正在使用的包：${inUse.map(i => i.name).join('、')}，卸载后对应插件可能失效。是否继续？`,
-            '确认移除冲突包',
-            { type: 'warning', confirmButtonText: '继续移除并分析', cancelButtonText: '取消' }
-          )
-        } catch (_) {
-          return
-        }
-      }
-      this.removeConflicts = [...this.selectedBlockers]
-      this.conflictBlockers = []
-      await this.analyze()
+    previewResume(plugin) {
+      this.invalidate()
+      this.input = ''
+      this.mode = 'install'
+      this.draft = { resume: [plugin] }
+      this.analyze(this.draft)
     },
     async submitInstall() {
       if (this.busy || this.pending || !this.preview || this.frozen || this.expired) return
@@ -644,7 +612,7 @@ export default {
         preview_id: this.preview.preview_id,
         expected_fingerprint: this.preview.fingerprint,
         summary_revision: this.preview.summary_revision,
-        remove_conflicts: this.removeConflicts,
+        resolution: this.resolution,
       })
     },
     async executeOperation(handleType, dependencies, extra = {}) {
@@ -667,7 +635,7 @@ export default {
         this.result = result
         this.preview = null
         this.conflictBlockers = []
-        this.removeConflicts = []
+        this.draft = {}; this.constraints = []; this.resolution = null
         if (handleType === 'uninstall') {
           this.selectedPackages = []
         }
@@ -676,6 +644,7 @@ export default {
       } catch (error) {
         if (epoch !== this.epoch) return
         this.result = null
+        this.preview = null
         this.operationId = ''
         sessionStorage.removeItem(this.trackingKey)
         this.error = this.diagnostic(error)
@@ -902,44 +871,6 @@ export default {
   font-size: 12px;
   color: var(--text-color-secondary);
   overflow-wrap: anywhere;
-}
-
-.conflict-panel {
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-color);
-}
-
-.conflict-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-  color: var(--text-color);
-}
-
-.conflict-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.conflict-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--bg-color-secondary);
-  border: 1px solid var(--border-color-light);
 }
 
 .preview-box {

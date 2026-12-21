@@ -134,12 +134,24 @@
         <span v-else>未提供仓库地址</span>
       </div>
     </el-drawer>
+    <el-dialog v-if="conflict" :visible="true" :title="conflict.plugin.name + ' · 依赖调整'" width="min(620px, 96vw)" append-to-body
+      :close-on-click-modal="false" :show-close="!actionId" :close-on-press-escape="!actionId" @close="conflict = null">
+      <dependency-conflict-resolver v-model="conflict.draft" :blockers="conflict.details.conflict_blockers"
+        :constraints="conflict.details.constraints" :plan="conflict.plan" :busy="!!actionId"
+        @preview="runAction(conflict.action, conflict.plugin, $event)" @edit="conflict.plan = null" />
+      <p v-if="conflict.error" role="alert">{{ conflict.error }}</p>
+      <template #footer>
+        <el-button :disabled="!!actionId" @click="conflict = null">取消</el-button>
+        <el-button v-if="conflict.plan" type="primary" :loading="!!actionId" @click="runAction(conflict.action, conflict.plugin)">确认应用并{{ conflict.action === 'install' ? '安装' : '更新' }}</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
 <script>
+import DependencyConflictResolver from "../plugin/DependencyConflictResolver.vue"
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
-import { buildConfirmation, clearPluginOperation, reasonText, startPluginOperation, storeActionLabels, storeOperationResult } from "@/utils/plugin-operation"
+import { buildConfirmation, clearPluginOperation, reasonText, startPluginOperation, storeActionLabels, storeFailureResult, storeOperationResult } from "@/utils/plugin-operation"
 import { paletteAsset } from "@/utils/workspaces"
 import { focusAction } from "@/utils/panel-focus"
 
@@ -158,11 +170,12 @@ const compareVersion = (left, right) => {
 }
 
 export default {
+  components: { DependencyConflictResolver },
   name: "StoreTemplate",
   data() {
     let source = "auto"
     try { source = localStorage.getItem("zhenxun_plugin_download_source") || "auto" } catch (_) { /* Storage may be disabled. */ }
-    return { searchIcon: paletteAsset("search.svg"), downloadSource: ["auto", "ali", "git"].includes(source) ? source : "auto", plugins: [], loading: false, error: "", search: "", statusFilter: "all", typeFilter: "all", sortBy: "default", filtersOpen: false, page: 1, pageSize: 24, actionId: null, actionType: "", pendingActionKey: "", drawerVisible: false, selectedPlugin: null }
+    return { conflict: null, searchIcon: paletteAsset("search.svg"), downloadSource: ["auto", "ali", "git"].includes(source) ? source : "auto", plugins: [], loading: false, error: "", search: "", statusFilter: "all", typeFilter: "all", sortBy: "default", filtersOpen: false, page: 1, pageSize: 24, actionId: null, actionType: "", pendingActionKey: "", drawerVisible: false, selectedPlugin: null }
   },
   computed: {
     pluginOperation() { return this.$store.state.pluginOperation },
@@ -234,7 +247,8 @@ export default {
         this.error = error.response?.data?.detail || error.message || "插件商店暂时不可用。"
       } finally { this.loading = false }
     },
-    async runAction(action, plugin) {
+    async runAction(action, plugin, resolution = null) {
+      const plan = this.conflict?.plan
       const forceUpdate = action === "reinstall"
       const apiAction = forceUpdate ? "update" : action
       const label = storeActionLabels[action] || storeActionLabels[apiAction]
@@ -256,7 +270,7 @@ export default {
       const canSubmit = () => !this._isDestroyed && !this._isBeingDestroyed && !this.pluginOperation.operationId
       let operationId
       const submit = (confirmBuild = false) => {
-        operationId = startPluginOperation(this.$store, {
+        if (!resolution) operationId = startPluginOperation(this.$store, {
           action: apiAction,
           pluginName: plugin.name,
           title: `正在${downloads ? "下载并" : ""}${label}插件`,
@@ -268,12 +282,17 @@ export default {
         if (downloads) payload.download_source = requestedSource
         if (forceUpdate) payload.force = true
         if (confirmBuild) payload.confirm_source_build = true
-        return this.postRequest(`${this.$root.prefix}/store/${apiAction}_plugin`, payload, { suppressErrorToast: true })
+        if (resolution || plan) {
+          payload.resolution = resolution || plan.resolution
+          payload.resolution_revision = plan?.resolution_revision
+        }
+        const endpoint = resolution ? 'preview_' + apiAction : apiAction + '_plugin'
+        return this.postRequest(`${this.$root.prefix}/store/${endpoint}`, payload, { suppressErrorToast: true })
       }
       try {
-        const confirmed = await this.$confirmAction({ title: `${label}插件`, message: `确认${label}“${plugin.name}”？${downloads ? ` 下载源：${sourceLabel}` : ""}${overwrite}`, confirmButtonText: "确认", cancelButtonText: "取消", type: apiAction === "remove" || overwrite ? "warning" : "info" })
+        const confirmed = this.conflict || await this.$confirmAction({ title: `${label}插件`, message: `确认${label}“${plugin.name}”？${downloads ? ` 下载源：${sourceLabel}` : ""}${overwrite}`, confirmButtonText: "确认", cancelButtonText: "取消", type: apiAction === "remove" || overwrite ? "warning" : "info" })
         if (!confirmed || !canSubmit()) return
-        let response = await submit()
+        let response = await submit(!!plan?.source_build_required)
         if (!response.suc && downloads && response.info === buildConfirmation) {
           if (!clearPluginOperation(this.$store, operationId) || !canSubmit()) return
           const sourceConfirmed = await this.$confirmAction({
@@ -295,6 +314,12 @@ export default {
           err.details = response.details
           throw err
         }
+        if (resolution) {
+          this.conflict.plan = response.data.resolution_preview
+          this.conflict.error = ""
+          return
+        }
+        this.conflict = null
         const operation = storeOperationResult(response, apiAction)
         notifyRestartStatusChanged()
         this.$store.commit("FINISH_PLUGIN_OPERATION", {
@@ -304,15 +329,19 @@ export default {
         })
         if (!this._isDestroyed) await this.loadPlugins(false)
       } catch (error) {
-        const blockers = error.details?.diagnostic?.conflict_blockers || error.details?.conflict_blockers
-        const blockerHint = Array.isArray(blockers) && blockers.length
-          ? `\n检测到可卸载的非核心冲突包：${blockers.slice(0, 6).map((b) => b.name).join("、")}，可在「插件列表 → 依赖管理」中勾选卸载后重试。`
-          : ""
+        const data = error.response?.data
+        const details = data?.details || error.details || {}
+        const reason = details.reason || data?.info || data?.detail || error.message || `${label}失败`
+        if (downloads && (details.conflict_blockers?.length || this.conflict)) {
+          if (operationId) clearPluginOperation(this.$store, operationId)
+          this.conflict = { action, plugin, draft: this.conflict?.draft || {}, plan: null,
+            details: details.conflict_blockers?.length ? details : this.conflict.details,
+            error: details.conflict_blockers?.length ? "" : reasonText(reason) }
+          return
+        }
         this.$store.commit("FINISH_PLUGIN_OPERATION", {
           operationId,
-          status: "error",
-          title: `插件${label}失败`,
-          message: reasonText(error.response?.data?.info || error.response?.data?.detail || error.message || `${label}失败`) + blockerHint,
+          ...storeFailureResult({ ...details, reason }, action),
         })
       }
       finally { this.actionId = null; this.actionType = "" }

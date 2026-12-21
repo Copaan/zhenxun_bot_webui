@@ -14,6 +14,7 @@
         <el-option label="未安装" value="not_installed" />
         <el-option label="已安装" value="installed" />
         <el-option label="WebUI 托管" value="managed" />
+        <el-option label="手动依赖" value="manual" />
         <el-option label="可更新" value="update_available" />
         <el-option label="外部安装" value="external" />
         <el-option label="不可安装" value="blocked" />
@@ -160,13 +161,13 @@
           <p>{{ plugin.description || "暂无简介" }}</p>
           <div class="meta-line">
             <span><i class="el-icon-user"></i>{{ plugin.author || "未知作者" }}</span>
-            <span><i class="el-icon-price-tag"></i>{{ plugin.version }}</span>
+            <span><i class="el-icon-price-tag"></i>{{ plugin.installed_version || (plugin.package_missing ? '包已缺失' : plugin.version) }}</span>
             <span><i class="el-icon-connection"></i>{{ adapterLabel(plugin) }}</span>
           </div>
           <div v-if="plugin.blocked_reasons.length" class="blocked-reason">
             {{ reasonLabel(plugin.blocked_reasons[0]) }}
           </div>
-          <p v-if="plugin.catalog_source === 'local'">远端目录无此条目，按本地托管记录管理。</p>
+          <p v-if="plugin.catalog_source === 'local'">远端目录无此条目，按本地登记信息显示。</p>
           <div v-if="plugin.failure_reasons && plugin.failure_reasons.length" class="blocked-reason">
             {{ reasonLabel(plugin.failure_reasons[0]) }}
             <span v-if="plugin.failure_reasons[0].paths && plugin.failure_reasons[0].paths.length">
@@ -212,7 +213,10 @@
             :disabled="analysisVisible || Boolean(transactionAction) || applying || readsPaused || authExpired"
             @click="startAnalysis('update', plugin)"
           >更新插件</el-button>
-          <el-tooltip v-else-if="plugin.install_state === 'external'" content="该分发包在 WebUI 之外安装，不能自动接管或卸载" placement="top">
+          <el-button v-else-if="plugin.install_state === 'manual'" size="small" plain type="danger"
+            :disabled="Boolean(transactionAction) || applying || readsPaused || authExpired"
+            @click="uninstallManual(plugin)">{{ plugin.package_missing ? "移除失效登记" : "卸载" }}</el-button>
+          <el-tooltip v-else-if="plugin.install_state === 'external'" content="未找到独立托管记录，请在依赖管理中核对来源" placement="top">
             <span><el-button size="small" disabled>外部安装</el-button></span>
           </el-tooltip>
           <el-tooltip v-else-if="plugin.install_state === 'blocked'" :content="reasonLabel(plugin.blocked_reasons[0])" placement="top">
@@ -266,6 +270,11 @@
             <span>仅作检查，不修改当前环境</span>
           </div>
           <template v-else-if="analysis">
+            <dependency-conflict-resolver v-model="draft" :blockers="analysisConflictBlockers"
+              :constraints="analysisConstraints" :busy="applying || readsPaused || authExpired"
+              :plan="analysis.plan && analysis.plan.resolution ? analysis.plan : null"
+              @preview="startAnalysis(analysis.action, analysisPlugin, false, true, $event)"
+              @edit="analysis = { action: analysis.action, status: 'editing' }" />
             <el-alert
               v-if="analysis.status === 'blocked' || analysis.status === 'failed'"
               :title="(analysis.blocked_reasons || []).some(reason => ['current_environment_dependency_conflict', 'dependency_layer_state_mismatch', 'core_dependency_conflict'].includes(reason.code)) ? '当前环境阻止安装' : '此插件不能安装'"
@@ -277,43 +286,17 @@
                 <code>{{ reason.code }}</code>
                 <strong>{{ reasonLabel(reason) }}</strong>
                 <span v-if="reasonDetail(reason)">{{ reasonDetail(reason) }}</span>
+                <div v-for="item in (!analysisConflictBlockers.length && reason.details && reason.details.constraints) || []" :key="item.owner + item.requirement">
+                  {{ item.owner }}：{{ item.requirement }}
+                </div>
                 <div v-if="Array.isArray(reason.details) && reason.details.length" class="drift-list">
                   <div v-for="(item, itemIndex) in reason.details" :key="`${reason.code}-${item.owner}-${item.name}-${itemIndex}`" class="dependency-change">
                     <code>{{ item.name }}</code><span>{{ driftDescription(item) }}</span>
                   </div>
                 </div>
               </div>
-              <div v-if="analysisConflictBlockers.length" class="store-conflict-panel">
-                <div class="store-conflict-head">
-                  <strong>检测到可卸载的非核心冲突包（{{ analysisConflictBlockers.length }}）</strong>
-                </div>
-                <div v-for="blocker in analysisConflictBlockers" :key="blocker.name" class="store-conflict-item">
-                  <el-checkbox v-model="selectedConflictBlockers" :label="blocker.name">
-                    <code>{{ blocker.name }}</code>
-                    <span class="store-conflict-ver">{{ blocker.version }}</span>
-                  </el-checkbox>
-                  <div class="store-conflict-tags">
-                    <el-tag size="mini" :type="blocker.risk === 'unreferenced' ? 'success' : 'warning'" effect="plain">
-                      {{ blocker.risk === 'unreferenced' ? '未检测到引用' : blocker.risk === 'dev_only' ? '开发组' : '使用中' }}
-                    </el-tag>
-                    <el-tag size="mini" type="info" effect="plain">
-                      {{ blocker.location === 'layer' ? '依赖层' : blocker.location === 'both' ? '双层' : '基础环境' }}
-                    </el-tag>
-                  </div>
-                  <div v-if="blockerUsageText(blocker)" class="store-conflict-usage">{{ blockerUsageText(blocker) }}</div>
-                </div>
-                <el-button
-                  type="warning"
-                  size="small"
-                  :loading="uninstallingBlockers"
-                  :disabled="!selectedConflictBlockers.length || readsPaused || authExpired"
-                  @click="uninstallConflictBlockersAndRetry"
-                >
-                  卸载选中冲突包并重新分析（{{ selectedConflictBlockers.length }}）
-                </el-button>
-              </div>
               <el-button v-if="analysis.environment && analysis.environment.repairable" type="warning" plain icon="el-icon-refresh" :loading="repairing" @click="repairEnvironment">预览依赖修复</el-button>
-              <el-button v-if="(analysis.blocked_reasons || []).some(reason => reason.code === 'dependency_source_metadata_unavailable')" type="warning" plain icon="el-icon-cpu" @click="startAnalysis(analysis.action, analysisPlugin, analysis.prefer_existing !== false, true)">允许源码构建并重新分析</el-button>
+              <el-button v-if="(analysis.blocked_reasons || []).some(reason => reason.code === 'dependency_source_metadata_unavailable')" type="warning" plain icon="el-icon-cpu" @click="startAnalysis(analysis.action, analysisPlugin, analysis.prefer_existing !== false, true, analysis.resolution)">允许源码构建并重新分析</el-button>
             </el-alert>
             <template v-else-if="analysis.status === 'ready'">
               <section class="analysis-section core-ok">
@@ -321,14 +304,14 @@
                 <div><h3>真寻核心依赖保持不变</h3></div>
               </section>
 
-              <section class="analysis-section">
+              <section v-if="!analysis.plan.resolution" class="analysis-section">
                 <h3>插件与依赖变更</h3>
                 <div v-if="!allChanges.length" class="muted">{{ sharedChanges.length ? "仅有下方共享依赖变更。" : "不会增加或修改 Python 包。" }}</div>
                 <div v-for="item in allChanges" :key="`${item.kind}-${item.name}`" class="dependency-change">
                   <div><code>{{ item.name }}</code><div class="dependency-note">{{ dependencySource(item.name) }}</div></div>
                   <span v-if="item.kind === 'added'">新增 {{ item.version }}</span>
                   <span v-else-if="item.kind === 'changed'">{{ item.from }} → {{ item.to }}</span>
-                  <span v-else>移除插件包 {{ item.version }}</span>
+                  <span v-else>移除 {{ item.from || item.version }}</span>
                 </div>
                 <p v-if="analysis.action === 'uninstall'" class="dependency-note">仅移除插件包，保留依赖以免影响其他插件。</p>
               </section>
@@ -384,7 +367,8 @@
           <div class="detail-module">{{ detail.project_link }} · {{ detail.module_name }}</div>
           <h3>简介</h3><p>{{ detail.description || detail.pypi.summary || "暂无简介" }}</p>
           <h3>兼容信息</h3>
-          <p>Python {{ detail.pypi.requires_python || "未限定" }} · Registry 版本 {{ detail.version }}</p>
+          <p>Python {{ detail.pypi.requires_python || "未限定" }} · {{ detail.catalog_source === 'local' ? '登记版本' : 'Registry 版本' }} {{ detail.version }}</p>
+          <p v-if="detail.installed_version">已安装版本 {{ detail.installed_version }}</p>
           <h3>适配器</h3><p>{{ adapterLabel(detail) }}</p>
           <h3>配置说明</h3><p>插件所需环境变量请在「系统设置 → 运行配置」中按官方文档填写。</p>
           <el-button
@@ -394,6 +378,9 @@
             icon="el-icon-delete"
             @click="startAnalysis('uninstall', detail)"
           >卸载插件</el-button>
+          <el-button v-else-if="detail.install_state === 'manual'" type="danger" plain icon="el-icon-delete"
+            :disabled="Boolean(detail.pending_action) || Boolean(transactionAction) || applying || readsPaused || authExpired"
+            @click="uninstallManual(detail)">{{ detail.package_missing ? "移除失效登记" : "卸载手动依赖" }}</el-button>
           <p v-else-if="detail.install_state === 'external'" class="muted">该插件由其他安装来源管理，不能从 NoneBot 商店接管卸载。</p>
           <el-button v-if="detail.homepage" type="primary" plain icon="el-icon-link" @click="openHomepage(detail.homepage)">打开官方文档</el-button>
         </template>
@@ -403,6 +390,7 @@
 </template>
 
 <script>
+import DependencyConflictResolver from "../plugin/DependencyConflictResolver.vue"
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restart-network'
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { apiErrorDetail } from "@/utils/api-error"
@@ -412,6 +400,7 @@ import { focusAction } from "@/utils/panel-focus"
 
 
 export default {
+  components: { DependencyConflictResolver },
   name: "NoneBotStore",
   props: { initialSearch: { type: String, default: "" } },
   data() {
@@ -425,7 +414,7 @@ export default {
       transactionAction: "", retrySummary: null, retryingSummary: false,
       detailVisible: false, detailLoading: false, detail: null,
       environment: null, repairing: false, repairVisible: false, repairPreview: null, repairSelected: [], repairError: "", uninstallingLeftoverId: "",
-      selectedConflictBlockers: [], uninstallingBlockers: false,
+      draft: {},
       pluginLoadInFlight: false, queuedPluginLoad: null, componentDestroyed: false, routeActionConsumed: false,
       readsPaused: false, readEpoch: 0, analysisEpoch: 0, detailEpoch: 0, repairEpoch: 0, repairSubmitting: false, authExpired: false,
     }
@@ -485,6 +474,9 @@ export default {
     applyButtonLabel() {
       return { install: "安装插件", update: "更新插件", uninstall: "卸载插件" }[this.analysis?.action] || "应用"
     },
+    analysisConstraints() {
+      return (this.analysis?.blocked_reasons || []).flatMap(r => r.details?.constraints || [])
+    },
     analysisConflictBlockers() {
       const seen = new Map()
       for (const reason of this.analysis?.blocked_reasons || []) {
@@ -500,9 +492,6 @@ export default {
     },
   },
   watch: {
-    analysisConflictBlockers(list) {
-      this.selectedConflictBlockers = (list || []).filter((item) => item.risk === "unreferenced").map((item) => item.name)
-    },
     analysisVisible(value) { if (!value) { this.analysisEpoch++; clearTimeout(this.analysisTimer); this.analysisLoading = false } },
     detailVisible(value) { if (!value) { this.detailEpoch++; this.detailLoading = false } },
     repairVisible(value) { if (!value && !this.repairSubmitting) { this.repairEpoch++; this.repairing = false } },
@@ -608,6 +597,7 @@ export default {
       const states = {
         not_installed: { label: "未安装", type: "info" }, managed: { label: "已安装", type: "success" },
         update_available: { label: "可更新", type: "warning" }, external: { label: "外部安装", type: "info" },
+        manual: { label: plugin.package_missing ? "手动依赖缺失" : "手动依赖", type: plugin.package_missing ? "warning" : "success" },
         blocked: { label: "不可安装", type: "danger" }, failed: { label: "失败", type: "danger" },
       }
       return states[plugin.install_state] || { label: plugin.install_state, type: "info" }
@@ -700,19 +690,21 @@ export default {
       finally { if (epoch === this.detailEpoch) this.detailLoading = false }
     },
     openHomepage(url) { window.open(url, "_blank", "noopener,noreferrer") },
-    async startAnalysis(action, plugin, preferExisting = true, allowSourceBuild = true) {
+    async startAnalysis(action, plugin, preferExisting = true, allowSourceBuild = true, resolution = null) {
+      if (!resolution) this.draft = {}
       if (this.readsPaused || this.componentDestroyed) return
+      if (action === "uninstall" && plugin.install_state === "manual") return this.uninstallManual(plugin)
       const epoch = ++this.analysisEpoch
       if (this.$store.state.pluginOperation.active) { this.$message.warning("已有插件操作正在进行，请等待完成。"); return }
       this.analysisPlugin = plugin; this.analysis = null; this.analysisLoading = true; this.analysisVisible = true
       try {
-        const response = await this.postRequest(`${this.$root.prefix}/store/nonebot/analyze`, { project_link: plugin.project_link, action, prefer_existing: preferExisting, allow_source_build: allowSourceBuild })
+        const response = await this.postRequest(`${this.$root.prefix}/store/nonebot/analyze`, { project_link: plugin.project_link, action, resolution, prefer_existing: preferExisting, allow_source_build: allowSourceBuild })
         if (epoch !== this.analysisEpoch) return
         if (!response.suc) throw new Error(response.info || "依赖分析无法启动")
         this.analysis = response.data
         sessionStorage.setItem("zhenxun_nonebot_analysis", JSON.stringify({ analysisId: response.data.analysis_id, plugin, action }))
         this.pollAnalysis(response.data.analysis_id)
-      } catch (error) { if (epoch === this.analysisEpoch) { this.analysisLoading = false; this.analysis = { status: "failed", blocked_reasons: [{ code: "analysis_failed", message: error.message }] } } }
+      } catch (error) { if (epoch === this.analysisEpoch) { this.analysisLoading = false; this.analysis = { action, status: "failed", blocked_reasons: [{ code: "analysis_failed", message: error.message }] } } }
     },
     async pollAnalysis(id) {
       clearTimeout(this.analysisTimer)
@@ -771,6 +763,53 @@ export default {
         this.repairSelected = (inspected.data.groups || []).filter(group => group.status === "repairable").map(group => group.id)
       } catch (error) { if (epoch === this.repairEpoch) this.repairError = this.diagnostic(error) }
       finally { this.readControllers.delete(controller); if (epoch === this.repairEpoch) this.repairing = false }
+    },
+    async uninstallManual(plugin) {
+      if (this.transactionAction || this.applying || plugin.pending_action || this.readsPaused || this.authExpired || this.$store.state.pluginOperation.active) return
+      const request = { handle_type: "uninstall", dependencies: [plugin.project_link], manual_only: true }
+      this.transactionAction = plugin.store_key
+      let operationId
+      try {
+        const preview = await this.postRequest(this.$root.prefix + "/plugin/dependencies/preview", request, { suppressErrorToast: true })
+        if (!preview.suc) throw preview
+        const plan = preview.data
+        const stale = Boolean(plan?.missing_registrations?.length)
+        const title = stale ? "移除失效登记" : "卸载手动依赖"
+        const changes = plan.changes.map(item => item.to ? item.name + " → " + item.to : item.name)
+        const message = stale
+          ? plugin.project_link + " 已缺失，将从依赖清单移除，不重新安装该包。"
+          : "将卸载 " + plugin.project_link + "。本次依赖变更：" + changes.join("、") + "。"
+        if (this.componentDestroyed || this.authExpired || this.readsPaused || this.$store.state.pluginOperation.active) return
+        const confirmed = await this.$confirmAction({ title, message: message + (stale ? "仅清理登记，保留其他记录，无需重启。" : "保留配置和数据，重启验证后生效。"), confirmButtonText: title, cancelButtonText: "取消", type: "warning" })
+        if (!confirmed || this.componentDestroyed || this.authExpired || this.readsPaused || this.$store.state.pluginOperation.active) return
+        this.detailVisible = false
+        operationId = startPluginOperation(this.$store, { store: "nonebot", action: "uninstall", pluginName: plugin.name, title, message: "正在核对依赖并准备变更…" })
+        const response = await this.postRequest(this.$root.prefix + "/plugin/install_dependencies", {
+          ...request, operation_id: operationId, confirmed: true, preview_id: plan.preview_id,
+          expected_fingerprint: plan.fingerprint, summary_revision: plan.summary_revision,
+        }, { suppressErrorToast: true })
+        if (!response.suc) throw response
+        if (this.componentDestroyed || this.authExpired) return
+        this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, ...pluginOperationResult({ result: response.data, status: response.data.status }) })
+        notifyRestartStatusChanged()
+        await this.loadPlugins(false)
+      } catch (error) {
+        if (this.componentDestroyed || this.authExpired) return
+        if (operationId) this.finishFailure(operationId, "卸载手动依赖失败", error)
+        else this.$message.error(this.diagnostic(error))
+      } finally {
+        this.transactionAction = ""
+      }
+    },
+    finishFailure(operationId, title, error) {
+      const body = error?.response?.data || error
+      const details = body?.details
+      const known = body?.suc === false || details?.status === "failed"
+      this.$store.commit("FINISH_PLUGIN_OPERATION", {
+        operationId, status: "error", title: known ? title : "操作结果待查询",
+        message: this.diagnostic(error), failedStage: details?.failed_stage,
+        applyMode: known ? "failed" : "unknown",
+      })
     },
     async uninstallLeftoverGroup(group) {
       const packages = Array.isArray(group?.removable) ? [...group.removable] : []
@@ -870,7 +909,7 @@ export default {
       } catch (error) {
         if (!this.componentDestroyed && !this.authExpired) {
           this.repairError = this.diagnostic(error)
-          this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, status: "error", title: "修复结果待查询", message: this.repairError, applyMode: "unknown" })
+          this.finishFailure(operationId, "依赖修复失败", error)
         }
       }
       finally { this.repairing = false; this.repairSubmitting = false }
@@ -924,71 +963,17 @@ export default {
           if (['analysis_stale', 'analysis_not_found'].includes(response.info) && !this.retryingSummary) {
             if (!clearPluginOperation(this.$store, operationId)) return
             this.retrySummary = this.analysis.plan.summary_revision; this.retryingSummary = true; this.applying = false
-            await this.startAnalysis(action, this.analysisPlugin, this.analysis.prefer_existing !== false, Boolean(this.analysis.allow_source_build)); return
+            await this.startAnalysis(action, this.analysisPlugin, this.analysis.prefer_existing !== false, Boolean(this.analysis.allow_source_build), this.analysis.plan?.resolution); return
           }
-          throw new Error(this.diagnostic(response))
+          throw response
         }
         this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, ...pluginOperationResult({ result: response.data, status: response.data.status }) })
         this.retryingSummary = false
         notifyRestartStatusChanged(); sessionStorage.removeItem("zhenxun_nonebot_analysis"); this.analysisVisible = false; await this.loadPlugins(false)
       } catch (error) {
         if (this.componentDestroyed || this.authExpired) return
-        this.$store.commit("FINISH_PLUGIN_OPERATION", { operationId, status: "error", title: `插件${labels[action]}失败`, message: apiErrorDetail(error, "操作失败") })
+        this.finishFailure(operationId, `插件${labels[action]}失败`, error)
       } finally { this.applying = false }
-    },
-    blockerUsageText(item) {
-      const parts = []
-      const imported = Object.entries(item.imported_by || {})
-      if (imported.length) {
-        parts.push("源码导入：" + imported.slice(0, 2).map(([m, f]) => `${m} (${f})`).join("、"))
-      }
-      if ((item.loaded_modules || []).length) {
-        parts.push("已加载：" + item.loaded_modules.slice(0, 3).join("、"))
-      }
-      if ((item.dependents || []).length) {
-        parts.push("被依赖：" + item.dependents.slice(0, 3).join("、"))
-      }
-      return parts.join(" ｜ ")
-    },
-    async uninstallConflictBlockersAndRetry() {
-      if (!this.selectedConflictBlockers.length || this.uninstallingBlockers || !this.analysisPlugin) return
-      const byName = new Map(this.analysisConflictBlockers.map((item) => [item.name, item]))
-      const inUse = this.selectedConflictBlockers.map((n) => byName.get(n)).filter((item) => item && item.risk === "in_use_warning")
-      const lines = [`确认卸载以下 ${this.selectedConflictBlockers.length} 个非核心冲突包并重新分析？`, this.selectedConflictBlockers.join("、")]
-      if (inUse.length) {
-        lines.push(`风险提示：其中 ${inUse.map((i) => i.name).join("、")} 当前检测到被插件使用，卸载后对应插件可能失效。`)
-      }
-      try {
-        await this.$confirm(lines.join("\n"), inUse.length ? "风险确认：卸载使用中的冲突包" : "卸载冲突包并重新分析", {
-          type: "warning",
-          confirmButtonText: inUse.length ? "确认强制卸载" : "确认卸载并重分析",
-          cancelButtonText: "取消",
-        })
-      } catch (_) {
-        return
-      }
-      this.uninstallingBlockers = true
-      try {
-        const response = await this.postRequest(
-          `${this.$root.prefix}/plugin/install_dependencies`,
-          {
-            dependencies: [...this.selectedConflictBlockers],
-            handle_type: "uninstall",
-            operation_id: newOperationId(),
-            confirmed: true,
-            confirm_source_build: true,
-          },
-          { suppressErrorToast: true }
-        )
-        if (!response?.suc) throw new Error(reasonText(response?.info) || "卸载冲突包失败")
-        this.$message.success("已处理选中冲突包，正在重新分析…")
-        notifyRestartStatusChanged()
-        await this.startAnalysis(this.analysis?.action || "install", this.analysisPlugin, true, true)
-      } catch (error) {
-        this.$message.error(apiErrorDetail(error, "卸载冲突包失败"))
-      } finally {
-        this.uninstallingBlockers = false
-      }
     },
   },
 }
@@ -1044,10 +1029,4 @@ export default {
 .usage-table th { color: var(--text-color-secondary); font-weight: 500; white-space: nowrap; }
 .repair-group pre, .repair-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
 .verification-status { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.store-conflict-panel { margin-top: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); }
-.store-conflict-head { margin-bottom: 8px; font-size: 13px; }
-.store-conflict-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; margin-bottom: 6px; border-radius: 6px; background: var(--bg-color-secondary); border: 1px solid var(--border-color-light); }
-.store-conflict-ver { margin-left: 6px; font-size: 12px; color: var(--text-color-secondary); }
-.store-conflict-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.store-conflict-usage { width: 100%; padding-left: 24px; font-size: 12px; color: var(--text-color-secondary); overflow-wrap: anywhere; }
 </style>
