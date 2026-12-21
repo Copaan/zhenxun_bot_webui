@@ -95,7 +95,7 @@ export default {
   },
   data() { return { selectedVariant: null, selectedType: '', expanded: this.initiallyOpen || this.depth === 0, dialog: false, draft: undefined, draftIssues: [], newKey: '', localError: '' } },
   computed: {
-    secret() { return isSecretPath(this.path) },
+    secret() { return Boolean(this.resolved.writeOnly) || isSecretPath(this.path) },
     controlId() { return `setting-${this._uid}` },
     root() { return this.schema['x-root-schema'] || (Object.keys(this.rootSchema).length ? this.rootSchema : this.schema) },
     base() { return resolveReference(this.schema, this.root) },
@@ -128,7 +128,7 @@ export default {
     matches() { return fieldMatches(this.query, `${this.path} ${this.label} ${this.description}`, this.schema, this.value, this.root) },
     childQuery() { return `${this.path} ${this.label} ${this.description}`.toLowerCase().includes(this.query.trim().toLowerCase()) ? '' : this.query },
     error() { return this.localError || this.issues.find(item => item.path === this.path || String(item.path || '').startsWith(`${this.path}.`))?.message || '' },
-    structureOpen() { return this.expanded || Boolean(this.query.trim() && this.matches) || Boolean(this.error) },
+    structureOpen() { return !this.readonly && (this.expanded || Boolean(this.query.trim() && this.matches) || Boolean(this.error)) },
     properties() { return this.resolved.properties || {} },
     objectValue() { return this.displayValue && typeof this.displayValue === 'object' && !Array.isArray(this.displayValue) ? this.displayValue : {} },
     keys() { return [...new Set([...Object.keys(this.properties), ...Object.keys(this.objectValue)])] },

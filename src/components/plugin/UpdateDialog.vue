@@ -8,7 +8,7 @@
     @closed="handleClosed"
     append-to-body
     class="plugin-settings"
-    :width="configGroups.length ? 'min(94vw, 1100px)' : 'min(94vw, 760px)'"
+    :width="hasPluginConfigs ? 'min(94vw, 1100px)' : 'min(94vw, 760px)'"
     top="5vh"
   >
     <div slot="title" class="plugin-header">
@@ -30,14 +30,14 @@
     <!-- 内容区域 -->
     <div class="plugin-content" v-loading="loadingDetails || saving" :element-loading-text="saving ? '正在保存配置，请稍候…' : '正在读取插件配置…'">
       <div :inert="saving || loadingDetails ? '' : null">
-      <el-tabs v-if="configGroups.length" v-model="activeTab" class="plugin-tabs">
+      <el-tabs v-if="hasPluginConfigs" v-model="activeTab" class="plugin-tabs">
         <el-tab-pane label="基础设置" name="basic" />
         <el-tab-pane :label="`插件配置 · ${configFieldCount} 项`" name="config" />
       </el-tabs>
       <!-- 基础配置区域 -->
       <div v-show="activeTab === 'basic'" class="settings-container">
         <div class="settings-section">
-          <div v-if="!configGroups.length" class="section-header">
+          <div v-if="!hasPluginConfigs" class="section-header">
             <i class="el-icon-setting"></i>
             <h3>基础设置</h3>
           </div>
@@ -187,10 +187,42 @@
       </div>
 
       <!-- 插件配置区域 -->
-      <div v-if="configGroups.length" v-show="activeTab === 'config'" class="config-panel">
+      <div v-if="hasPluginConfigs" v-show="activeTab === 'config'" class="config-panel">
         <el-input v-if="configFieldCount > 6" v-model="configSearch" clearable prefix-icon="el-icon-search" placeholder="搜索配置项或说明" class="config-search" />
-        <ConfigGroupEditor v-for="group in configGroups" v-show="groupMatches(group, configSearch)" :key="group.module" :group="group" :hide-title="configGroups.length === 1 && group.module === updateData.module" :issues="configIssues" :query="fieldQuery(group)" @change="configIssues = []" />
-        <div v-if="!configGroups.some(group => groupMatches(group, configSearch))" class="config-empty">没有匹配的配置项</div>
+        <ConfigGroupEditor v-for="group in configGroups" v-show="groupMatches(group, configSearch)" :key="group.module" :group="group" :hide-title="configGroups.length === 1 && !envFields.length && group.module === updateData.module" :issues="configIssues" :query="fieldQuery(group)" @change="configIssues = []" />
+        <section v-if="envFields.length" v-show="envFields.some(envMatches)" class="env-config-section">
+          <header class="env-group-heading">
+            <div>
+              <h3>环境配置</h3>
+              <p>{{ envSourceFile || '.env.dev' }} · {{ envFields.length }} 个配置项 · 保存后需重启 Bot 生效</p>
+            </div>
+            <el-button size="small" :disabled="!canResetEnv" @click="resetEnvDefaults">恢复可选项默认值</el-button>
+          </header>
+          <template v-for="field in envFields">
+            <SchemaField
+              v-show="envMatches(field)"
+              :key="field.key"
+              presentation="settings"
+              :value="envValues[field.key]"
+              :schema="field.schema"
+              :root-schema="field.schema['x-root-schema'] || field.schema"
+              :label="envLabel(field)"
+              :path="field.key"
+              :ui="envFieldUi(field)"
+              :query="envFieldQuery(field)"
+              :required="Boolean(field.required)"
+              :readonly-reason="field.readonly_reason || ''"
+              :issues="envIssues"
+              @input="setEnvField(field.key, $event)"
+            >
+              <template #meta>
+                <div v-if="field.overridden" class="env-overridden">当前受进程环境变量覆盖，生效值以启动环境为准</div>
+                <div v-if="envFieldChanged(field.key)" class="env-changed">未保存修改</div>
+              </template>
+            </SchemaField>
+          </template>
+        </section>
+        <div v-if="!hasMatchingConfigs" class="config-empty">没有匹配的配置项</div>
       </div>
     </div>
     </div>
@@ -223,6 +255,8 @@
 
 <script>
 import ConfigGroupEditor from "@/components/config/ConfigGroupEditor.vue"
+import SchemaField from "@/components/config/SchemaField.vue"
+import { fieldMatches, validateField } from "@/components/config/schema-utils"
 import { changeIssues, collectChanges, groupMatches, markSaved, normalizeGroups, saveSimpleConfig } from "@/components/config/simple-config"
 import { apiErrorDetail, apiErrorIssues } from "@/utils/api-error"
 import { handleApplyResult } from "@/utils/apply-result"
@@ -238,6 +272,7 @@ export default {
   },
   components: {
     ConfigGroupEditor,
+    SchemaField,
     "neon-input": NeonInput,
   },
   data() {
@@ -252,6 +287,7 @@ export default {
     }
     return {
       activeTab: this.tab, configSearch:"", configIssues: [], configGroups: [], configRevision: "",
+      envFields: [], envValues: {}, originalEnvValues: {}, envRevision: "", envSourceFile: "", envIssues: [],
       visible: false,
       saving: false, loadingDetails: false, disposed: false,
       menuTypeList: [],
@@ -296,6 +332,7 @@ export default {
   watch: {
     updateData: { deep: true, handler() { setDirtyState(this.dirtySource, this.isDirty()) } },
     configChanges() { setDirtyState(this.dirtySource, this.isDirty()) },
+    envValues: { deep: true, handler() { setDirtyState(this.dirtySource, this.isDirty()) } },
   },
   computed: {
     canUninstall() {
@@ -303,14 +340,73 @@ export default {
         this.updateData.management_source
       ) && this.updateData.uninstall_supported && !this.updateData.is_builtin
     },
+    hasPluginConfigs() { return this.configGroups.length > 0 || this.envFields.length > 0 },
+    canResetEnv() {
+      return this.envFields.some(field => !field.required && !field.readonly_reason && this.envValues[field.key] !== undefined)
+    },
     configChanges() { return collectChanges(this.configGroups) },
-    configFieldCount() { return this.configGroups.reduce((sum, group) => sum + group.fields.length, 0) },
+    changedEnvFields() {
+      const changed = {}
+      this.envFields.forEach(({ key, readonly_reason }) => {
+        if (!readonly_reason && this.envFieldChanged(key) && this.envValues[key] !== undefined) {
+          changed[key] = this.envValues[key]
+        }
+      })
+      return changed
+    },
+    unsetEnvFields() {
+      return Object.keys(this.originalEnvValues)
+        .filter(key => !Object.prototype.hasOwnProperty.call(this.envValues, key))
+        .map(key => [key])
+    },
+    hasEnvChanges() { return Object.keys(this.changedEnvFields).length > 0 || this.unsetEnvFields.length > 0 },
+    configFieldCount() { return this.configGroups.reduce((sum, group) => sum + group.fields.length, 0) + this.envFields.length },
+    hasMatchingConfigs() {
+      return this.configGroups.some(group => groupMatches(group, this.configSearch))
+        || this.envFields.some(field => this.envMatches(field))
+    },
   },
   methods: {
     groupMatches,
     fieldQuery(group) { return groupMatches({ ...group, fields: [] }, this.configSearch) ? "" : this.configSearch },
+    envLabel(field) {
+      const desc = String(field.schema?.description || "").trim()
+      return desc && desc.length <= 30 && !desc.includes("\n") ? desc : field.key
+    },
+    envFieldUi(field) {
+      const desc = String(field.schema?.description || "").trim()
+      const label = this.envLabel(field)
+      return { description: label === desc ? "" : desc }
+    },
+    envFieldChanged(key) { return JSON.stringify(this.envValues[key]) !== JSON.stringify(this.originalEnvValues[key]) },
+    envFieldQuery(field) {
+      const query = this.configSearch.trim().toLowerCase()
+      return field.input_names?.some(name => name.toLowerCase().includes(query)) ? "" : this.configSearch
+    },
+    envMatches(field) {
+      return fieldMatches(
+        this.envFieldQuery(field),
+        `${field.key} ${field.schema?.title || ""} ${field.schema?.description || ""}`,
+        field.schema || {},
+        this.envValues[field.key],
+        field.schema?.["x-root-schema"] || field.schema || {}
+      ) || this.envIssues.some(issue => String(issue.path || "").startsWith(field.key))
+    },
+    setEnvField(key, value) {
+      const field = this.envFields.find(item => item.key === key)
+      if (!field || field.readonly_reason) return
+      if (value === undefined) this.$delete(this.envValues, key)
+      else this.$set(this.envValues, key, value)
+      this.envIssues = this.envIssues.filter(issue => issue.path !== key && !String(issue.path).startsWith(key + "."))
+    },
+    resetEnvDefaults() {
+      this.envFields.forEach(field => {
+        if (!field.required && !field.readonly_reason) this.$delete(this.envValues, field.key)
+      })
+      this.envIssues = []
+    },
     baseChanged() { return Boolean(this.initialData) && JSON.stringify(this.updateData) !== this.initialData },
-    isDirty() { return this.baseChanged() || Object.keys(this.configChanges).length > 0 },
+    isDirty() { return this.baseChanged() || Object.keys(this.configChanges).length > 0 || this.hasEnvChanges },
     async close() {
       if (!(await this.confirmDiscard())) return
       clearDirtyState(this.dirtySource)
@@ -359,11 +455,28 @@ export default {
       }).then((resp) => {
         if (this.disposed) return
         if (resp.suc && !resp.warning) {
-          const { config_groups: groups, config_revision: revision, ...plugin } = resp.data
+          const {
+            config_groups: groups,
+            config_revision: revision,
+            env_fields: envFields,
+            env_revision: envRevision,
+            env_source_file: envSourceFile,
+            ...plugin
+          } = resp.data
           this.updateData = plugin
           this.initialData = JSON.stringify(plugin)
           this.configGroups = normalizeGroups(groups)
           this.configRevision = revision
+          this.envFields = envFields || []
+          this.envRevision = envRevision || ""
+          this.envSourceFile = envSourceFile || ""
+          this.envValues = Object.fromEntries(
+            this.envFields
+              .filter(field => field.configured)
+              .map(field => [field.key, field.value])
+          )
+          this.originalEnvValues = JSON.parse(JSON.stringify(this.envValues))
+          this.envIssues = []
           clearDirtyState(this.dirtySource)
           this.visible = true
         } else {
@@ -409,6 +522,7 @@ export default {
     },
     focusConfigIssue() {
       this.activeTab = "config"
+      this.configSearch = ""
       this.$nextTick(() => this.$el.querySelector(".field-error")?.scrollIntoView({ block: "center" }))
     },
     async commit() {
@@ -419,14 +533,21 @@ export default {
     },
     async saveChanges() {
       const changes = this.configChanges
+      const changedEnv = this.changedEnvFields
+      const unsetEnv = this.unsetEnvFields
+      const hasConfigChanges = Object.keys(changes).length > 0
+      const hasEnvChanges = Object.keys(changedEnv).length > 0 || unsetEnv.length > 0
       const baseChanged = this.baseChanged()
-      if (!baseChanged && !Object.keys(changes).length) {
+      if (!baseChanged && !hasConfigChanges && !hasEnvChanges) {
         clearDirtyState(this.dirtySource)
         this.$emit("close")
         return
       }
       this.configIssues = changeIssues(this.configGroups, changes)
-      if (this.configIssues.length) {
+      this.envIssues = this.envFields
+        .filter(field => !field.readonly_reason && this.envFieldChanged(field.key))
+        .flatMap(field => validateField(this.envValues[field.key], field.schema || {}, field.schema?.["x-root-schema"] || field.schema || {}, field.key, field.required))
+      if (this.configIssues.length || this.envIssues.length) {
         this.focusConfigIssue()
         return this.$message.warning("请修正配置项中的错误")
       }
@@ -435,9 +556,12 @@ export default {
         return
       }
       let configResponse = null
+      let envResponse = null
       let baseResponse = null
+      let currentStage = "simple"
       try {
-        if (Object.keys(changes).length) {
+        if (hasConfigChanges) {
+          currentStage = "simple"
           configResponse = await saveSimpleConfig(this, this.configRevision, changes)
           if (configResponse.data?.apply_mode === "failed") {
             await handleApplyResult(this, configResponse)
@@ -446,7 +570,24 @@ export default {
           this.configRevision = configResponse.data.revision
           markSaved(this.configGroups, changes)
         }
+        if (hasEnvChanges) {
+          currentStage = "env"
+          envResponse = await this.putRequest(`${this.$root.prefix}/system/configuration/files/env`, {
+            expected_revision: this.envRevision,
+            fields: changedEnv,
+            unset_fields: unsetEnv,
+          }, { suppressErrorToast: true })
+          if (!envResponse.suc) throw new Error(envResponse.info)
+          if (envResponse.data?.apply_mode === "failed") {
+            await handleApplyResult(this, envResponse)
+            return
+          }
+          this.envRevision = envResponse.data.revision
+          this.originalEnvValues = JSON.parse(JSON.stringify(this.envValues))
+          this.envIssues = []
+        }
         if (baseChanged) {
+          currentStage = "base"
           const data = JSON.parse(JSON.stringify(this.updateData))
           data.expected_revision = data.policy_revision
           data.block_type = data.block_type || null
@@ -455,14 +596,20 @@ export default {
           this.initialData = JSON.stringify(this.updateData)
         }
       } catch (error) {
-        this.configIssues = apiErrorIssues(error)
-        const prefix = configResponse ? "插件配置已保存，但基础设置保存失败：" : ""
+        const issues = currentStage === "env" && Array.isArray(envResponse?.details?.issues)
+          ? envResponse.details.issues : apiErrorIssues(error)
+        if (currentStage === "env") this.envIssues = issues
+        else this.configIssues = issues
+        const savedAny = Boolean(configResponse?.suc || envResponse?.suc)
+        const prefix = savedAny ? "部分配置已保存，其余项保存失败：" : ""
         this.$message.error(prefix + apiErrorDetail(error, "保存失败"))
-        if (this.configIssues.length) this.focusConfigIssue()
+        if (issues.length) this.focusConfigIssue()
         return
       }
       clearDirtyState(this.dirtySource)
-      await handleApplyResult(this, configResponse || baseResponse, {
+      const primaryResponse = [envResponse, configResponse, baseResponse].find(resp => resp?.data?.restart_required)
+        || envResponse || configResponse || baseResponse
+      await handleApplyResult(this, primaryResponse, {
         restartPrompt: "插件配置已保存，需要重启后生效。",
         returnRoute: this.$route.path,
       })
@@ -499,6 +646,13 @@ export default {
 .plugin-tabs ::v-deep .el-tabs__header { margin-bottom:16px; }
 .config-panel { display:flex; flex-direction:column; gap:24px; min-width:0; }
 .config-search { max-width:420px; }
+.env-config-section { min-width:0; }
+.env-group-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--border-color-light); }
+.env-group-heading > div { min-width:0; }
+.env-group-heading h3 { margin:0; font-size:17px; }
+.env-group-heading p { margin:4px 0 0; color:var(--text-color-secondary); font-size:12px; overflow-wrap:anywhere; }
+.env-changed { margin-top:8px; font-size:11px; color:var(--primary-color); }
+.env-overridden { margin-top:6px; font-size:11px; color:var(--warning-color, #b7791f); }
 .config-empty { padding:40px 0; color:var(--text-color-secondary); text-align:center; font-size:13px; }
 @media(max-width:699px), (pointer:coarse) {
   .action-buttons { gap:5px; }

@@ -55,8 +55,8 @@ export const reasonLabels = {
   external_install_not_managed: "同名包在 WebUI 之外安装，不能自动接管。",
   dependency_repair_requires_launcher: "需通过 launcher（uv run zx）启动后才能准备依赖。",
   plugin_not_managed: "该插件不由 WebUI 管理。",
-  plugin_configuration_required: "插件缺少启动所需配置，本次安装未生效。请在 系统设置 → 运行配置 中填写并保存，重启生效后重新安装。",
-  plugin_configuration_invalid: "插件启动配置无效，本次安装未生效。请在 系统设置 → 运行配置 中修正并保存，重启生效后重新安装。",
+  plugin_configuration_required: "插件缺少启动所需配置。请在系统设置的运行配置中补齐，保存并重启后重试。",
+  plugin_configuration_invalid: "插件启动配置无效。请在系统设置的运行配置中修正，保存并重启后重试。",
   plugin_import_failed: "插件导入失败，请查看事务与回滚状态。",
   plugin_startup_verification_failed: "插件未通过启动验证，请查看回滚结果。",
   worker_startup_failed: "依赖生效后 Bot 未能完成启动，已自动回滚依赖层，请查看本地日志中的启动错误。",
@@ -85,6 +85,8 @@ export const reasonLabels = {
 export function reasonText(code) {
   const value = String(code || "")
   if (reasonLabels[value]) return reasonLabels[value]
+  const config = /^(plugin_configuration_(?:required|invalid)):(.+)$/.exec(value)
+  if (config) return `配置项 ${config[2]}：${reasonLabels[config[1]]}`
   const index = value.lastIndexOf(": ")
   if (index >= 0 && reasonLabels[value.slice(index + 2)]) return `${value.slice(0, index)}：${reasonLabels[value.slice(index + 2)]}`
   return value
