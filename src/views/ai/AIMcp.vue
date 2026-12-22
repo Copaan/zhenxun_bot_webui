@@ -2,17 +2,23 @@
   <section class="zx-panel ai-mcp">
     <div class="zx-section-heading">
       <div>
-        <p>仅共享 Agent 可用。</p>
+        <h2>服务列表</h2>
+        <p>仅共享 Agent 可用。点击服务名查看工具。</p>
       </div>
       <div class="heading-actions">
-        <el-button size="small" @click="importVisible = true">导入 JSON</el-button>
+        <el-button size="small" icon="el-icon-upload2" @click="importVisible = true">导入 JSON</el-button>
         <el-button size="small" type="primary" icon="el-icon-plus" @click="edit(null)">添加服务</el-button>
       </div>
     </div>
-    <el-table ref="serverTable" class="record-details" data-adaptive="mcp" :cell-style="$tableLabel" v-loading="loading" :data="servers" size="small" row-key="name" empty-text="还没有 MCP 服务">
+    <el-alert v-if="loadError" title="MCP 服务加载失败" type="error" :closable="false" show-icon>
+      {{ loadError }}
+      <el-button size="small" :loading="loading" @click="load">重试</el-button>
+    </el-alert>
+    <el-table v-else ref="serverTable" class="record-details" data-adaptive="mcp" :cell-style="$tableLabel" v-loading="loading" :data="servers" size="small" row-key="name" :empty-text="loading ? '正在加载…' : '还没有 MCP 服务'">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="server-tools">
+            <strong>工具列表</strong>
             <p v-if="!row.tools" class="muted">尚未连接，点击“测试连接”获取工具列表。</p>
             <p v-else-if="!row.tools.length" class="muted">该服务没有提供工具。</p>
             <div v-for="tool in row.tools || []" :key="tool.name" class="tool"><span class="mono">{{ tool.name }}</span><small class="muted">{{ tool.description }}</small></div>
@@ -30,11 +36,16 @@
       </el-table-column>
       <el-table-column label="类型" width="130"><template #default="{ row }"><el-tag size="mini" type="info">{{ row.transport }}</el-tag></template></el-table-column>
       <el-table-column label="命令 / 地址" min-width="240"><template #default="{ row }"><span class="mono ellipsis">{{ target(row) }}</span></template></el-table-column>
-      <el-table-column label="工具" width="90"><template #default="{ row }">{{ row.tools ? `${row.tools.length} 个` : "未连接" }}</template></el-table-column>
-      <el-table-column label="启用" width="80"><template #default="{ row }"><el-switch :aria-label="`启用 ${row.name}`" :value="row.enabled" :disabled="busy === `toggle-${row.name}`" @change="toggle(row, $event)" /></template></el-table-column>
-      <el-table-column class-name="record-actions" label="操作" width="230">
+      <el-table-column class-name="tool-count" label="工具" width="90">
         <template #default="{ row }">
-          <el-button size="mini" :loading="busy === `test-${row.name}`" @click="testRow(row)">测试连接</el-button>
+          <b v-if="row.tools">{{ row.tools.length }} 个</b>
+          <span v-else class="muted">未连接</span>
+        </template>
+      </el-table-column>
+      <el-table-column class-name="server-enabled" label="启用" width="80"><template #default="{ row }"><el-switch :aria-label="`启用 ${row.name}`" :value="row.enabled" :disabled="busy === `toggle-${row.name}`" @change="toggle(row, $event)" /></template></el-table-column>
+      <el-table-column class-name="record-actions" label="操作" width="250">
+        <template #default="{ row }">
+          <el-button size="mini" type="primary" plain :loading="busy === `test-${row.name}`" @click="testRow(row)">测试连接</el-button>
           <el-button size="mini" @click="edit(row)">编辑</el-button>
           <el-button size="mini" type="danger" plain @click="remove(row)">删除</el-button>
         </template>
@@ -42,34 +53,47 @@
     </el-table>
 
     <el-dialog :title="original ? `编辑 ${original}` : '添加 MCP 服务'" :visible.sync="editVisible" width="640px" append-to-body :close-on-click-modal="false">
-      <el-form label-width="110px" size="small" @submit.native.prevent>
-        <el-form-item label="服务名" required><el-input v-model="form.name" placeholder="字母、数字、下划线或短横线" maxlength="40" /><small class="muted">工具前缀 mcp_{{ form.name.replace(/[^a-zA-Z0-9]/g, "_") }}_</small></el-form-item>
-        <el-form-item label="说明"><el-input v-model="form.description" maxlength="500" /></el-form-item>
+      <el-form ref="editor" :model="form" :rules="rules" class="mcp-form" @validate="markField" label-position="top" size="small" @submit.native.prevent>
+        <el-form-item label="服务名" for="mcp-name" prop="name" key="name">
+          <el-input id="mcp-name" v-model="form.name" aria-required="true" :aria-invalid="String(invalid.name)"
+            :aria-describedby="invalid.name ? 'mcp-name-error' : null" placeholder="字母、数字、下划线或短横线" maxlength="40" />
+          <small class="muted">工具前缀 mcp_{{ form.name.replace(/[^a-zA-Z0-9]/g, "_") }}_</small>
+          <div slot="error" slot-scope="{ error }" id="mcp-name-error" class="el-form-item__error" role="alert">{{ error }}</div>
+        </el-form-item>
+        <el-form-item label="说明" for="mcp-description"><el-input id="mcp-description" v-model="form.description" maxlength="500" /></el-form-item>
         <el-form-item label="类型">
-          <el-radio-group v-model="form.transport">
+          <el-radio-group v-model="form.transport" class="transport" aria-label="服务类型">
             <el-radio-button label="stdio">本地命令 stdio</el-radio-button>
             <el-radio-button label="streamable-http">Streamable HTTP</el-radio-button>
             <el-radio-button label="sse">SSE</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <template v-if="form.transport === 'stdio'">
-          <el-form-item label="启动命令" required><el-input v-model="form.command" placeholder="npx / uvx / python" /></el-form-item>
-          <el-form-item label="参数"><el-input v-model="form.args" type="textarea" :rows="4" :placeholder="'每行一个参数，如\n-y\n@modelcontextprotocol/server-everything'" /></el-form-item>
-          <el-form-item label="环境变量"><el-input v-model="form.env" type="textarea" :rows="3" placeholder="每行一个 KEY=VALUE" /></el-form-item>
-          <el-form-item label="工作目录"><el-input v-model="form.cwd" placeholder="可留空" /></el-form-item>
-          <el-form-item label="安装命令"><el-input v-model="form.install_command" placeholder="首次启动前在工作目录执行，可留空" /></el-form-item>
+          <el-form-item label="启动命令" for="mcp-command" prop="command" key="command">
+            <el-input id="mcp-command" v-model="form.command" aria-required="true" :aria-invalid="String(invalid.command)"
+              :aria-describedby="invalid.command ? 'mcp-command-error' : null" placeholder="npx / uvx / python" />
+            <div slot="error" slot-scope="{ error }" id="mcp-command-error" class="el-form-item__error" role="alert">{{ error }}</div>
+          </el-form-item>
+          <el-form-item label="参数" for="mcp-args"><el-input id="mcp-args" v-model="form.args" type="textarea" :rows="4" :placeholder="'每行一个参数，如\n-y\n@modelcontextprotocol/server-everything'" /></el-form-item>
+          <el-form-item label="环境变量" for="mcp-env"><el-input id="mcp-env" v-model="form.env" type="textarea" :rows="3" placeholder="每行一个 KEY=VALUE" /></el-form-item>
+          <el-form-item label="工作目录" for="mcp-cwd"><el-input id="mcp-cwd" v-model="form.cwd" placeholder="可留空" /></el-form-item>
+          <el-form-item label="安装命令" for="mcp-install_command"><el-input id="mcp-install_command" v-model="form.install_command" placeholder="首次启动前在工作目录执行，可留空" /></el-form-item>
         </template>
         <template v-else>
-          <el-form-item label="地址" required><el-input v-model="form.url" placeholder="https://example.com/mcp" /></el-form-item>
-          <el-form-item label="请求头"><el-input v-model="form.headers" type="textarea" :rows="3" placeholder="每行一个 Name: Value，如 Authorization: Bearer xxx" /></el-form-item>
+          <el-form-item label="地址" for="mcp-url" prop="url" key="url">
+            <el-input id="mcp-url" v-model="form.url" aria-required="true" :aria-invalid="String(invalid.url)"
+              :aria-describedby="invalid.url ? 'mcp-url-error' : null" placeholder="https://example.com/mcp" />
+            <div slot="error" slot-scope="{ error }" id="mcp-url-error" class="el-form-item__error" role="alert">{{ error }}</div>
+          </el-form-item>
+          <el-form-item label="请求头" for="mcp-headers"><el-input id="mcp-headers" v-model="form.headers" type="textarea" :rows="3" placeholder="每行一个 Name: Value，如 Authorization: Bearer xxx" /></el-form-item>
         </template>
         <div class="form-row">
-          <el-form-item label="超时（秒）"><el-input-number v-model="form.timeout" :min="1" :max="600" /></el-form-item>
-          <el-form-item label="所需群管等级"><el-input-number v-model="form.admin_level" :min="0" :max="9" /></el-form-item>
-          <el-form-item label="启用"><el-switch v-model="form.enabled" /></el-form-item>
+          <el-form-item label="超时（秒）" for="mcp-timeout"><el-input-number id="mcp-timeout" v-model="form.timeout" :min="1" :max="600" /></el-form-item>
+          <el-form-item label="所需群管等级" for="mcp-admin_level"><el-input-number id="mcp-admin_level" v-model="form.admin_level" :min="0" :max="9" /></el-form-item>
+          <el-form-item label="启用" for="mcp-enabled"><el-switch id="mcp-enabled" v-model="form.enabled" /></el-form-item>
         </div>
       </el-form>
-      <div v-if="testResult" class="test-result">
+      <div v-if="testResult" ref="testResult" class="test-result" role="status">
         <strong>{{ testResult.error ? "连接失败" : `连接成功，${testResult.tools.length} 个工具` }}</strong>
         <div v-if="testResult.error" class="danger wrap">{{ testResult.error }}</div>
         <div v-for="tool in testResult.tools || []" :key="tool.name" class="tool"><span class="mono">{{ tool.name }}</span><small class="muted">{{ tool.description }}</small></div>
@@ -83,7 +107,7 @@
 
     <el-dialog title="导入 MCP 服务" :visible.sync="importVisible" width="600px" append-to-body>
       <p class="muted">需包含 "mcpServers" 字段；同名服务将被覆盖。</p>
-      <el-input v-model="importText" type="textarea" :rows="12" class="mono" placeholder='{"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}' />
+      <el-input label="MCP 服务 JSON" v-model="importText" type="textarea" :rows="12" class="mono" placeholder='{"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}' />
       <span slot="footer">
         <el-button size="small" @click="importVisible = false">取消</el-button>
         <el-button size="small" type="primary" :loading="busy === 'import'" :disabled="!importText.trim()" @click="importServers">导入</el-button>
@@ -127,10 +151,26 @@ function formatPairs(pairs, separator) {
 export default {
   name: "AIMcp",
   data() {
-    return { formBaseline: "", servers: [], loading: false, busy: "", editVisible: false, importVisible: false, importText: "", original: null, form: { ...EMPTY }, testResult: null }
+    return {
+      rules: {
+        name: [{ required: true, pattern: /^[A-Za-z0-9_-]{1,40}$/, transform: value => value.trim(), message: "请输入服务名，仅使用字母、数字、下划线或短横线", trigger: "blur" }],
+        command: [{ required: true, whitespace: true, message: "请输入启动命令", trigger: "blur" }],
+        url: [{ required: true, whitespace: true, message: "请输入服务地址", trigger: "blur" }],
+      },
+      invalid: { name: false, command: false, url: false },
+      loadError: "", formBaseline: "", servers: [], loading: false, busy: "", editVisible: false, importVisible: false, importText: "", original: null, form: { ...EMPTY }, testResult: null,
+    }
   },
   computed: { dirty() { return (this.editVisible && JSON.stringify(this.form) !== this.formBaseline) || (this.importVisible && Boolean(this.importText.trim())) } },
-  watch: { dirty(value) { setDirtyState("mcp-editor", value) } },
+  watch: {
+    dirty(value) { setDirtyState("mcp-editor", value) },
+    "form.transport"(value, previous) {
+      if ((value === "stdio") !== (previous === "stdio")) {
+        this.invalid.command = false
+        this.invalid.url = false
+      }
+    },
+  },
   beforeDestroy() { clearDirtyState("mcp-editor") },
   mounted() { this.load() },
   methods: {
@@ -146,12 +186,18 @@ export default {
      * @param {object} data 接口返回的 {servers}
      */
     apply(data) {
+      this.loadError = ""
       this.servers = data.servers
       this.$emit("changed")
     },
     async load() {
       this.loading = true
-      try { this.servers = (await this.request("get", "/mcp/servers")).data.servers } catch (error) { this.fail(error, "MCP 服务加载失败。") } finally { this.loading = false }
+      try {
+        this.servers = (await this.request("get", "/mcp/servers")).data.servers
+        this.loadError = ""
+      } catch (error) {
+        this.loadError = apiErrorDetail(error, "请检查服务状态。")
+      } finally { this.loading = false }
     },
     edit(row) {
       this.original = row ? row.name : null
@@ -160,7 +206,9 @@ export default {
         ? { ...EMPTY, ...row, description: row.description || "", command: row.command || "", args: (row.args || []).join("\n"), env: formatPairs(row.env, "="), cwd: row.cwd || "", install_command: row.install_command || "", url: row.url || "", headers: formatPairs(row.headers, ": ") }
         : { ...EMPTY }
       this.formBaseline = JSON.stringify(this.form)
+      this.invalid = { name: false, command: false, url: false }
       this.editVisible = true
+      this.$nextTick(() => this.$refs.editor?.clearValidate())
     },
     /**
      * 表单转为接口的服务配置
@@ -175,9 +223,21 @@ export default {
         url: blank(f.url), headers: parsePairs(f.headers, ":"),
       }
     },
+    markField(key, valid) {
+      this.invalid[key] = !valid
+    },
+    /** 保存和测试连接共用校验，失败时定位到首个错误字段。 */
+    async validateEditor() {
+      const editor = this.$refs.editor
+      try { return await editor.validate() } catch {
+        await this.$nextTick()
+        editor.$el.querySelector(".is-error input")?.focus()
+        return false
+      }
+    },
     async save() {
+      if (!await this.validateEditor()) return
       const name = this.form.name.trim()
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) { this.$message.warning("服务名只能包含字母、数字、下划线和短横线。"); return }
       this.busy = "save"
       try {
         const response = await this.request("put", `/mcp/servers/${name}`, { ...this.payload(), original: this.original })
@@ -196,9 +256,9 @@ export default {
       } catch (error) { return { error: apiErrorDetail(error, "连接失败。") } } finally { this.busy = "" }
     },
     async testForm() {
-      const name = this.form.name.trim()
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) { this.$message.warning("请先填写服务名。"); return }
-      this.testResult = await this.test(name, this.payload(), "test-form")
+      if (!await this.validateEditor()) return
+      this.testResult = await this.test(this.form.name.trim(), this.payload(), "test-form")
+      this.$nextTick(() => this.$refs.testResult?.scrollIntoView({ block: "nearest" }))
     },
     async testRow(row) {
       const { name, tools, prefix, ...config } = row
@@ -236,13 +296,29 @@ export default {
 </script>
 
 <style scoped>
-.heading-actions { display: flex; gap: 8px; }
+.ai-mcp .zx-section-heading { margin-bottom:16px; flex-wrap:wrap; }
+.heading-actions { display:flex; gap:8px; }
+.ai-mcp ::v-deep .tool-count b { color:var(--palette-violet-ink); }
+.server-tools > strong { color:var(--palette-violet-ink); display:block; margin-bottom:6px; }
+.server-tools .tool + .tool { border-top:1px dashed var(--border-color); padding-top:6px; }
+.server-toggle:hover strong { text-decoration:underline; }
+.mcp-form .el-input-number { width:100%; }
+.mcp-form .el-form-item { min-width:0; }
+.transport { display:flex; flex-wrap:wrap; gap:4px; }
+.transport ::v-deep .el-radio-button__inner {
+  display:grid; align-items:center; width:100%; min-height:44px;
+  border:1px solid var(--border-color); border-radius:10px; box-shadow:none;
+}
+@media (max-width:560px) {
+  .transport .el-radio-button { flex:1 0 100%; }
+  .heading-actions { width:100%; justify-content:space-between; }
+}
 .server-toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; text-align:left; color:var(--text-color); overflow-wrap:anywhere; }
 .server-toggle i { display:none; }
 .server-tools { overflow-wrap:anywhere; line-height:1.6; }
 .server-tools p { margin:0; }
 .tool { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
-.form-row { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.form-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr)); gap:0 16px; }
 .test-result { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; padding: 10px; border-radius: 6px; background: var(--bg-color-hover); }
 .mono { font-family: var(--font-mono, monospace); color:var(--text-color); overflow-wrap: anywhere; }
 .ellipsis { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -250,6 +326,10 @@ export default {
 .muted { color: var(--text-color-secondary, #909399); }
 .danger { color: var(--danger-color); }
 @container fields (max-width:1050px) {
+  .ai-mcp ::v-deep .el-table__row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ai-mcp ::v-deep td:not(.tool-count,.server-enabled) { grid-column:1/-1; }
+  .ai-mcp ::v-deep td:is(.tool-count,.server-enabled) { align-items:center; }
+  .ai-mcp ::v-deep td:is(.tool-count,.server-enabled)::before { flex-basis:auto; }
   .ai-mcp ::v-deep td.el-table__expand-column { display:none; }
   .server-toggle { min-height:44px; }
   .server-toggle i { display:grid; flex:none; place-items:center; width:28px; height:28px; border-radius:9px; background:var(--bg-color-hover); color:var(--palette-violet-ink); font-weight:700; }

@@ -26,7 +26,7 @@
           <span><el-button type="text" size="mini" :disabled="!canSetDefault(model) || busy || Boolean(checks[model.name])" @click="$emit('set-default', model)">设为默认</el-button></span>
         </el-tooltip>
       </span>
-      <span role="cell" data-label="启用"><el-switch :value="model.enabled !== false" :disabled="busy || Boolean(checks[model.name])" @change="$emit('toggle', model, $event)" /></span>
+      <span role="cell" data-label="启用"><el-switch :aria-label="'启用 ' + model.name" :value="model.enabled !== false" :disabled="busy || Boolean(checks[model.name])" @change="$emit('toggle', model, $event)" /></span>
       <span class="cell-actions" role="cell">
         <el-button v-if="task(model) === 'chat'" type="text" size="mini" :loading="checks[model.name]?.state === 'running'" :disabled="busy || Boolean(checks[model.name])" @click="$emit('check', model)">{{ checks[model.name]?.state === "queued" ? "排队中" : "核验" }}</el-button>
         <el-button v-else type="text" size="mini" :loading="checks[model.name]?.state === 'running'" :disabled="busy || Boolean(checks[model.name])" @click="$emit('test', model)">{{ checks[model.name]?.state === "queued" ? "排队中" : "测试" }}</el-button>
@@ -98,12 +98,13 @@ export default {
 
 <style scoped>
 .check-latency { display: block; margin-top: 4px; color: var(--text-color-secondary); font-size: 11px; }
-.model-panel { font-size: 13px; container-type: inline-size; }
-.model-table { border-top: 1px solid var(--border-color-light); }
+.model-panel { font-size:14px; container:models / inline-size; }
+.model-table { color:var(--text-color); }
 .model-table-row { display: grid; min-height: 52px; grid-template-columns: minmax(170px, 2.2fr) minmax(64px, 0.8fr) 64px minmax(110px, 1.3fr) 76px 80px 52px 154px; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--border-color-light); }
 .model-table-row:not(.model-table-head):hover { background: var(--bg-color-hover); }
 .model-table-row.disabled .model-name { color: var(--text-color-secondary); }
-.model-table-head { min-height: 38px; color: var(--text-color-secondary); font-size: 12px; font-weight: 600; }
+.model-table-head { min-height:40px; border:0; border-radius:12px; color:var(--palette-violet-ink); background:var(--ai-paper); font-size:13px; font-weight:650; }
+.model-table-row > [role="cell"] { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .cell-name { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
 .model-name { min-width: 0; max-width: 100%; padding: 0; overflow: hidden; border: 0; color: var(--text-color); background: none; font: inherit; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .model-name:hover, .model-name:focus-visible { color: var(--primary-color); text-decoration: underline; outline: none; }
@@ -114,22 +115,36 @@ export default {
 .cell-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .model-table em { color: var(--text-color-secondary); font-style: normal; }
 .cell-actions { text-align: right; white-space: nowrap; }
-.cell-actions .el-button + .el-button { margin-left: 8px; }
+.cell-actions .el-button { min-width:44px; }
+.cell-actions .el-button + .el-button { margin-left:4px; }
+.cell-actions .el-button:not(.danger-text,.is-disabled) { color:var(--palette-violet-ink); }
 .danger-text { color: var(--danger-color) !important; }
 .model-table-empty { padding: 30px 12px; color: var(--text-color-secondary); text-align: center; }
 @media (pointer:coarse), (max-width:699px) {
   .model-name { min-height:44px; }
 }
-@container (max-width:864px) {
-  .model-table-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 4px; }
-  .cell-name { flex: 1 1 100%; }
-  .model-name, .cell-name small { white-space:normal; overflow-wrap:anywhere; }
-  .cell-name small { width: auto; }
-  .model-table-row > [role="cell"] { min-width:0; max-width:100%; }
-  .model-table-row > [data-label] { display: inline-flex; align-items: center; gap: 4px; }
-  .model-table-row > [data-label]::before { color: var(--text-color-secondary); font-size: 12px; content: attr(data-label); }
-  .cell-actions { margin-left: auto; }
-  .model-table-row.model-table-head { display: none; }
-
+@container models (max-width:864px) {
+  .model-table-row { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 14px; padding:14px 2px; }
+  .model-table-row.model-table-head { display:none; }
+  .cell-name,.cell-actions { grid-column:1/-1; }
+  .model-name,.cell-name small,.cell-task { white-space:normal; overflow-wrap:anywhere; }
+  .model-name { font-size:16px; }
+  .model-table-row > [data-label] { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+  .model-table-row > [data-label]::before { color:var(--text-color-secondary); font-size:13px; content:attr(data-label); }
+  .cell-actions { display:flex; justify-content:flex-end; gap:8px; }
+  .cell-actions .el-button { min-height:44px; }
+  .check-latency { margin:0; font-size:12px; }
+}
+@container models (550px < width <= 864px) {
+  .model-table-row { grid-template-columns:1fr 1fr 1fr auto; gap:4px 14px; }
+  .cell-name { grid-column:1/4; }
+  .cell-actions { grid-column:4; grid-row:1; }
+  .cell-tags { grid-column:3/-1; }
+}
+@container models (max-width:550px) {
+  .model-table-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cell-tags,[data-label="核验"] { grid-column:1/-1; }
+  .cell-actions { justify-content:space-between; }
+  .cell-actions .el-button { flex:1; margin:0; background:var(--bg-color); }
 }
 </style>

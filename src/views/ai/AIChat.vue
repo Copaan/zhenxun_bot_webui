@@ -1,10 +1,9 @@
 <template>
-  <main class="zx-page ai-chat-page" :class="{ 'console-page': tab === 'console', 'persona-page': tab === 'persona', 'records-page': tab === 'runs', 'dsh-page': tab === 'dsh', 'start-page': tab === 'start' }" v-loading="loading">
+  <main class="zx-page ai-chat-page" :class="{ 'ai-workbench': workspaceIcon, 'console-page': tab === 'console', 'persona-page': tab === 'persona', 'records-page': tab === 'runs', 'dsh-page': tab === 'dsh', 'start-page': tab === 'start' }" v-loading="loading">
     <header v-if="tab !== 'dsh'" class="zx-page-header">
-      <div>
-        <div class="title-row">
-          <h1>{{ pageTitle }}</h1>
-        </div>
+      <div class="ai-title">
+        <palette-icon v-if="workspaceIcon" :name="workspaceIcon" :size="30" />
+        <h1>{{ pageTitle }}</h1>
       </div>
       <div class="zx-page-actions">
         <el-tag v-if="personaDirty" type="warning" size="small">人设未保存</el-tag>
@@ -92,8 +91,8 @@
 
       <template v-if="tab === 'groups'">
         <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>群基础设置</h2><p>单个账号的设置优先于群设置。</p></div><el-input v-model="groupSearch" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
-          <el-table class="record-form" data-adaptive="groups" :cell-style="$tableLabel" ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" empty-text="暂无群">
+          <div class="zx-section-heading"><div><h2>群基础设置</h2><p>单个账号的设置优先于群设置。</p></div><el-input v-model="groupSearch" label="搜索群号或群名" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
+          <el-table v-if="groups.length || (!sectionErrors.groups && !sectionLoading.groups)" class="record-form" data-adaptive="groups" :cell-style="$tableLabel" ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" :empty-text="groupSearch.trim() ? '没有匹配的群' : '暂无群'">
             <el-table-column class-name="group-toggle" label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" :aria-label="`群 ${row.group_id} 的 AI 聊天`" @input="markGroup(row)" /></template></el-table-column>
             <el-table-column class-name="record-title" label="群" min-width="150"><template #default="{ row }"><div><strong>{{ row.group_name || "未命名" }}</strong></div><small class="muted">{{ row.group_id }}</small></template></el-table-column>
             <el-table-column label="人设" min-width="130"><template #default="{ row }"><el-select v-model="row.persona_id" @input="markGroup(row)" size="mini" clearable placeholder="默认"><el-option v-for="item in personas" :key="item.id" :label="item.enabled ? item.name : `${item.name}（停用）`" :value="item.id" /></el-select></template></el-table-column>
@@ -224,15 +223,35 @@
       <RunRecords v-if="tab === 'runs'" />
 
       <template v-if="tab === 'sessions'">
-        <section class="zx-panel usage">
-          <div class="zx-section-heading"><div><h2>今日用量</h2><p>{{ usage.day }} 共 {{ usage.total }} tokens，{{ usage.users }} 位用户</p></div><el-button size="small" icon="el-icon-refresh" @click="refreshSessions">刷新</el-button></div>
-          <div class="usage-top"><span v-for="item in usage.top.slice(0, 10)" :key="item.user_id"><strong>{{ item.user_id }}</strong>{{ item.tokens }}</span></div>
-        </section>
-        <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>会话</h2><p>每个场景同时只启用一个当前对话；共享 Agent 全实例共用。</p></div><el-input v-model="sessionQuery.keyword" size="small" clearable placeholder="群号或用户 id" class="search" @change="sessionQuery.page = 1; loadSessions()" /></div>
-          <SessionList v-loading="sessionLoading" :rows="sessions.items" :busy="sessionBusy" :summarizing="summarizing"
+        <section class="zx-panel session-panel">
+          <div class="zx-section-heading">
+            <h2>会话列表</h2>
+            <div class="heading-actions">
+              <el-input v-model="sessionQuery.keyword" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索群号或用户 ID" label="搜索群号或用户 ID" class="search" @change="sessionQuery.page = 1; loadSessions()" />
+              <el-button size="small" icon="el-icon-refresh" :loading="sessionLoading" @click="refreshSessions()">刷新</el-button>
+            </div>
+          </div>
+          <div v-if="usage" class="usage">
+            <div class="usage-summary">
+              <palette-icon name="chart" :size="19" />
+              <span>今日用量</span>
+              <span><b>{{ usage.total.toLocaleString() }}</b> tokens</span>
+              <span><b>{{ usage.users }}</b> 位用户</span>
+              <time>{{ usage.day }}</time>
+              <button v-if="usage.top.length" type="button" :aria-expanded="String(showUsage)" @click="showUsage = !showUsage">
+                {{ showUsage ? "收起排行" : "用量排行" }} <i :class="showUsage ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" />
+              </button>
+            </div>
+            <ol v-if="showUsage && usage.top.length" class="usage-top" aria-label="用户用量排行（tokens）">
+              <li v-for="item in usage.top.slice(0, 10)" :key="item.user_id">
+                <span>{{ item.user_id }}</span><b>{{ item.tokens.toLocaleString() }}</b>
+              </li>
+            </ol>
+          </div>
+          <p class="session-hint">每个场景仅启用一个当前对话。共享 Agent 的会话由全实例共用。</p>
+          <SessionList v-if="!sectionErrors.sessions && (sessions.items.length || !sessionLoading)" v-loading="sessionLoading" :rows="sessions.items" :busy="sessionBusy" :summarizing="summarizing"
                        @scene="openScene" @view="viewSession" @action="sessionAction" />
-          <el-pagination layout="total, prev, pager, next" :total="sessions.total" :page-size="sessionQuery.page_size" :current-page.sync="sessionQuery.page" @current-change="loadSessions" />
+          <el-pagination v-if="sessions.total && !sectionErrors.sessions" :pager-count="5" layout="total, prev, pager, next" :total="sessions.total" :page-size="sessionQuery.page_size" :current-page.sync="sessionQuery.page" @current-change="loadSessions" />
         </section>
       </template>
 
@@ -298,7 +317,7 @@ export default {
       personas: [], tools: [], skillList: [], knowledgeBases: [], groups: [], groupSearch: "", groupFeedback: {}, groupPage: 1,
       draft: emptyDraft(), original: emptyDraft(),
       sessions: { total: 0, items: [] }, sessionQuery: { keyword: "", page: 1, page_size: 20 }, sessionLoading: false, summarizing: "", sessionBusy: "",
-      usage: { day: "", total: 0, users: 0, top: [] }, detail: null, detailVisible: false,
+      usage: null, showUsage: false, detail: null, detailVisible: false,
       consolePersona: Number(this.$route.query.persona) || null, sceneDialog: false, selectedScene: "",
       agent: { enabled: false, sandbox: { ready: false, reason: "" } },
       sandbox: { ready: false, reason: "", docker: { ok: false, version: "", error: "" }, image: { name: "", installed: false }, pull: { status: "idle" }, sessions: [], settings: {} },
@@ -308,6 +327,7 @@ export default {
     }
   },
   computed: {
+    workspaceIcon() { return { proactive: "ai", sessions: "msg", runs: "log", mcp: "plug" }[this.tab] },
     replyLabel() { return replyName(this.reply) },
     legacySetup() {
       return this.tab === "start" && this.reply.executor === "local" &&
@@ -709,11 +729,12 @@ export default {
       try {
         const sessions = await this.request("get", "/chat/sessions", this.sessionQuery)
         if (!isCurrent()) return
+        this.$set(this.sectionErrors, "sessions", "")
         this.sessions = sessions.data
       } catch (error) {
         if (!isCurrent()) return
         if (propagate === true) throw error
-        this.fail(error, "会话加载失败。")
+        this.$set(this.sectionErrors, "sessions", apiErrorDetail(error, "会话加载失败。"))
       }
       finally { if (isCurrent()) this.sessionLoading = false }
     },
@@ -770,7 +791,7 @@ export default {
         const response = await this.request("post", "/chat/sessions", { scene_id: row.scene_id, session_id: action === "new" ? null : row.session_id, expected_revision: row.revision, action, ...(name ? { name } : {}) })
         if (!current()) return
         this.$message.success(response.info)
-        await this.loadSessions(true)
+        await this.loadSessions()
       } catch (error) { if (error !== "cancel" && error !== "close" && current()) this.fail(error, "操作未完成，请刷新会话后重试。") }
       finally { this.sessionBusy = "" }
     },
@@ -790,8 +811,6 @@ export default {
 </script>
 
 <style scoped>
-.title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.title-row h1 { margin: 0; }
 .global-switch { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 10px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--bg-color-hover); font-size: 13px; }
 .global-switch.enabled { border-color: var(--primary-color); }
 .switch-state { font-size: 12px; color: var(--text-color-secondary); min-width: 36px; }
@@ -855,9 +874,22 @@ export default {
 @container fields (min-width:640px) and (max-width:1545px) {
   .record-form ::v-deep .el-table__row { --field-count:4; }
 }
-.usage-top { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.usage-top span { padding: 4px 10px; border-radius: 12px; background: var(--bg-color-hover); font-size: 12px; }
-.usage-top strong { margin-right: 6px; }
+.session-panel .zx-section-heading { margin-bottom:14px; flex-wrap:wrap; }
+.usage { background:var(--ai-paper); border-radius:14px; padding:2px 14px; font-variant-numeric:tabular-nums; }
+.usage-summary { display:flex; align-items:center; gap:2px 12px; flex-wrap:wrap; font-size:14px; min-height:46px; }
+.usage-summary b { color:var(--palette-violet-ink); font-size:16px; }
+.usage-summary time,.session-hint { font-size:13px; color:var(--text-color-secondary); }
+.usage-summary button { margin-left:auto; color:var(--palette-violet-ink); min-height:44px; font-weight:600; }
+.usage-top { margin:0; padding:10px 0; display:grid; gap:6px 24px; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); border-top:1px solid var(--border-color-light); }
+.usage-top li { display:flex; justify-content:space-between; gap:8px; font-size:13px; overflow-wrap:anywhere; }
+.session-hint { margin:14px 0 10px; line-height:1.55; }
+@container workspace (max-width:620px) {
+  .session-panel .heading-actions { width:100%; }
+  .session-panel .search { flex:1; min-width:0; }
+  .usage { padding:10px 12px 2px; }
+  .usage-summary { gap:0 8px; }
+  .usage-summary time { margin-right:auto; }
+}
 .el-pagination { margin-top: 12px; text-align: right; }
 .chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
 .chat-line { max-width: 85%; padding: 8px 12px; border-radius: 10px; background: var(--bg-color-hover); }

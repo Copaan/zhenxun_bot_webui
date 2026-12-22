@@ -1,11 +1,12 @@
 <template>
-  <el-dialog :title="`从备份恢复 · ${item ? item.name : ''}`" :visible="visible" custom-class="backup-dialog" append-to-body width="min(600px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
+  <el-dialog title="从备份恢复" :visible="visible" custom-class="backup-dialog" append-to-body width="min(600px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
+    <p v-if="item" class="backup-source">备份文件：<strong>{{ item.name }}</strong></p>
     <template v-if="item && item.encrypted && !summary">
       <p class="backup-hint">请输入该备份的加密密码。</p>
-      <el-input v-model="password" type="password" show-password autocomplete="off" placeholder="备份密码" @keyup.enter.native="load" />
+      <el-input v-model="password" label="备份密码" type="password" show-password autocomplete="off" placeholder="备份密码" @keyup.enter.native="load" />
     </template>
     <p v-if="loading" role="status"><i class="el-icon-loading"></i> 正在读取备份…</p>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <el-alert v-if="error" ref="failure" :title="error" type="error" :closable="false" show-icon />
     <template v-if="summary">
       <dl class="backup-summary">
         <dt>导出时间</dt><dd>{{ new Date(summary.created_at).toLocaleString() }}</dd>
@@ -68,6 +69,7 @@
 </template>
 
 <script>
+import { apiErrorDetail } from "@/utils/api-error"
 import { isAuthenticationExpired } from "@/utils/auth-session"
 import { newOperationId } from "@/utils/plugin-operation"
 import { formatBytes } from "@/utils/utils"
@@ -96,6 +98,9 @@ export default {
     totalRows() { return Object.values(this.summary.database.tables).reduce((sum, rows) => sum + rows, 0) },
   },
   watch: {
+    error(value) {
+      if (value) this.$nextTick(() => this.$refs.failure?.$el.scrollIntoView({ block: "nearest" }))
+    },
     visible(value) {
       this.requestGeneration += 1
       this.loading = false; this.submitting = false; this.confirming = false
@@ -110,17 +115,17 @@ export default {
     formatBytes,
     api(path) { return `${this.$root.prefix}/backup${path}` },
     async load() {
-      if (this.loading || !this.item || isAuthenticationExpired()) return
+      if (this.loading || !this.item || (this.item.encrypted && !this.password) || isAuthenticationExpired()) return
       const generation = this.requestGeneration
       this.loading = true; this.error = ""
       try {
-        const response = await this.postRequest(this.api("/inspect"), { name: this.item.name, password: this.password || null })
+        const response = await this.postRequest(this.api("/inspect"), { name: this.item.name, password: this.password || null }, { suppressErrorToast: true })
         if (!response?.suc) throw new Error(response?.info)
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
         this.summary = response.data
         this.categories = []
         this.includedTables = Object.keys(response.data.database.tables)
-      } catch (error) { if (!this.disposed && generation === this.requestGeneration) this.error = error.message || "读取备份失败" }
+      } catch (error) { if (!this.disposed && generation === this.requestGeneration) this.error = apiErrorDetail(error, "读取备份失败") }
       finally { if (!this.disposed && generation === this.requestGeneration) this.loading = false }
     },
     async submit() {
@@ -129,7 +134,7 @@ export default {
       const confirmationInput = JSON.stringify([this.restoreMode, this.backupBeforeReplace, this.includedTables, this.categories, this.sourceBinding, this.skipFailed])
       this.confirming = true
       const moved = this.access?.moved ? `恢复后请通过 ${this.access.urls[0]} 访问 WebUI。` : ""
-      try { await this.$confirm(this.modeHint + (this.restoreMode === "replace_database" && !this.backupBeforeReplace ? "原数据没有完整备份保护。" : "") + "准备通过后切换并导入。" + moved, "确认恢复", { type: "warning", confirmButtonText: "开始恢复" }) } catch { return } finally { this.confirming = false }
+      try { await this.$confirm(`将从「${this.item.name}」恢复。` + this.modeHint + (this.restoreMode === "replace_database" && !this.backupBeforeReplace ? "原数据没有完整备份保护。" : "") + "准备通过后切换并导入。" + moved, "确认恢复", { type: "warning", confirmButtonText: "开始恢复" }) } catch { return } finally { this.confirming = false }
       if (this.submitting || confirmationGeneration !== this.requestGeneration || confirmationInput !== JSON.stringify([this.restoreMode, this.backupBeforeReplace, this.includedTables, this.categories, this.sourceBinding, this.skipFailed])) return
       if (this.disposed || !this.visible || isAuthenticationExpired()) return
       const generation = this.requestGeneration
@@ -142,11 +147,11 @@ export default {
       try {
         const response = await this.postRequest(this.api("/restore"), {
           ...options, operation_id: this.operationId, name: this.item.name, password: this.password || null, categories: this.categories, skip_failed: this.skipFailed,
-        }, { timeout: 0 })
+        }, { timeout: 0, suppressErrorToast: true })
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
         if (!response?.suc) throw new Error(response?.info)
         this.$emit("submitted", response.data)
-      } catch (error) { if (!this.disposed && generation === this.requestGeneration) this.error = error.message || "恢复失败" }
+      } catch (error) { if (!this.disposed && generation === this.requestGeneration) this.error = apiErrorDetail(error, "恢复失败") }
       finally { if (!this.disposed && generation === this.requestGeneration) this.submitting = false }
     },
   },
@@ -159,6 +164,7 @@ export default {
 .backup-summary dd { margin: 0; overflow-wrap: anywhere; }
 .el-alert { margin-bottom: 8px; }
 h3 { font-size: 15px; margin: 18px 0 6px; }
+.backup-source { margin:0 0 var(--space-3); overflow-wrap:anywhere; }
 .backup-hint { color: var(--text-color-secondary); font-size: 13px; margin: 6px 0 10px; line-height: 1.6; }
 .backup-warning { color: var(--warning-color); font-size: 13px; margin-top: 12px; line-height: 1.6; }
 .restore-modes { display: flex; flex-wrap: wrap; gap: 12px; }

@@ -2,7 +2,7 @@
   <section class="backup-section" aria-labelledby="backup-title">
     <header class="backup-heading">
       <div>
-        <h2 id="backup-title"><palette-icon name="data" />备份文件 <small v-if="!loading && !error">{{ items.length }}</small></h2>
+        <h2 id="backup-title">备份文件</h2>
         <span>仅支持 .zx 文件。恢复或切换数据库会重启 Bot。</span>
       </div>
       <div class="backup-heading-actions">
@@ -37,8 +37,13 @@
     <el-alert v-if="status.state === 'failed'" :title="`导出失败：${status.error}`" type="error" :closable="false" show-icon />
     <el-alert v-if="status.state === 'done' && status.manifest && status.manifest.skipped_files.length" :title="`有 ${status.manifest.skipped_files.length} 个文件读取失败未打包`" type="warning" :closable="false" show-icon />
     <p v-if="!launcherManaged && !loading" class="backup-hint">{{ manualRestartHint }}</p>
-    <p v-if="!items.length && !error" class="backup-empty">{{ loading ? "正在读取备份…" : "暂无备份" }}</p>
-    <article v-for="item in items" :key="item.name" class="backup-item">
+    <div v-if="items.length" class="backup-filter">
+      <el-input v-model="search" clearable size="small" prefix-icon="el-icon-search" label="搜索备份文件名" placeholder="搜索备份文件名" />
+      <span role="status">{{ search.trim() ? "匹配 " + filteredItems.length + " 份" : "共 " + items.length + " 份" }}</span>
+    </div>
+    <p v-if="!items.length && !error" class="backup-empty">{{ loading ? "正在读取备份…" : "暂无备份，可上传 .zx 文件或导出当前数据。" }}</p>
+    <p v-else-if="items.length && !filteredItems.length" class="backup-empty">没有匹配的备份 <el-button type="text" @click="search = ''">清除搜索</el-button></p>
+    <article v-for="item in filteredItems" :key="item.name" class="backup-item">
       <div class="backup-name">
         <palette-icon name="box" :size="19" />
         <strong>{{ item.name }}</strong>
@@ -142,7 +147,7 @@ export default {
     return {
       loading: false,
       error: "",
-      items: [],
+      items: [], search: "",
       status: { state: "idle" },
       timer: null,
       dialog: false,
@@ -165,6 +170,10 @@ export default {
     }
   },
   computed: {
+    filteredItems() {
+      const keyword = this.search.trim().toLowerCase()
+      return keyword ? this.items.filter(item => item.name.toLowerCase().includes(keyword)) : this.items
+    },
     manualRestartHint() {
       return this.launcherManaged == null
         ? "暂未确认自动重启状态，恢复和切换数据库暂不可用。"
@@ -484,7 +493,11 @@ export default {
 .backup-section { container:backup / inline-size; padding:clamp(14px,2cqi,28px); color:var(--text-color); }
 .backup-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--border-color-light); padding-bottom:18px; margin-bottom:6px; }
 .backup-heading h2 { display:flex; align-items:center; gap:8px; font-size:17px; font-weight:700; margin:0 0 6px; }
-.backup-heading h2 small { background:var(--bg-color); padding:1px 8px; border-radius:10px; font-variant-numeric:tabular-nums; }
+.backup-heading h2::before { content:""; width:9px; height:9px; border-radius:3px; background:var(--sky); transform:rotate(45deg); }
+.backup-filter { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:14px 0 0; padding:10px 12px; border-radius:14px; background:var(--ops-tint); }
+.backup-filter .el-input { flex:1 1 164px; max-width:340px; }
+.backup-filter span { color:var(--info-color); font-size:13px; font-weight:600; }
+.backup-name strong { min-width:0; }
 .backup-heading > div:first-child > span, .backup-empty, .backup-hint, .backup-item > span, small { color:var(--text-color-secondary); font-size:13px; }
 .backup-empty { text-align:center; padding:32px 0; }
 .backup-section > .backup-hint { margin:12px 0; color:var(--warning-color); }

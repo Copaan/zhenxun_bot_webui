@@ -1,8 +1,8 @@
 <template>
   <main class="about-page">
     <template v-if="backupOnly">
-      <header class="backup-header">
-        <h1>备份与迁移</h1>
+      <header class="ops-heading backup-header">
+        <h1><palette-icon name="box" :size="29" />备份与迁移</h1>
         <router-link v-if="menuAvailable('/database')" to="/database">数据库与缓存 <i class="el-icon-arrow-right" /></router-link>
       </header>
       <BackupPanel :launcher-managed="restartStatusKnown ? restartStatus.launcher_managed : null" />
@@ -10,9 +10,10 @@
     <template v-else>
     <header class="about-heading">
       <div class="brand-block">
-        <img src="/palette/maintenance.jpg" alt="" />
+        <img src="/palette/maintenance.jpg" width="72" height="72" alt="" />
         <div>
           <h1>版本与重启</h1>
+          <p v-if="restartStatusKnown" role="status">{{ restartStatus.launcher_managed ? "启动器托管" : "需手动重启" }}<template v-if="!restartStatus.pending_restart && !restartStatus.reconciliation_pending"> · 无待重启项</template></p>
         </div>
       </div>
       <div class="about-actions">
@@ -54,14 +55,14 @@
     <div v-if="statusStale" class="inline-alert warning">更新任务状态暂不可确认，请重新检查。</div>
 
     <section class="update-section">
-      <div class="section-heading">
+      <div class="zx-section-heading">
         <div><h2>版本更新</h2><p>{{ checkedAtLabel }}</p></div>
         <div class="update-options">
-          <el-select v-model="options.channel" size="small" @change="checkUpdates(true)">
+          <el-select v-model="options.channel" aria-label="更新通道" size="small" @change="checkUpdates(true)">
             <el-option label="开发版 main" value="main" />
             <el-option label="正式版 Release" value="release" />
           </el-select>
-          <el-popover placement="bottom-end" width="300" trigger="click">
+          <el-popover placement="bottom-end" width="300" popper-class="ops-update-popover" trigger="click">
             <div class="advanced-options">
               <label>更新方式</label>
               <el-radio-group v-model="options.method" size="mini">
@@ -91,7 +92,7 @@
       <div class="version-grid" v-loading="checking && !updateInfo">
         <article v-for="component in componentCards" :key="component.key" class="version-card">
           <div class="version-card-title">
-            <span class="component-icon" :class="component.key"><i :class="component.icon"></i></span>
+            <palette-icon class="component-icon" :class="component.key" :name="component.icon" :size="29" />
             <div><h3>{{ component.name }}</h3></div>
             <el-tag size="mini" :type="versionTagType(component)">{{ versionTagLabel(component) }}</el-tag>
           </div>
@@ -127,7 +128,7 @@
               </el-button>
             </span>
             <el-button v-else-if="isDownloading(component.key)" size="small" :loading="cancellingJobId === jobFor(component.key).job_id" :disabled="Boolean(cancellingJobId)" @click="cancelUpdate(jobFor(component.key))">取消下载</el-button>
-            <el-button v-else type="primary" size="small" :loading="startingKey === component.key || isUpdating(component.key)" :disabled="!canUpdate(component)" @click="startUpdate(component)">
+            <el-button v-else :type="component.updateAvailable ? 'primary' : 'default'" size="small" :loading="startingKey === component.key || isUpdating(component.key)" :disabled="!canUpdate(component)" @click="startUpdate(component)">
               {{ updateButtonLabel(component) }}
             </el-button>
           </div>
@@ -169,9 +170,9 @@ import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange 
 import BackupPanel from "./BackupPanel.vue"
 
 const COMPONENT_META = {
-  bot: { name: "真寻", icon: "el-icon-cpu" },
-  resource: { name: "RES 资源", icon: "el-icon-folder-opened" },
-  webui: { name: "WebUI", icon: "el-icon-monitor" },
+  bot: { name: "真寻", icon: "bot" },
+  resource: { name: "RES 资源", icon: "box" },
+  webui: { name: "WebUI", icon: "tv" },
 }
 
 /**
@@ -697,33 +698,61 @@ export default {
 .restart-changes summary { cursor:pointer; color:var(--text-color-secondary); }
 .restart-changes code { white-space: normal; overflow-wrap: anywhere; }
 .about-page { min-height: 100%; padding: clamp(12px,2cqi,32px); color: var(--text-color); }
-.about-heading, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.about-actions { display: flex; align-items: center; gap: 10px; }.restart-notice { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 14px; padding: 12px 14px; border-left: 3px solid #c59027; background: rgba(197,144,39,.09); }.restart-notice strong, .restart-notice p { margin: 0; }.restart-notice p, .restart-notice > span { margin-top: 4px; color: var(--text-color-secondary); font-size: 12px; }
+.about-heading {
+  display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+  padding:clamp(14px,1.8cqi,24px); border-radius:var(--palette-radius);
+  background:linear-gradient(110deg,var(--ops-selected),var(--palette-paper) 80%);
+}
+.about-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.restart-notice { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:14px; padding:14px 16px; border-radius:12px; border-left:4px solid var(--warning-color); background:color-mix(in srgb,var(--gold) 15%,var(--palette-paper)); overflow-wrap:anywhere; }
+.restart-notice > div { min-width:0; }
+.restart-notice strong, .restart-notice p { margin: 0; }.restart-notice p, .restart-notice > span { margin-top: 4px; color: var(--text-color-secondary); font-size: 12px; }
 .restart-required-note { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 7px 10px; border-radius: 4px; background: rgba(230,162,60,.12); color: var(--warning-color); font-size: 12px; }
 .pending-items { display: grid; gap: 4px; margin: 9px 0 0; padding: 0; list-style: none; }.pending-items li { display: flex; min-width: 0; align-items: baseline; gap: 8px; font-size: 12px; }.pending-items code { overflow-wrap: anywhere; color: var(--text-color-secondary); }
-.about-heading { padding-bottom: 24px; border-bottom: 1px solid var(--border-color-light); }
-.brand-block { display: flex; align-items: center; gap: 22px; min-width: 0; }.brand-block img { width: 76px; height: 76px; border-radius:50%; object-fit:cover; }
-.eyebrow { margin: 0 0 4px; color: var(--primary-color); font-size: 12px; font-weight: 700; letter-spacing: .14em; } h1 { margin: 0; font-size: 30px; }
-.brand-block p:last-child, .section-heading p { margin: 7px 0 0; color: var(--text-color-secondary); }
-.update-section { padding: 26px 0 30px; border-bottom: 1px solid var(--border-color-light); }.section-heading h2, .about-content h2 { margin: 0; font-size: 20px; }
-.update-options { display: flex; gap: 8px; }.update-options .el-select { width: 150px; }.advanced-options { display: flex; flex-direction: column; gap: 10px; }.advanced-options label { color: var(--text-color-secondary); font-size: 12px; }.advanced-options p { margin: 0; color: var(--text-color-secondary); font-size: 12px; line-height: 1.5; }
-.inline-alert { margin-top: 14px; padding: 10px 12px; border-radius: 6px; font-size: 13px; }.inline-alert.error { color: var(--danger-color, #e05260); background: rgba(224, 82, 96, .09); }.inline-alert.warning { color: var(--warning-color, #a87316); background: rgba(197, 144, 39, .09); }
-.version-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; min-height: 190px; margin-top: 16px; }
-.version-card { display: flex; min-width: 0; flex-direction: column; padding: 18px; border: 1px solid var(--border-color-light); border-radius: 7px; background: var(--bg-color-secondary); }
-.version-card-title { display: flex; align-items: center; gap: 11px; min-width: 0; }.version-card-title > div { min-width: 0; flex: 1; }.version-card-title h3 { overflow: hidden; margin: 0 0 3px; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }.version-card-title span { color: var(--text-color-secondary); font-size: 12px; }
-.component-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 7px; color: #fff; font-size: 18px; background: #5d77a5; }.component-icon.resource { background: #3b916f; }.component-icon.webui { background: #c0527f; }
-dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; } dl div { min-width: 0; } dt { color: var(--text-color-secondary); font-size: 12px; } dd { overflow: hidden; margin: 5px 0 0; font-family: Consolas, monospace; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.brand-block { display:flex; align-items:center; gap:16px; min-width:0; }
+.brand-block img { border-radius:50%; object-fit:cover; border:3px solid var(--palette-paper); }
+.brand-block p { margin:4px 0 0; color:var(--text-color-secondary); font-size:14px; }
+h1 { margin:0; }
+.update-section { margin-top:24px; }
+.zx-section-heading { flex-wrap:wrap; align-items:center; }
+.update-options { display:flex; gap:8px; align-items:center; }
+.update-options .el-select { width:160px; }
+.advanced-options { display: flex; flex-direction: column; gap: 10px; }.advanced-options label { color: var(--text-color-secondary); font-size: 12px; }.advanced-options p { margin: 0; color: var(--text-color-secondary); font-size: 12px; line-height: 1.5; }
+.inline-alert { margin-top:14px; padding:12px; border-radius:12px; font-size:14px; overflow-wrap:anywhere; }
+.inline-alert.error { color:var(--danger-color); background:color-mix(in srgb,var(--danger-color) 8%,var(--palette-paper)); }
+.inline-alert.warning { color:var(--warning-color); background:color-mix(in srgb,var(--gold) 15%,var(--palette-paper)); }
+.version-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,296px),1fr)); gap:16px; margin-top:16px; }
+.version-card { display:flex; min-width:0; flex-direction:column; padding:clamp(14px,1.6cqi,22px); border:1px solid var(--border-color-light); overflow-wrap:anywhere; }
+.version-card-title { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.version-card-title h3 { margin:0; font-size:17px; font-weight:700; }
+.version-card-title .el-tag { margin-left:auto; }
+.component-icon.resource { --wash:var(--mint); }
+.component-icon.webui { --wash:var(--rose); }
+dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:20px 0; }
+dt { color:var(--text-color-secondary); font-size:13px; }
+dd { margin:5px 0 0; font:600 15px/1.5 var(--font-mono,monospace); }
 .job-progress { margin: 0 0 14px; }.job-progress > span, .compatibility-note { display: block; margin-top: 6px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.5; }.compatibility-note { margin: 0 0 14px; color: var(--warning-color); }
 .blocked-note { color: var(--danger-color, #e05260); }
-.version-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border-color-light); }.pending-actions { display: flex; flex: none; gap: 8px; }.version-actions > span:not(.pending-actions) { overflow: hidden; color: var(--text-color-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.version-actions,.pending-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.version-actions { margin-top:auto; border-top:1px solid var(--border-color-light); padding-top:14px; justify-content:space-between; }
+.version-actions > span:not(.pending-actions) { color:var(--text-color-secondary); font-size:13px; }
+.pending-actions .el-button { margin:0; }
 .about-content { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 28px; padding: 30px 0; }.about-content article { min-width: 0; }.about-content p { color: var(--text-color-secondary); line-height: 1.75; }.about-content a { color: var(--primary-color); text-decoration: none; }.link-row { display: flex; flex-wrap: wrap; gap: 16px; }
 footer { padding-top: 18px; border-top: 1px solid var(--border-color-light); color: var(--text-color-secondary); text-align: center; font-size: 13px; }
-@media (max-width: 1050px) { .version-grid { grid-template-columns: 1fr 1fr; }.about-content { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 700px) { .about-page { padding-right: 2px; padding-left: 2px; }.about-heading, .section-heading, .restart-notice { align-items: stretch; flex-direction: column; }.about-actions { flex-wrap: wrap; }.brand-block { align-items: flex-start; flex-direction: column; }.brand-block img { width: 150px; }.update-options { flex-wrap: wrap; }.version-grid, .about-content { grid-template-columns: 1fr; } }
 .backup-link { display: inline-flex; align-items: center; margin-top: 18px; color: var(--primary-color); font-weight: 500; text-decoration: none; }
 .backup-link:hover { text-decoration: underline; }
 .project-notes { margin:20px 0; }.project-notes summary { cursor:pointer; color:var(--text-color-secondary); padding:12px 0; }
-.about-heading {padding:18px;background:linear-gradient(105deg,color-mix(in srgb,var(--sky) 22%,var(--palette-paper)),var(--palette-paper));border-radius:20px;border:0;flex-wrap:wrap;}
-.about-actions{flex-wrap:wrap;}
-@container workspace (max-width:680px){.about-heading{padding:12px;gap:12px}.about-heading .brand-block img{width:52px;height:52px}.about-actions .el-button{padding:10px}}
+@container workspace (max-width:760px) {
+  .about-content { grid-template-columns:1fr; gap:14px; }
+  .brand-block { gap:12px; }
+  .brand-block img { width:54px; height:54px; }
+  .about-actions { justify-content:space-between; }
+  .about-actions .el-button { padding-inline:10px; }
+  .pending-items li { flex-wrap:wrap; }
+}
+@container workspace (max-width:540px) {
+  .update-options,.about-actions { width:100%; }
+  .update-options .el-select { flex:1; min-width:0; }
+  .update-options .el-button { padding-inline:8px; }
+}
 </style>

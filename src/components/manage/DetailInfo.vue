@@ -89,7 +89,6 @@
                 v-model="data.level"
                 placeholder=""
                 class="w-24"
-                popper-class="theme-select"
               >
                 <el-option :label="-1" :value="-1"></el-option>
                 <el-option
@@ -305,30 +304,8 @@ export default {
 
 <style scoped>
 .detail-info { overflow-wrap:anywhere; }
-.identity-badge { background:var(--palette-stamp); color:var(--palette-on-stamp); }
-.identity-badge,
-.detail-section {
-  border-radius: 8px;
-}
-
-/* 美化滚动条 */
-.detail-info::-webkit-scrollbar {
-  width: 6px;
-}
-
-.detail-info::-webkit-scrollbar-track {
-  background: var(--el-color-primary-light-9);
-  border-radius: 3px;
-}
-
-.detail-info::-webkit-scrollbar-thumb {
-  background: var(--el-color-primary-light-5);
-  border-radius: 3px;
-}
-
-.detail-info::-webkit-scrollbar-thumb:hover {
-  background: var(--el-color-primary-light-3);
-}
+.identity-badge { background:var(--palette-stamp); color:var(--palette-on-stamp); border-radius:var(--radius-tag); }
+.detail-section { border-radius:var(--palette-radius); }
 
 /* 响应式调整 */
 @media (max-width: 768px) {
@@ -339,30 +316,5 @@ export default {
   .grid-cols-2 {
     grid-template-columns: 1fr;
   }
-}
-</style>
-
-<style>
-/* 主题化下拉选择框样式 */
-.theme-select {
-  background-color: var(--el-bg-color-overlay) !important;
-  border: 1px solid var(--el-border-color-light) !important;
-  border-radius: 12px !important;
-  box-shadow: var(--el-box-shadow-light) !important;
-}
-
-.theme-select .el-select-dropdown__item {
-  color: var(--el-text-color-primary) !important;
-}
-
-.theme-select .el-select-dropdown__item.hover,
-.theme-select .el-select-dropdown__item:hover {
-  background-color: var(--el-color-primary-light-9) !important;
-}
-
-.theme-select .el-select-dropdown__item.selected {
-  background-color: var(--el-color-primary-light-7) !important;
-  color: var(--el-color-primary) !important;
-  font-weight: bold;
 }
 </style>

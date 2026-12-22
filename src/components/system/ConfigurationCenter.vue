@@ -1,12 +1,17 @@
 <template>
   <div class="configuration-center" v-loading="loading">
-    <div v-if="!advanced" class="configuration-toolbar">
-      <el-button icon="el-icon-refresh" :disabled="Boolean(saving)" @click="reloadSummary">重新加载</el-button>
-    </div>
+    <header class="ops-heading">
+      <slot />
+      <div v-if="!advanced" class="zx-page-actions">
+        <span v-if="draftSummary" class="draft-status" role="status">{{ draftSummary }}</span>
+        <el-button size="small" icon="el-icon-refresh" :disabled="Boolean(saving)" @click="reloadSummary">重新加载</el-button>
+      </div>
+    </header>
 
-    <div :class="{'configuration-workspace': !advanced}">
+    <el-alert v-if="summaryError" title="配置加载失败，请重新加载" :description="summaryError" type="error" show-icon :closable="false" />
+    <div v-if="advanced || summaryReady" class="zx-panel config-surface" :class="{'configuration-workspace': !advanced}">
       <aside v-if="!advanced" class="configuration-directory">
-        <el-input v-model="searchQuery" clearable prefix-icon="el-icon-search" size="small" placeholder="搜索配置名称、键或说明" aria-label="搜索配置" />
+        <el-input v-model="searchQuery" ref="search" clearable prefix-icon="el-icon-search" size="small" placeholder="搜索名称、键或说明" label="搜索配置名称、键或说明" />
         <el-select class="mobile-directory" :value="activeDirectoryKey" placeholder="选择设置项" aria-label="设置目录" @input="selectDirectory">
           <el-option-group v-for="part in directoryParts" :key="part.key" :label="part.title"><el-option v-for="item in part.items" :key="item.key" :value="item.key" :label="item.title" /></el-option-group>
 
@@ -16,19 +21,20 @@
             <h3>{{ part.title }}<el-button v-if="part.key === 'orphan' && cleanableGroups.length" type="text" size="mini" :loading="saving === 'cleanup'" :disabled="Boolean(saving)" @click="cleanupGroups(cleanableGroups)">全部清理</el-button></h3>
             <button v-for="item in part.items" :key="item.key" type="button" :class="{ active: activeDirectoryKey === item.key }" :aria-current="activeDirectoryKey === item.key ? 'page' : null" @click="selectDirectory(item.key)"><span>{{ item.title }}</span><small>{{ item.count }}</small><i v-if="item.dirty" class="unsaved-dot" title="有未保存修改" /></button>
           </div>
-          <p v-if="noSearchResults" class="directory-empty">没有匹配的配置</p>
         </nav>
-        <p v-if="draftSummary" class="directory-drafts">{{ draftSummary }}</p>
       </aside>
       <main class="configuration-content">
-        <div v-if="noSearchResults" class="configuration-empty">没有匹配的配置</div>
+        <div v-if="noSearchResults" class="configuration-empty" role="status">
+          没有匹配的配置
+          <el-button type="text" @click="searchQuery = ''; $refs.search.focus()">清除搜索</el-button>
+        </div>
       <div v-show="section === 'env' && !noSearchResults">
         <div class="configuration-connection">
       <details @toggle="networkOpen = $event.target.open"><summary><i class="el-icon-connection"></i> 网络入口<span v-if="networkStatus.network_runtime"> · {{ (networkStatus.network_runtime.scheme || '待确认').toUpperCase() }}</span><span v-if="networkStatus.network_configured && networkStatus.network_configured.pending_restart"> · 待重启</span><span v-if="networkStatus.network_runtime && networkStatus.network_runtime.http_state === 'degraded'"> · 入口降级</span></summary><NetworkStatus :status="networkStatus" /><div v-if="networkOpen"><DisplayAddressSettings /></div></details>
       <el-button v-if="menuAvailable('/network-proxy')" type="text" icon="el-icon-position" @click="$router.push('/network-proxy', () => {}, (error) => $message.error(error.message))">网络代理设置</el-button>
     </div>
 
-        <p class="environment-source">配置来源 <code>{{ envSourceFile }}</code> · 机器人连接、数据库与缓存请在对应页面设置</p>
+        <p v-if="envSourceFile" class="environment-source">配置来源 <code>{{ envSourceFile }}</code> · 机器人连接、数据库与缓存请在对应页面设置</p>
         <div class="environment-content">
           <section v-for="group in envCategories.filter(item => item.key !== 'custom')" v-show="envCategory === group.key" :key="group.key">
             <header class="settings-group-heading"><div><h3>{{ group.title }}</h3></div><el-tag size="mini" type="info">{{ group.count }} 项</el-tag></header>
@@ -56,7 +62,9 @@
             <div v-else class="custom-env-empty">尚未配置自定义环境变量</div>
             <div v-if="customEnvError" class="inline-error">{{ customEnvError }}</div>
           </section>
-          <footer class="action-bar environment-actions"><div class="save-description"><strong>{{ envChangeCount ? envChangeCount + ' 项未保存修改' : '没有未保存的修改' }}</strong><span v-if="envSaveHint" class="save-hint">{{ envSaveHint }}</span></div><el-button :disabled="!envChangeCount || Boolean(saving)" @click="resetEnvironment">撤销修改</el-button><el-button type="primary" :disabled="!envChangeCount || Boolean(customEnvError)" :loading="saving === 'env'" @click="saveEnv">保存环境配置</el-button></footer>
+          <footer v-if="envChangeCount || saving === 'env'" class="action-bar environment-actions">
+            <div class="save-description"><strong>{{ saving === 'env' ? "正在保存环境配置" : envChangeCount + " 项未保存修改" }}</strong><span v-if="envSaveHint" class="save-hint">{{ envSaveHint }}</span></div>
+            <el-button :disabled="!envChangeCount || Boolean(saving)" @click="resetEnvironment">撤销修改</el-button><el-button type="primary" :disabled="!envChangeCount || Boolean(customEnvError)" :loading="saving === 'env'" @click="saveEnv">保存环境配置</el-button></footer>
         </div>
         <input ref="tlsInput" type="file" :accept="tlsAccept" hidden @change="tlsSelected" />
       </div>
@@ -89,6 +97,7 @@
       <div v-show="section === 'raw'" v-loading="rawLoading">
         <el-alert title="原文可能包含 Token、密码和 Secret。请勿截图、分享或粘贴到外部服务。" type="warning" :closable="false" show-icon />
         <div class="raw-switch">
+          <span v-if="rawContent !== rawOriginal" role="status" class="draft-status">原文未保存</span>
           <el-radio-group :value="rawFile" size="small" :disabled="Boolean(saving)" @input="loadRaw">
             <el-radio-button label="env">{{ envSourceFile || '环境文件' }}</el-radio-button>
             <el-radio-button label="simple">config.yaml</el-radio-button>
@@ -139,6 +148,7 @@ export default {
     return {
       advanced: ["raw", "files"].includes(this.$route.query.section) ? this.$route.query.section : "", networkOpen: false,
       envCategory: "access", networkStatus: {}, rawLoading: false, searchQuery: "", filesVisited: false, rawVisited: false, envIssues: [],
+      summaryError: "", summaryReady: false,
       loading: false, saving: "", validating: false, section: "env", envRevision: "", simpleRevision: "", envFields: {}, originalEnvFields: {}, envDescriptors: [], envSourceFile: "", customEnv: [], originalCustomEnv: [], customEnvError: "", customEnvSequence: 0, groups: [], selectedGroup: "", launcherManaged: false,
       rawFile: "env", rawContent: "", rawOriginal: "", rawRevision: "", rawError: "", rawIssues: [], rawLoaded: {}, pluginInvalid: {}, pluginIssues: [], selectedOrphan: "",
       tlsAccept: TLS_ACCEPT, tlsKinds: { WEBUI_TLS_CERTFILE: "cert", WEBUI_TLS_KEYFILE: "key" }, tlsFiles: {}, tlsPickKey: "",
@@ -313,7 +323,7 @@ export default {
     async loadSummary(scope = "all") {
       this.loading = true
       try {
-        const response = await this.getRequest(`${this.$root.prefix}/system/configuration/summary`)
+        const response = await this.getRequest(`${this.$root.prefix}/system/configuration/summary`, null, { suppressErrorToast: true })
         if (!response.suc) throw new Error(response.info)
         this.networkStatus = response.data.network || {}
         if (scope === "all" || scope === "env") {
@@ -339,7 +349,9 @@ export default {
         }
         this.launcherManaged = response.data.launcher_managed
         if (["env", "simple"].includes(this.section) && !this.configurationEntries.some(item => item.key === this.activeDirectoryKey) && this.configurationEntries.length) this.selectDirectory(this.configurationEntries[0].key)
-      } catch (error) { this.$message.error(error.message || "配置摘要加载失败") }
+        this.summaryReady = true
+        this.summaryError = ""
+      } catch (error) { this.summaryError = apiErrorDetail(error, "请检查服务状态。") }
       finally { this.loading = false }
     },
     setInvalid(module, paths) { if (paths.length) this.$set(this.pluginInvalid, module, paths); else this.$delete(this.pluginInvalid, module) },
@@ -514,16 +526,52 @@ export default {
 
 <style scoped>
 .configuration-center { min-width:0; color:var(--text-color); }
-.configuration-toolbar { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:12px; margin-bottom:18px; }
-.configuration-workspace { display:grid; grid-template-columns:230px minmax(0,1fr); gap:28px; align-items:start; }.configuration-directory { position:sticky; top:12px; min-width:0; max-height:calc(100vh - 160px); padding-right:16px; overflow-y:auto; border-right:1px solid var(--border-color-light); }.mobile-directory { display:none; }
-.directory-part h3 { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:18px 8px 7px; font-size:12px; font-weight:500; color:var(--text-color-secondary); }.directory-part h3 .el-button { width:auto; min-height:0; padding:0; font-size:11px; }.directory-part button { display:flex; align-items:center; gap:8px; width:100%; min-height:44px; padding:9px 10px; border:0; border-radius:6px; font:inherit; font-size:13px; color:var(--text-color); background:transparent; text-align:left; cursor:pointer; }.directory-part button:hover, .directory-part button.active { background:var(--bg-color-hover); }.directory-part button.active { color:var(--primary-color); font-weight:600; }.directory-part button span { flex:1; min-width:0; overflow-wrap:anywhere; }.directory-part button small { flex:none; color:var(--text-color-secondary); font-size:10px; }.directory-part button:focus-visible { outline:2px solid var(--primary-color); outline-offset:-2px; }.unsaved-dot { display:inline-block; flex:none; width:6px; height:6px; border-radius:50%; background:var(--primary-color); }.directory-empty, .directory-drafts { margin:12px 8px; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.directory-drafts { padding-top:12px; border-top:1px solid var(--border-color-light); }
-.configuration-content { min-width:0; }.configuration-empty, .current-config-empty { padding:60px 14px; color:var(--text-color-secondary); text-align:center; font-size:13px; }.configuration-connection { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:12px; color:var(--text-color-secondary); font-size:12px; }.configuration-connection details { min-width:0; }.configuration-connection summary { cursor:pointer; }.environment-source { margin:4px 0 16px; color:var(--text-color-secondary); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }.environment-source code { margin-left:6px; }
-.settings-group-heading, .group-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px 0 16px; margin-bottom:8px; border-bottom:1px solid var(--border-color-light); }.settings-group-heading > div, .group-heading > div { flex:1; min-width:0; }.settings-group-heading h3, .group-heading h3 { margin:0; font-size:18px; }.settings-group-heading p, .group-heading p { margin:6px 0 0; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.category-empty { padding:40px 0; color:var(--text-color-secondary); font-size:13px; }
-.field-effect { margin-top:8px; font-size:11px; }.changed-indicator { color:var(--primary-color); }.setting-runtime { display:flex; flex-wrap:wrap; gap:4px 9px; margin-top:12px; color:var(--text-color-secondary); font-size:11px; line-height:1.6; }.setting-runtime code { min-width:0; overflow-wrap:anywhere; font-family:inherit; }.setting-status-note { margin:6px 0 0; color:var(--warning-color); font-size:11px; line-height:1.6; }.setting-status-note.neutral { color:var(--text-color-secondary); }
-.action-bar { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:10px; position:sticky; bottom:0; z-index:2; margin-top:16px; padding:12px 0; border-top:1px solid var(--border-color-light); background:var(--bg-color); }.action-bar > span, .save-description { margin-right:auto; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.save-description strong, .save-description .save-hint { display:block; }.save-description strong { color:var(--text-color); font-weight:500; }.action-bar .el-button { margin-left:0; }
+.draft-status { font-size:13px; color:var(--warning-color); overflow-wrap:anywhere; }
+.config-surface { margin:0; }
+#app .system-page .configuration-workspace {
+  display:grid; grid-template-columns:clamp(224px,22%,282px) minmax(0,1fr); padding:0; align-items:start;
+}
+.configuration-directory {
+  position:sticky; top:0; align-self:stretch; padding:16px; max-height:calc(100cqb - 20px); overflow-y:auto;
+  background:var(--ops-tint); border-radius:var(--palette-radius) 0 0 var(--palette-radius);
+}
+.mobile-directory { display:none; }
+.directory-part h3 { display:flex; align-items:center; justify-content:space-between; margin:18px 8px 6px; font-size:13px; font-weight:650; color:var(--info-color); }
+.directory-part h3 .el-button { color:var(--danger-color); }
+.directory-part button { display:flex; align-items:center; gap:8px; width:100%; min-height:44px; padding:8px 10px; border-radius:10px; text-align:left; font-size:14px; }
+.directory-part button:hover,.directory-part button.active { background:var(--palette-paper); }
+.directory-part button.active { box-shadow:inset 4px 0 var(--sky); color:var(--info-color); font-weight:700; }
+.directory-part button span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.directory-part button small { color:var(--text-color-secondary); font-size:12px; font-variant-numeric:tabular-nums; }
+.unsaved-dot { flex:none; width:7px; height:7px; border-radius:50%; background:var(--warning-color); }
+.configuration-content { min-width:0; }
+.configuration-workspace .configuration-content { padding:16px clamp(16px,2cqi,28px); }
+.configuration-empty,.current-config-empty { padding:48px 12px; text-align:center; color:var(--text-color-secondary); }
+.configuration-connection { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 12px; font-size:14px; }
+.configuration-connection details { min-width:0; }
+.configuration-connection summary { line-height:44px; cursor:pointer; color:var(--info-color); font-weight:600; }
+.environment-source { margin:0 0 12px; color:var(--text-color-secondary); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.environment-source code { color:var(--text-color); }
+.settings-group-heading, .group-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px 0 16px; margin-bottom:8px; border-bottom:1px solid var(--border-color-light); }.settings-group-heading > div, .group-heading > div { flex:1; min-width:0; }.settings-group-heading h3, .group-heading h3 { margin:0; font-size:18px; font-weight:700; overflow-wrap:anywhere; }.settings-group-heading p, .group-heading p { margin:6px 0 0; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.category-empty { padding:40px 0; color:var(--text-color-secondary); font-size:13px; }
+.field-effect { margin-top:8px; font-size:13px; }.changed-indicator { color:var(--primary-color); }.setting-runtime { display:flex; flex-wrap:wrap; gap:4px 9px; margin-top:8px; color:var(--text-color-secondary); font-size:13px; line-height:1.6; }.setting-runtime code { min-width:0; overflow-wrap:anywhere; font-family:inherit; }.setting-status-note { margin:6px 0 0; color:var(--warning-color); font-size:13px; line-height:1.6; }.setting-status-note.neutral { color:var(--text-color-secondary); }
+.action-bar { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:10px; position:sticky; bottom:0; z-index:2; margin-top:16px; padding:12px 0; border-top:1px solid var(--border-color-light); background:var(--palette-paper); }.action-bar > span, .save-description { margin-right:auto; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.save-description strong, .save-description .save-hint { display:block; }.save-description strong { color:var(--text-color); font-weight:500; }.action-bar .el-button { margin-left:0; }
 .custom-env-list { display:flex; flex-direction:column; gap:10px; }.custom-env-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; align-items:center; gap:9px; padding:14px 0; }.custom-env-row.deleted { opacity:.58; }.custom-env-row .el-tag { display:none; }.custom-env-empty { padding:20px 0; color:var(--text-color-secondary); font-size:12px; }.inline-error { margin:8px 0; color:var(--danger-color); font-size:12px; }.tls-picker { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-top:10px; }.tls-picker span { min-width:0; color:var(--text-color-secondary); font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
 .config-callout { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:4px 0 18px; color:var(--text-color); }.config-callout-icon { flex:none; color:var(--primary-color); font-size:18px; }.config-callout > div { flex:1; min-width:0; }.config-callout strong { font-size:13px; }.config-callout p { margin:3px 0 0; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.current-config-group { min-width:0; }.current-config-group pre { max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; }.orphan-preview { padding:14px; border:1px solid var(--border-color-light); border-radius:6px; background:var(--bg-color); color:var(--text-color); }
-.raw-switch { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:14px 0 10px; }.raw-editor ::v-deep textarea { font:13px/1.55 Consolas,"Courier New",monospace; }.validation-issues { padding:10px 14px 10px 34px; border:1px solid var(--danger-color); border-radius:6px; color:var(--danger-color); font-size:12px; line-height:1.6; }.validation-issues code { margin-right:8px; }.file-panel { min-height:540px; }
-@media(max-width:900px) { .configuration-workspace { grid-template-columns:190px minmax(0,1fr); gap:18px; } }
-@media(max-width:767px) { .configuration-workspace { grid-template-columns:minmax(0,1fr); gap:18px; }.configuration-directory { position:static; max-height:none; padding:0; border:0; }.mobile-directory { display:block; width:100%; margin-top:10px; }.desktop-directory { display:none; }.directory-drafts { margin:8px 0 0; padding-top:8px; }.custom-env-row { grid-template-columns:minmax(0,1fr); }.action-bar .save-description, .action-bar > span { flex-basis:100%; }.action-bar .el-button { padding:8px 12px; font-size:12px; }.file-panel { min-height:420px; } }
+.raw-switch { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:14px 0 10px; }.raw-editor ::v-deep textarea { height:clamp(240px,100cqb - 305px,1080px); font:14px/1.6 var(--font-mono,monospace); }.validation-issues { padding:10px 14px 10px 34px; border:1px solid var(--danger-color); border-radius:6px; color:var(--danger-color); font-size:12px; line-height:1.6; }.validation-issues code { margin-right:8px; }
+@container workspace (max-width:850px) {
+  #app .system-page .configuration-workspace { grid-template-columns:minmax(0,1fr); }
+  .configuration-directory { position:static; max-height:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px; border-radius:var(--palette-radius) var(--palette-radius) 0 0; }
+  .mobile-directory { display:block; width:100%; }
+  .desktop-directory { display:none; }
+  .configuration-workspace .configuration-content { padding:10px 14px; }
+}
+@container workspace (max-width:550px) {
+  .configuration-directory,.custom-env-row { grid-template-columns:minmax(0,1fr); }
+  .action-bar .save-description,.action-bar > span { flex-basis:100%; }
+  .action-bar .el-button { padding-inline:10px; }
+  .configuration-connection .el-button { margin:0; }
+  .raw-switch .el-radio-group { display:flex; width:100%; }
+  .raw-switch .el-radio-button { flex:1; min-width:0; }
+  .raw-switch ::v-deep .el-radio-button__inner { width:100%; white-space:normal; overflow-wrap:anywhere; }
+}
 </style>

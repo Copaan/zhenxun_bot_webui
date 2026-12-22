@@ -1,83 +1,93 @@
 <template>
   <div class="data-page" v-loading="loading">
-    <header class="page-header">
-      <div><h1>{{ section === 'history' ? '聊天记录' : '数据库与缓存' }}</h1></div>
-      <el-button v-if="section === 'runtime'" icon="el-icon-refresh" @click="loadRuntime">重新检查</el-button>
+    <header class="ops-heading">
+      <h1><palette-icon :name="section === 'history' ? 'msg' : 'data'" :size="29" />{{ section === 'history' ? '聊天记录' : '数据库与缓存' }}</h1>
+      <div v-if="section === 'runtime'" class="zx-page-actions">
+        <el-button size="small" icon="el-icon-refresh" :loading="loading" @click="loadRuntime">刷新运行状态</el-button>
+      </div>
     </header>
 
-    <HistoryMaintenance v-if="section === 'history'" /><template v-else>
-    <DatabaseConnectionStatus :result="{ runtime: runtime.database?.connection }" :checking="loading" />
-    <section class="settings-band">
-      <div class="section-heading">
-        <div><h2>数据库连接</h2><p>修改连接不会迁移数据。要搬迁数据，请到「备份与迁移」。</p></div>
-        <span class="status-pill" :class="`is-${databaseStatus.status || 'unknown'}`">
-          <i></i>{{ statusLabel(databaseStatus.status) }}
-          <em v-if="databaseStatus.latency_ms != null">{{ databaseStatus.latency_ms }} ms</em>
-        </span>
-      </div>
-      <div class="database-mode-grid" role="radiogroup" aria-label="数据库类型">
-        <button v-for="tab in databaseTabs" :key="tab.name" type="button" role="radio" class="zx-chip" :class="{ 'is-active': databaseMode === tab.name }" :aria-checked="String(databaseMode === tab.name)" @click="databaseMode = tab.name">{{ tab.label }}</button>
-      </div>
-      <el-tabs v-model="databaseMode" class="database-tabs">
-        <el-tab-pane v-for="tab in databaseTabs" :key="tab.name" :label="tab.label" :name="tab.name">
-          <el-form label-position="top"><DatabaseFields v-model="databaseDrafts[tab.name]" /></el-form>
-        </el-tab-pane>
-      </el-tabs>
-    </section>
+    <HistoryMaintenance v-if="section === 'history'" />
+    <el-alert v-else-if="pageError && !draftsInitialized" :title="pageError" type="error" :closable="false" show-icon />
+    <template v-else-if="draftsInitialized">
+      <DatabaseConnectionStatus class="runtime-summary" :result="{ runtime: runtime.database?.connection }" :checking="loading" />
+      <div class="service-grid">
+        <section class="settings-band">
+          <div class="zx-section-heading">
+            <h2>数据库配置</h2>
+            <span class="status-pill" :class="`is-${databaseStatus.status || 'unknown'}`">
+              <i></i>{{ statusLabel(databaseStatus.status) }}
+              <em v-if="databaseStatus.latency_ms != null">{{ databaseStatus.latency_ms }} ms</em>
+            </span>
+          </div>
+          <p class="service-note">修改连接不会迁移数据。搬迁数据请前往「备份与迁移」。</p>
+          <el-radio-group v-model="databaseMode" class="ops-modes database-modes" aria-label="数据库类型">
+            <el-radio-button v-for="tab in databaseTabs" :key="tab.name" :label="tab.name">{{ tab.label }}</el-radio-button>
+          </el-radio-group>
+          <el-form label-position="top"><DatabaseFields :key="databaseMode" v-model="databaseDrafts[databaseMode]" /></el-form>
+        </section>
 
-    <section class="settings-band">
-      <div class="section-heading">
-        <div><h2>缓存服务</h2><p>MEMORY 适合单实例；Redis 可共享普通业务缓存。</p></div>
-        <span class="status-pill" :class="`is-${cacheStatus.status || 'unknown'}`">
-          <i></i>{{ statusLabel(cacheStatus.status) }}
-          <em v-if="cacheStatus.latency_ms != null">{{ cacheStatus.latency_ms }} ms</em>
-        </span>
+        <section class="settings-band">
+          <div class="zx-section-heading">
+            <h2>缓存配置</h2>
+            <span class="status-pill" :class="`is-${cacheStatus.status || 'unknown'}`">
+              <i></i>{{ statusLabel(cacheStatus.status) }}
+              <em v-if="cacheStatus.latency_ms != null">{{ cacheStatus.latency_ms }} ms</em>
+            </span>
+          </div>
+          <p class="service-note">内存缓存适合单实例；Redis 可共享普通业务缓存。</p>
+          <el-radio-group v-model="cache.mode" class="ops-modes" aria-label="缓存模式">
+            <el-radio-button label="NONE">关闭</el-radio-button>
+            <el-radio-button label="MEMORY">内存</el-radio-button>
+            <el-radio-button label="REDIS">Redis</el-radio-button>
+          </el-radio-group>
+          <el-form v-if="cache.mode === 'REDIS'" label-position="top" class="form-grid redis-form">
+            <el-form-item label="Redis 主机"><el-input v-model="cache.host" label="Redis 主机" /></el-form-item>
+            <el-form-item label="端口"><el-input-number v-model="cache.port" label="Redis 端口" :min="1" :max="65535" controls-position="right" /></el-form-item>
+            <el-form-item label="密码" class="wide"><el-input v-model="cache.password" label="Redis 密码" autocomplete="new-password" placeholder="无密码可留空" show-password /></el-form-item>
+          </el-form>
+        </section>
       </div>
-      <el-radio-group v-model="cache.mode" class="mode-selector">
-        <el-radio-button label="NONE">NONE</el-radio-button>
-        <el-radio-button label="MEMORY">MEMORY</el-radio-button>
-        <el-radio-button label="REDIS">REDIS</el-radio-button>
-      </el-radio-group>
-      <el-form v-if="cache.mode === 'REDIS'" label-position="top" class="form-grid redis-form">
-        <el-form-item label="Redis 主机"><el-input v-model="cache.host" label="Redis 主机" /></el-form-item>
-        <el-form-item label="端口"><el-input-number v-model="cache.port" label="Redis 端口" :min="1" :max="65535" controls-position="right" /></el-form-item>
-        <el-form-item label="密码" class="wide"><el-input v-model="cache.password" label="Redis 密码" autocomplete="new-password" placeholder="无密码可留空" show-password /></el-form-item>
-      </el-form>
-      <div v-if="runtimeCacheMode === 'REDIS' && runtime.cache.redis" class="metric-row">
-        <span>Redis 键数 <strong>{{ formatNumber(runtime.cache.redis.dbsize) }}</strong></span>
-        <span>内存使用 <strong>{{ formatBytes(runtime.cache.redis.used_memory) }}</strong></span>
-      </div>
-    </section>
 
-    <section class="settings-band">
-      <div class="section-heading"><div><h2>运行时缓存</h2><p>权限与限制快照只能刷新，不允许直接清空。</p></div></div>
-      <div class="metrics-grid">
-        <div class="metric"><span>运行时条目</span><strong>{{ runtimeEntryCount }}</strong></div>
-        <div class="metric"><span>临时缓存条目</span><strong>{{ boundedTotals.items }}</strong></div>
-        <div class="metric"><span>命中</span><strong>{{ boundedTotals.hits }}</strong></div>
-        <div class="metric"><span>未命中</span><strong>{{ boundedTotals.misses }}</strong></div>
-        <div class="metric"><span>淘汰</span><strong>{{ boundedTotals.evictions }}</strong></div>
-        <div class="metric"><span>过期</span><strong>{{ boundedTotals.expirations }}</strong></div>
-      </div>
-      <el-table data-adaptive="" :cell-style="$tableLabel" :data="runtimeCacheRows" size="small" class="runtime-table">
-        <el-table-column prop="name" label="缓存" min-width="120" />
-        <el-table-column prop="entry_count" label="条目" width="90" />
-        <el-table-column label="状态" width="100"><template slot-scope="scope"><el-tag size="mini" :type="scope.row.has_error ? 'danger' : scope.row.loaded ? 'success' : 'info'">{{ scope.row.has_error ? "异常" : scope.row.loaded ? "已加载" : "未加载" }}</el-tag></template></el-table-column>
-      </el-table>
-      <div class="cache-actions">
-        <el-button :loading="cacheAction === 'refresh'" @click="refreshRuntime">刷新运行时缓存</el-button>
-        <el-button :loading="cacheAction === 'local'" @click="clearLocal">清理本地临时缓存</el-button>
-        <el-button v-if="runtimeCacheMode === 'REDIS'" type="danger" plain :loading="cacheAction === 'redis'" @click="clearRedis">清理真寻 Redis 命名空间</el-button>
-      </div>
-    </section>
+      <section class="settings-band cache-panel">
+        <div class="zx-section-heading">
+          <h2>运行时缓存</h2>
+          <el-tag size="small" type="info">当前模式：{{ runtimeCacheMode || "暂未获取" }}</el-tag>
+        </div>
+        <p class="service-note">权限与限制快照只能刷新，不允许直接清空。</p>
+        <div v-if="runtimeCacheMode === 'REDIS' && runtime.cache.redis" class="metric-row">
+          <el-tag v-if="runtime.cache.redis.status" size="small" :type="runtime.cache.redis.status === 'ok' ? 'success' : runtime.cache.redis.status === 'error' ? 'danger' : 'info'">
+            Redis {{ statusLabel(runtime.cache.redis.status) }}
+            <template v-if="runtime.cache.redis.latency_ms != null"> · {{ runtime.cache.redis.latency_ms }} ms</template>
+          </el-tag>
+          <span>Redis 键数 <strong>{{ formatNumber(runtime.cache.redis.dbsize) }}</strong></span>
+          <span>内存使用 <strong>{{ formatBytes(runtime.cache.redis.used_memory) }}</strong></span>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric"><span>运行时条目</span><strong>{{ runtime.cache?.runtime ? formatNumber(runtimeEntryCount) : "—" }}</strong></div>
+          <div v-for="(label, key) in metricLabels" :key="key" class="metric">
+            <span>{{ label }}</span><strong>{{ runtime.cache?.bounded ? formatNumber(boundedTotals[key]) : "—" }}</strong>
+          </div>
+        </div>
+        <el-table data-adaptive="" :cell-style="$tableLabel" :data="runtimeCacheRows" size="small" class="runtime-table">
+          <el-table-column prop="name" label="缓存" min-width="120" />
+          <el-table-column prop="entry_count" label="条目" width="90" />
+          <el-table-column label="状态" width="100"><template slot-scope="scope"><el-tag size="mini" :type="scope.row.has_error ? 'danger' : scope.row.loaded ? 'success' : 'info'">{{ scope.row.has_error ? "异常" : scope.row.loaded ? "已加载" : "未加载" }}</el-tag></template></el-table-column>
+        </el-table>
+        <div class="cache-actions">
+          <el-button :loading="cacheAction === 'refresh'" @click="refreshRuntime">刷新运行时缓存</el-button>
+          <el-button :loading="cacheAction === 'local'" @click="clearLocal">清理本地临时缓存</el-button>
+          <el-button v-if="runtimeCacheMode === 'REDIS'" type="danger" plain :loading="cacheAction === 'redis'" @click="clearRedis">清理真寻 Redis 命名空间</el-button>
+        </div>
+      </section>
 
-    <div v-if="pageError" class="inline-error">{{ pageError }}</div>
-    <footer class="save-bar">
-      <span>{{ launcherManaged ? "保存后可确认重启" : "保存后需手动重启" }}</span>
-      <el-button :loading="probing" @click="probe">测试连接</el-button>
-      <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
-    </footer></template>
-
+      <footer class="save-bar ops-footer">
+        <el-alert v-if="pageError" :title="pageError" type="error" :closable="false" show-icon />
+        <span>{{ launcherManaged ? "保存后可确认重启" : "保存后需手动重启" }}</span>
+        <el-button :loading="probing" @click="probe">测试连接</el-button>
+        <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
+      </footer>
+    </template>
   </div>
 </template>
 
@@ -109,6 +119,7 @@ export default {
     return {
       section: this.$route.query.section === "history" ? "history" : "runtime", loading: false, saving: false, probing: false, cacheAction: "", revision: "", launcherManaged: false, runtime: {}, operationError: "",
       databaseTabs,
+      metricLabels: { items: "临时缓存条目", hits: "命中", misses: "未命中", evictions: "淘汰", expirations: "过期" },
       databaseMode: "sqlite",
       savedDatabaseMode: "sqlite",
       databaseDrafts: createDatabaseDrafts(),
@@ -128,8 +139,7 @@ export default {
     cacheStatus() {
       if (this.activeProbeResult.cache) return this.activeProbeResult.cache
       const mode = String(this.cache.mode || "").toUpperCase()
-      if (mode !== "REDIS") return mode ? { status: "skipped" } : {}
-      return this.runtimeCacheMode === "REDIS" ? this.runtime.cache?.redis || {} : {}
+      return mode && mode !== "REDIS" ? { status: "skipped" } : {}
     },
     runtimeCacheMode() { return this.runtime.cache?.actual_mode || "" },
     runtimeCacheRows() { return Object.entries(this.runtime.cache?.runtime || {}).map(([name, value]) => ({ name, ...value })) },
@@ -148,7 +158,7 @@ export default {
   },
   methods: {
     formatBytes,
-    statusLabel(status) { return { ok: "连接正常", warning: "需要注意", error: "连接异常", skipped: "无需检测" }[status] || "尚未检查" },
+    statusLabel(status) { return { ok: "连接正常", warning: "需要注意", error: "连接异常", skipped: "无需检测" }[status] || "配置未测试" },
     formatNumber(value) { return value == null ? "-" : Number(value).toLocaleString() },
     async loadRuntime() {
       if (this.loading || this.saving) return
@@ -185,7 +195,9 @@ export default {
       const mode = this.databaseMode
       const draft = JSON.stringify(this.databaseDrafts[mode])
       const cache = JSON.stringify(this.cache)
-      this.probing = true; this.operationError = ""; this.$delete(this.databaseProbeErrors, this.databaseMode)
+      this.probing = true; this.operationError = ""
+      this.$delete(this.probeResults, mode)
+      this.$delete(this.databaseProbeErrors, mode)
       try {
         const response = await this.postRequest(`${this.$root.prefix}/database/probe`, this.payload())
         if (!response.suc) throw new Error(response.info)
@@ -243,13 +255,37 @@ export default {
 </script>
 
 <style scoped>
-.data-page { min-height: 100%; padding: 22px; color: var(--text-color); background: var(--bg-color); }.page-header, .section-heading, .save-bar, .cache-actions, .metric-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }.page-header { margin-bottom: 16px; }.page-header h1, .section-heading h2 { margin: 0; }.page-header h1 { font-size: 24px; }.page-header p, .section-heading p { margin: 5px 0 0; color: var(--text-color-secondary); }
-.settings-band { margin-bottom: 14px; padding: 18px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.section-heading h2 { font-size: 18px; }.mode-selector { margin: 18px 0 14px; }.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }.form-grid .wide { grid-column: 1 / -1; }.form-grid ::v-deep .el-input-number { width: 100%; }.metric-row { justify-content: flex-start; margin-top: 10px; color: var(--text-color-secondary); }.metric-row span { padding-right: 22px; }
-.metrics-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }.metric { min-width: 0; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; }.metric span { display: block; overflow: hidden; color: var(--text-color-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }.metric strong { display: block; margin-top: 5px; font-size: 20px; }.runtime-table { margin-bottom: 14px; }.cache-actions { justify-content: flex-start; flex-wrap: wrap; }
-.save-bar { position: sticky; bottom: 0; z-index: 3; padding: 12px 0; border-top: 1px solid var(--border-color); background: var(--bg-color-secondary); }.save-bar span { margin-right: auto; color: var(--text-color-secondary); font-size: 12px; }.inline-error { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--el-color-danger-light-7); border-radius: 5px; color: var(--el-color-danger); background: var(--el-color-danger-light-9); }.status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--border-color); border-radius: 5px; color: var(--text-color-secondary); font-size: 12px; white-space: nowrap; }.status-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--el-color-info); }.status-pill.is-ok i { background: var(--el-color-success); }.status-pill.is-error i { background: var(--el-color-danger); }.status-pill em { font-style: normal; }
-@media (max-width: 1050px) { .metrics-grid { grid-template-columns: repeat(3, 1fr); } }@media (max-width: 680px) { .data-page { padding: 12px; }.page-header, .section-heading { align-items: flex-start; }.form-grid { grid-template-columns: 1fr; }.form-grid .wide { grid-column: auto; }.mode-selector { display:flex; width:100%; }
-.mode-selector ::v-deep .el-radio-button { flex:1; min-width:0; }
-.mode-selector ::v-deep .el-radio-button__inner { width:100%; padding-inline:4px; }.metrics-grid { grid-template-columns: repeat(2, 1fr); }.save-bar { flex-wrap: wrap; }.save-bar span { width: 100%; } }
-.database-mode-grid { display: none; }
-@media (max-width: 767px) { .database-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 16px 0 6px; }.database-mode-grid .zx-chip { justify-content: center; height: 36px; min-width: 0; border-radius: 6px; font-family: inherit; font-size: 13px; white-space: nowrap; }.database-tabs ::v-deep > .el-tabs__header { display: none; } }
+.data-page { min-height:100%; color:var(--text-color); --reading-width:1280px; }
+.data-page > .el-alert { margin-bottom:16px; overflow-wrap:anywhere; }
+.data-page .runtime-summary { background:var(--ops-tint); border-color:var(--border-color-light); border-radius:var(--palette-radius); margin:0 0 16px; }
+.service-grid { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+.settings-band { min-width:0; padding:clamp(14px,1.6cqi,22px); container:service / inline-size; }
+.zx-section-heading,.metric-row,.cache-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.service-note,.metric-row { color:var(--text-color-secondary); margin:8px 0 14px; font-size:13px; line-height:1.6; }
+.ops-modes { margin-bottom:14px; }
+.settings-band .ops-modes.database-modes { grid-template-columns:repeat(3,minmax(0,1fr)) minmax(132px,1.35fr); }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px; }
+.form-grid .wide { grid-column:1/-1; }
+.form-grid ::v-deep .el-input-number { width:100%; }
+.settings-band ::v-deep .el-form-item:last-child { margin-bottom:0; }
+.status-pill { display:inline-flex; align-items:center; gap:7px; font-size:13px; color:var(--text-color-secondary); }
+.status-pill i { width:7px; height:7px; border-radius:50%; background:currentColor; }
+.status-pill.is-ok { color:var(--success-color); }
+.status-pill.is-error { color:var(--danger-color); }
+.status-pill.is-warning { color:var(--warning-color); }
+.status-pill em { font-style:normal; }
+.cache-panel { margin-block:16px; }
+.metrics-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:14px; padding:16px; background:var(--ops-tint); border-radius:14px; margin-bottom:16px; }
+.metric { overflow-wrap:anywhere; }
+.metric span { color:var(--text-color-secondary); font-size:13px; }
+.metric strong { display:block; font-size:20px; font-variant-numeric:tabular-nums; margin-top:4px; }
+.cache-actions { margin-top:14px; }
+.cache-actions .el-button { margin:0; white-space:normal; line-height:1.4; }
+@container workspace (min-width:1060px) { .service-grid { grid-template-columns:1.15fr 1fr; } }
+@container service (max-width:760px) { .metrics-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@container service (max-width:485px) {
+  .settings-band .ops-modes.database-modes,.metrics-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .form-grid { grid-template-columns:1fr; }
+  .cache-actions .el-button { width:100%; }
+}
 </style>

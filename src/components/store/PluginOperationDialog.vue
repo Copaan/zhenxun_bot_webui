@@ -17,30 +17,22 @@
         <span v-if="operation.pluginName" class="operation-target">{{ operation.pluginName }}</span>
       </div>
     </div>
-    <p v-if="operation.message" class="operation-message">{{ operation.message }}</p>
+    <p v-if="operation.message" class="operation-message" :role="operation.status === 'error' ? 'alert' : 'status'">{{ operation.message }}</p>
     <dl v-if="operation.constraints && operation.constraints.length" class="operation-constraints">
       <div v-for="item in operation.constraints" :key="item.owner + ':' + item.requirement">
         <dt>{{ item.owner }}</dt>
         <dd>{{ item.requirement }}</dd>
       </div>
     </dl>
-    <details v-if="operation.diagnostic" class="operation-diagnostic">
-      <summary>查看解析详情</summary>
-      <p class="operation-message">{{ operation.diagnostic }}</p>
-    </details>
-
     <div v-if="steps.length" class="operation-progress-panel">
       <div class="progress-meta">
-        <span class="progress-stage-label">{{ currentStageText }}</span>
-        <span v-if="operation.status !== 'error'" class="progress-percent">{{ progressPercent }}%</span>
+        <span class="progress-stage-label" role="status">{{ currentStageText }}</span>
+        <span v-if="operation.active && progressPercent != null" class="progress-percent">{{ progressPercent }}%</span>
       </div>
-      <el-progress
-        v-if="operation.status !== 'error'"
-        :percentage="progressPercent"
-        :status="progressBarStatus"
-        :show-text="false"
-        :stroke-width="6"
-      />
+      <template v-if="operation.active">
+        <progress v-if="progressPercent == null" key="busy" :aria-label="currentStageText" />
+        <progress v-else key="measured" max="100" :value="progressPercent" :aria-label="currentStageText" />
+      </template>
       <ol class="operation-steps">
         <li
           v-for="(step, idx) in steps"
@@ -69,13 +61,17 @@
         </li>
       </ol>
     </div>
+    <details v-if="operation.diagnostic" class="operation-diagnostic">
+      <summary>查看诊断详情</summary>
+      <p class="operation-message">{{ operation.diagnostic }}</p>
+    </details>
 
     <span v-if="!operation.active" slot="footer">
       <template v-if="canApplyRestart">
         <el-button @click="close">稍后处理</el-button>
         <el-button v-if="operation.restartAvailable" type="primary" :loading="restarting" @click="restart">立即重启</el-button>
       </template>
-      <el-button v-else type="primary" @click="close">{{ operation.applyMode === 'unknown' ? '关闭' : '完成' }}</el-button>
+      <el-button v-else type="primary" @click="close">{{ operation.status === 'success' ? '完成' : '关闭' }}</el-button>
     </span>
   </el-dialog>
 </template>
@@ -102,7 +98,8 @@ export default {
       return Array.isArray(this.progress?.steps) ? this.progress.steps : []
     },
     progressPercent() {
-      const val = Number(this.progress?.percent || 0)
+      const val = this.progress?.percent
+      if (this.progress?.initial || !Number.isFinite(val)) return null
       return Math.max(0, Math.min(100, Math.round(val)))
     },
     progressDetail() {
@@ -111,17 +108,15 @@ export default {
     currentStageText() {
       if (!this.operation.active) {
         if (this.operation.status === "success") return "全部步骤已完成"
-        if (this.operation.applyMode === "restart_pending") return "等待重启生效"
-        if (this.operation.status === "error") return "执行步骤"
+        if (this.operation.applyMode === "restart_pending") return "执行记录"
+        if (this.operation.status === "error") {
+          const failed = this.steps.find(item => item.status === "error")
+          return failed ? "失败步骤：" + failed.label : "执行记录"
+        }
         return "待后续处理"
       }
       const active = this.steps.find(item => item.status === "active")
       return active ? `当前步骤：${active.label}` : "正在执行…"
-    },
-    progressBarStatus() {
-      if (this.operation.active) return undefined
-      if (this.operation.status === "success") return "success"
-      return "warning"
     },
     iconClass() {
       if (this.operation.active) return "el-icon-loading"
@@ -233,8 +228,8 @@ export default {
 }
 .operation-message {
   margin: 0;
-  font-size: 13px;
-  color: var(--text-color-secondary);
+  font-size: .875rem;
+  color: var(--text-color);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -267,7 +262,7 @@ export default {
 .operation-diagnostic summary {
   cursor: pointer;
   color: var(--primary-color);
-  padding-block: 6px;
+  padding-block: 12px;
 }
 @container dialog-body (max-width: 410px) {
   .operation-constraints > div { flex-direction: column; }
@@ -279,13 +274,14 @@ export default {
   background: var(--bg-color);
   border: 1px solid var(--border-color-light);
 }
+.operation-progress-panel progress { display:block; width:100%; height:10px; accent-color:var(--palette-focus); }
 .progress-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: .875rem;
 }
 .progress-stage-label {
   font-weight: 600;
@@ -332,9 +328,8 @@ export default {
   color: var(--text-color);
 }
 .step-done .step-marker {
-  border-color: var(--success-color);
-  background: var(--success-color);
-  color: #ffffff;
+  border-color: currentColor;
+  color: var(--success-color);
 }
 .step-active {
   color: var(--text-color);
@@ -349,20 +344,19 @@ export default {
   color: var(--text-color);
 }
 .step-warning .step-marker {
-  border-color: var(--warning-color);
-  background: var(--warning-color);
-  color: #ffffff;
+  border-color: currentColor;
+  color: var(--warning-color);
 }
 .step-error {
   color: var(--danger-color);
   font-weight: 600;
 }
 .step-error .step-marker {
-  border-color: var(--danger-color);
-  background: var(--danger-color);
-  color: #ffffff;
+  border-color: currentColor;
+  color: var(--danger-color);
 }
 .step-text {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 2px;

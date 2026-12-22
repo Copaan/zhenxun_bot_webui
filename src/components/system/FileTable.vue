@@ -26,6 +26,10 @@
         </button>
       </div>
     </div>
+    <el-alert v-if="fileError" :title="`无法读取目录：${failedPath || '根目录'}`" type="error" :closable="false" show-icon>
+      {{ fileError }}
+      <el-button size="small" :disabled="fileLoading || fileBusy" @click="loadFiles(failedPath)">重试</el-button>
+    </el-alert>
     <div class="file-table-container">
       <el-table
         data-adaptive=""
@@ -81,15 +85,11 @@
           </template>
         </el-table-column>
 
-        <!-- 空状态 -->
-        <div slot="empty" class="empty-state">
-          <i
-            class="icon-empty-folder text-5xl mb-4"
-            :style="{ color: 'var(--text-color-disabled)' }"
-          ></i>
-          <p :style="{ color: 'var(--text-color-secondary)' }">
-            当前目录为空
-          </p>
+        <div slot="empty" class="empty-state" role="status">
+          <template v-if="!fileError && !fileLoading">
+            <i class="el-icon-folder-opened" aria-hidden="true" />
+            <p>当前目录为空</p>
+          </template>
         </div>
       </el-table>
     </div>
@@ -107,6 +107,7 @@
     >
       <el-input
         data-initial-focus
+        :label="createType === 'file' ? '文件名称' : '文件夹名称'"
         v-model="newItemName"
         class="fm-input"
         :placeholder="
@@ -125,6 +126,7 @@
     >
       <el-input
         data-initial-focus
+        label="新名称"
         v-model="renameValue"
         class="fm-input"
         :placeholder="
@@ -177,6 +179,7 @@ import SvgIcon from "../SvgIcon/SvgIcon.vue"
 import EditFile from "./EditFile.vue"
 import ImageView from "./ImageView.vue"
 import NeonDialog from "@/components/ui/NeonDialog.vue"
+import { apiErrorDetail } from "@/utils/api-error"
 import { formatBytes } from "@/utils/utils"
 import { focusAction } from "@/utils/panel-focus"
 export default {
@@ -206,6 +209,7 @@ export default {
       editVisible: false,
       viewVisible: false,
       currentFile: {},
+      failedPath: "", fileError: "",
       fileLoading: false,
       fileBusy: false,
       iconMap: {
@@ -249,28 +253,21 @@ export default {
       try {
         const resp = await this.getRequest(
           `${this.$root.prefix}/system/get_dir_list`,
-          { path: target }
+          { path: target },
+          { suppressErrorToast: true }
         )
 
-        if (resp.suc) {
-          if (resp.warning) {
-            this.$message.warning(resp.warning)
-          } else {
-            this.fileList = resp.data.map((item) => ({
-              ...item,
-              full_path: item.parent
-                ? `${item.parent}/${item.name}`
-                : item.name,
-            }))
-            this.currentPath = target
-            this.updateBreadcrumb(target)
-          }
-        } else {
-          this.$message.error(resp.info)
-        }
+        if (!resp.suc || resp.warning) throw new Error(resp.warning || resp.info)
+        this.fileList = resp.data.map((item) => ({
+          ...item,
+          full_path: item.parent ? `${item.parent}/${item.name}` : item.name,
+        }))
+        this.currentPath = target
+        this.updateBreadcrumb(target)
+        this.fileError = ""
       } catch (error) {
-        this.$message.error("加载文件列表失败")
-        console.error(error)
+        this.failedPath = target
+        this.fileError = apiErrorDetail(error, "文件列表加载失败")
       } finally {
         this.fileLoading = false
         loading.close()
@@ -512,7 +509,8 @@ export default {
 .action-buttons button:enabled:hover { box-shadow:inset 0 0 0 1px currentColor; }
 .file-toolbar button i,.entry-actions .el-button { font-size:17px; }
 .file-count { margin-top:8px; text-align:right; font-size:13px; color:var(--text-color-secondary); }
-.empty-state { padding:40px 0; text-align:center; }
+.empty-state { padding:24px 0; text-align:center; line-height:1.5; color:var(--text-color-secondary); }
+.empty-state i { font-size:32px; color:var(--info-color); }
 .file-table-container { max-height:max(260px, calc(100dvh - 270px)); overflow:auto; background:var(--palette-paper); border:1px solid var(--border-color-light); border-radius:var(--palette-radius); }
 .file-table-container ::v-deep .el-table__header-wrapper { position:sticky; top:0; z-index:2; }
 .entry-actions { justify-content:flex-end; gap:0; }

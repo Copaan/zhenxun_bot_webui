@@ -1,14 +1,8 @@
 <template>
   <section class="nonebot-store" @click.capture="focusAction">
-    <header class="store-header">
-      <strong>NoneBot 插件</strong>
-      <el-button icon="el-icon-refresh" :loading="loading" @click="loadPlugins(true)">检查更新</el-button>
-    </header>
-
-    <div class="store-toolbar">
-      <el-input v-model.trim="search" clearable prefix-icon="el-icon-search" placeholder="搜索名称、包名、模块或作者" />
-      <el-button class="filter-toggle" :class="{ 'is-open': filtersOpen }" icon="el-icon-s-operation" :aria-expanded="String(filtersOpen)" @click="filtersOpen = !filtersOpen">筛选<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></el-button>
-      <div class="store-filters" :class="{ 'is-open': filtersOpen }">
+    <store-toolbar v-model.trim="search" placeholder="搜索名称、包名、模块或作者"
+      :total="total" :count="activeFilterCount" :loading="loading" :error="error"
+      @refresh="loadPlugins(true)" @clear="clearFilters">
       <el-select v-model="statusFilter" aria-label="安装状态">
         <el-option label="全部状态" value="all" />
         <el-option label="未安装" value="not_installed" />
@@ -30,15 +24,14 @@
         <el-option v-for="adapter in enabledAdapters" :key="adapter" :label="adapterName(adapter)" :value="adapter" />
       </el-select>
       <el-checkbox v-model="includeIncompatible" class="incompatible-toggle">显示不可安装项</el-checkbox>
-      </div>
-    </div>
-
-    <div v-if="registryMeta.fetched_at" class="catalog-note">
-      <i class="el-icon-collection-tag"></i>
-      Registry 数据：{{ formatTime(registryMeta.fetched_at) }}
-      <el-tag v-if="registryMeta.stale" size="mini" type="warning" effect="plain">离线缓存</el-tag>
-      <el-tag v-else-if="registryMeta.cached" size="mini" type="info" effect="plain">缓存</el-tag>
-    </div>
+      <template #meta>
+        <span v-if="registryMeta.fetched_at" class="catalog-note">
+          目录更新于 {{ formatTime(registryMeta.fetched_at) }}
+          <el-tag v-if="registryMeta.stale" size="mini" type="warning">离线缓存</el-tag>
+          <el-tag v-else-if="registryMeta.cached" size="mini" type="info">缓存</el-tag>
+        </span>
+      </template>
+    </store-toolbar>
 
     <el-alert v-if="registryMeta.unavailable" title="远端目录暂不可用，仍可管理和卸载本地托管插件。" type="warning" :closable="false" />
     <el-alert v-if="environment && environment.orm_manual" title="等待控制台处理外部数据库结构" type="warning" :closable="false">
@@ -103,7 +96,8 @@
             <summary>手动卸载命令</summary>
             <div class="repair-command"><pre>{{ group.uninstall_command }}</pre><el-button size="mini" icon="el-icon-document-copy" @click="copyText(group.uninstall_command)">复制</el-button></div>
           </details>
-          <table v-if="(group.usage || []).length" class="usage-table">
+          <div v-if="(group.usage || []).length" class="usage-wrap" tabindex="0" role="region" aria-label="残留包依赖来源">
+            <table class="usage-table">
             <thead><tr><th>包</th><th>依赖来源</th><th>源码导入</th><th>已加载</th><th>被谁要求</th></tr></thead>
             <tbody><tr v-for="item in group.usage" :key="item.name">
               <td><code>{{ item.name }}</code> {{ item.version || '未安装' }}</td>
@@ -112,7 +106,8 @@
               <td>{{ item.loaded.length ? item.loaded.join('、') : '否' }}</td>
               <td>{{ item.dependents.length ? item.dependents.join('、') : '无' }}</td>
             </tr></tbody>
-          </table>
+            </table>
+          </div>
         </div>
         <div v-for="item in group.changes" :key="item.name" class="dependency-change"><code>{{ item.name }}</code><span>{{ item.from || '缺失' }} → {{ item.to }}</span></div>
         <details v-if="group.issues.length"><summary>约束来源</summary><p v-for="(item, index) in group.issues" :key="index">{{ item.owner || '真寻' }}：{{ item.requirement }}；实际 {{ item.actual || '缺失' }}</p></details>
@@ -126,10 +121,10 @@
       </template>
     </el-dialog>
 
-    <div v-if="error" class="inline-state is-error">
-      <i class="el-icon-warning-outline"></i><span>{{ error }}</span>
-      <el-button type="text" @click="loadPlugins(false)">重新加载</el-button>
-    </div>
+    <el-alert v-if="error" title="插件商店加载失败" type="error" :closable="false" show-icon>
+      {{ error }}
+      <el-button size="small" @click="loadPlugins(false)">重新加载</el-button>
+    </el-alert>
 
     <div v-loading="loading && plugins.length > 0" class="plugin-list">
       <template v-if="loading && !plugins.length">
@@ -157,10 +152,10 @@
               <el-tag size="mini" type="info" effect="plain">{{ warningTag(warning) }}</el-tag>
             </el-tooltip>
           </div>
-          <div class="module-line">{{ plugin.project_link }} · {{ plugin.module_name }}</div>
-          <p>{{ plugin.description || "暂无简介" }}</p>
+          <div class="module-line">{{ plugin.project_link || plugin.module_name }}</div>
+          <p class="intro">{{ plugin.description || "暂无简介" }}</p>
           <div class="meta-line">
-            <span><i class="el-icon-user"></i>{{ plugin.author || "未知作者" }}</span>
+            <span v-if="plugin.author"><i class="el-icon-user"></i>{{ plugin.author }}</span>
             <span><i class="el-icon-price-tag"></i>{{ plugin.installed_version || (plugin.package_missing ? '包已缺失' : plugin.version) }}</span>
             <span><i class="el-icon-connection"></i>{{ adapterLabel(plugin) }}</span>
           </div>
@@ -182,16 +177,14 @@
           <el-alert v-if="plugin.apply_mode === 'recovery_required'" title="回滚未确认，请先处理事务诊断" type="error" :closable="false" />
           <el-alert v-if="plugin.apply_mode === 'cleanup_pending'" title="变更已生效，临时文件将在下次依赖变更时清理" type="warning" :closable="false" />
           <el-button type="text" @click="openDetail(plugin)">详情</el-button>
-          <el-button v-if="plugin.apply_mode === 'recovery_required'" disabled size="small">事务待处理</el-button>
+          <span v-if="plugin.apply_mode === 'recovery_required'" class="muted">事务待处理</span>
           <el-tooltip v-else-if="plugin.apply_mode === 'restart_pending'" :content="plugin.transaction_state === 'migration_blocked' ? '外部数据库迁移尚未完成；手工迁移后再次重启即可重新检查' : '事务已保存，重启并通过启动验证后生效'" placement="top">
             <span class="pending-actions">
-              <el-button size="small" icon="el-icon-time" disabled>{{ plugin.transaction_state === "migration_blocked" ? "等待手工迁移" : "等待重启" }}</el-button>
               <el-button size="small" type="danger" plain icon="el-icon-close" :loading="transactionAction === (plugin.store_key || plugin.id)" :disabled="Boolean(transactionAction) || applying || readsPaused || authExpired || ['building', 'verification_pending'].includes(plugin.transaction_state)" @click="cancelPending(plugin)">取消事务</el-button>
             </span>
           </el-tooltip>
           <el-tooltip v-else-if="plugin.apply_mode === 'failed'" :content="plugin.rollback_confirmed ? '插件启动验证失败，原运行版本已恢复' : '插件操作失败，请查看具体阶段与诊断'" placement="top">
             <span class="pending-actions">
-              <el-button size="small" icon="el-icon-warning-outline" disabled>{{ plugin.rollback_confirmed ? '已回滚' : '操作失败' }}</el-button>
               <el-button v-if="plugin.rollback_confirmed" size="small" :disabled="Boolean(transactionAction) || applying || readsPaused || authExpired" @click="startAnalysis(plugin.managed ? 'update' : 'install', plugin)">重新分析</el-button>
               <el-button v-if="plugin.dependency_retry_available" size="small" type="warning" :disabled="Boolean(transactionAction) || applying || readsPaused || authExpired" @click="startAnalysis(plugin.managed ? 'update' : 'install', plugin, false)">分析最小依赖调整</el-button>
               <el-button v-else-if="!plugin.rollback_confirmed" size="small" type="danger" plain icon="el-icon-delete" :loading="transactionAction === (plugin.store_key || plugin.id)" :disabled="Boolean(transactionAction) || applying || readsPaused || authExpired" @click="clearFailed(plugin)">处理失败事务</el-button>
@@ -207,7 +200,7 @@
           >安装</el-button>
           <el-button
             v-else-if="plugin.install_state === 'update_available'"
-            type="warning"
+            type="primary"
             size="small"
             icon="el-icon-top"
             :disabled="analysisVisible || Boolean(transactionAction) || applying || readsPaused || authExpired"
@@ -223,33 +216,33 @@
             <span><el-button size="small" disabled>不可安装</el-button></span>
           </el-tooltip>
           <el-dropdown v-else trigger="click" :disabled="analysisVisible || Boolean(transactionAction) || applying || readsPaused || authExpired" @command="startAnalysis($event, plugin)">
-            <el-button size="small" :disabled="analysisVisible || Boolean(transactionAction) || applying || readsPaused || authExpired">已安装<i class="el-icon-arrow-down el-icon--right" /></el-button>
+            <el-button size="small" :disabled="analysisVisible || Boolean(transactionAction) || applying || readsPaused || authExpired">更多<i class="el-icon-arrow-down el-icon--right" /></el-button>
             <el-dropdown-menu slot="dropdown">
               <el-dropdown-item command="uninstall">卸载</el-dropdown-item>
             </el-dropdown-menu>
           </el-dropdown>
         </div>
       </article>
-      <div v-if="!loading && !plugins.length && !error" class="empty-state">
+      <div v-if="!loading && !plugins.length && !error" class="empty-state" role="status">
         <img :src="searchIcon" alt="" class="empty-art">
-        <h2>没有符合条件的插件</h2>
+        <h2>{{ search || activeFilterCount ? "没有符合条件的插件" : "暂无插件" }}</h2>
       </div>
     </div>
 
     <el-pagination
       v-if="total > pageSize"
-      class="store-pagination"
+      class="store-pagination" :pager-count="5"
       background
       layout="prev, pager, next"
       :current-page.sync="page"
       :page-size="pageSize"
       :total="total"
-      @current-change="loadPlugins(false)"
+      @current-change="loadPlugins(false); $emit('page-change')"
     />
 
     <el-drawer
       :visible.sync="analysisVisible"
-      title="依赖分析"
+      title="依赖分析" custom-class="store-analysis"
       size="min(600px, 94vw)"
       append-to-body
       :before-close="closeAnalysis"
@@ -365,6 +358,7 @@
       <div v-loading="detailLoading" class="detail-drawer" @click.capture="focusAction">
         <template v-if="detail">
           <div class="detail-module">{{ detail.project_link }} · {{ detail.module_name }}</div>
+          <p v-if="detail.author">作者：{{ detail.author }}</p>
           <h3>简介</h3><p>{{ detail.description || detail.pypi.summary || "暂无简介" }}</p>
           <h3>兼容信息</h3>
           <p>Python {{ detail.pypi.requires_python || "未限定" }} · {{ detail.catalog_source === 'local' ? '登记版本' : 'Registry 版本' }} {{ detail.version }}</p>
@@ -390,6 +384,7 @@
 </template>
 
 <script>
+import StoreToolbar from "./StoreToolbar.vue"
 import DependencyConflictResolver from "../plugin/DependencyConflictResolver.vue"
 import { isBusinessNetworkFrozen, onBusinessNetworkChange } from '@/utils/restart-network'
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
@@ -400,14 +395,14 @@ import { focusAction } from "@/utils/panel-focus"
 
 
 export default {
-  components: { DependencyConflictResolver },
+  components: { DependencyConflictResolver, StoreToolbar },
   name: "NoneBotStore",
   props: { initialSearch: { type: String, default: "" } },
   data() {
     return {
       searchIcon: paletteAsset("search.svg"),
       plugins: [], total: 0, page: 1, pageSize: 30, loading: false, error: "",
-      search: this.initialSearch, statusFilter: "all", typeFilter: "all", adapterFilter: "all", includeIncompatible: false, filtersOpen: false,
+      search: this.initialSearch, statusFilter: "all", typeFilter: "all", adapterFilter: "all", includeIncompatible: false,
       enabledAdapters: [],
       registryMeta: {}, searchTimer: null, analysisVisible: false, analysisLoading: false,
       analysis: null, analysisPlugin: null, analysisTimer: null, applying: false,
@@ -420,6 +415,12 @@ export default {
     }
   },
   computed: {
+    filterQuery() {
+      return {
+        search: this.search, status: this.statusFilter, plugin_type: this.typeFilter,
+        adapter: this.adapterFilter, include_incompatible: this.includeIncompatible || this.statusFilter === "blocked",
+      }
+    },
     coreSummary() {
       return this.environment?.core_summary || { status: "unconfirmed", checked_count: 0, issues: [] }
     },
@@ -495,11 +496,13 @@ export default {
     analysisVisible(value) { if (!value) { this.analysisEpoch++; clearTimeout(this.analysisTimer); this.analysisLoading = false } },
     detailVisible(value) { if (!value) { this.detailEpoch++; this.detailLoading = false } },
     repairVisible(value) { if (!value && !this.repairSubmitting) { this.repairEpoch++; this.repairing = false } },
-    search() { clearTimeout(this.searchTimer); this.searchTimer = setTimeout(() => { this.searchTimer = null; this.page = 1; this.loadPlugins(false) }, 350) },
-    statusFilter() { this.page = 1; this.loadPlugins(false) },
-    typeFilter() { this.page = 1; this.loadPlugins(false) },
-    adapterFilter() { this.page = 1; this.loadPlugins(false) },
-    includeIncompatible() { this.page = 1; this.loadPlugins(false) },
+    filterQuery(next, previous) {
+      clearTimeout(this.searchTimer)
+      this.searchTimer = null
+      this.page = 1
+      if (next.search === previous.search || !next.search) this.loadPlugins(false)
+      else this.searchTimer = setTimeout(() => { this.searchTimer = null; this.loadPlugins(false) }, 350)
+    },
   },
   mounted() {
     this.readControllers = new Set()
@@ -515,6 +518,13 @@ export default {
   beforeDestroy() { this.componentDestroyed = true; this.pauseReads(); this.unsubscribeNetwork?.(); document.removeEventListener('visibilitychange', this.onVisibility); window.removeEventListener('zhenxun-auth-expired', this.onExpired) },
   methods: {
     focusAction,
+    clearFilters() {
+      this.search = ""
+      this.statusFilter = "all"
+      this.typeFilter = "all"
+      this.adapterFilter = "all"
+      this.includeIncompatible = false
+    },
     async cancelPreparedRepair() {
       if (this.repairing || this.readsPaused || this.authExpired) return
       const epoch = this.readEpoch
@@ -592,7 +602,9 @@ export default {
       return adapters.map(this.adapterName).join("、")
     },
     stateTag(plugin) {
-      if (plugin.apply_mode === "restart_pending") return { label: "等待重启", type: "warning" }
+      if (plugin.apply_mode === "recovery_required") return { label: "恢复待确认", type: "danger" }
+      if (plugin.apply_mode === "failed") return { label: plugin.rollback_confirmed ? "已回滚" : "操作失败", type: "danger" }
+      if (plugin.apply_mode === "restart_pending") return { label: plugin.transaction_state === "migration_blocked" ? "等待手工迁移" : "等待重启", type: "warning" }
       if (plugin.load_failed) return { label: "未加载", type: "danger" }
       const states = {
         not_installed: { label: "未安装", type: "info" }, managed: { label: "已安装", type: "success" },
@@ -629,11 +641,7 @@ export default {
       const epoch = this.readEpoch
       const previous = this.queuedPluginLoad
       this.queuedPluginLoad = {
-        params: {
-          search: this.search, page: this.page, page_size: this.pageSize, status: this.statusFilter,
-          plugin_type: this.typeFilter, adapter: this.adapterFilter,
-          include_incompatible: this.includeIncompatible || this.statusFilter === 'blocked',
-        },
+        params: { ...this.filterQuery, page: this.page, page_size: this.pageSize },
         refresh: Boolean(refresh || previous?.refresh),
       }
       if (this.pluginLoadInFlight) return
@@ -658,7 +666,7 @@ export default {
           } catch (error) {
             if (this.componentDestroyed || epoch !== this.readEpoch) return
             if (this.queuedPluginLoad) continue
-            this.plugins = []; this.total = 0; this.error = error.response?.data?.detail || error.message || "NoneBot Registry 暂时不可用。"
+            this.plugins = []; this.total = 0; this.error = apiErrorDetail(error, "NoneBot Registry 暂时不可用。")
           }
         }
       } finally {
@@ -981,38 +989,56 @@ export default {
 
 <style scoped>
 .console-command { white-space: pre-wrap; overflow-wrap: anywhere; }
-.nonebot-store { min-height: 100%; padding: 22px; color: var(--text-color); background: var(--bg-color); }
-.store-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-.store-header h1 { margin: 0; font-size: 24px; }.store-header p { margin: 5px 0 0; color: var(--text-color-secondary); }
-.store-toolbar { display: grid; grid-template-columns: minmax(240px, 1fr) 150px 140px 150px auto; align-items: center; gap: 10px; }
-.catalog-note { display: flex; align-items: center; gap: 7px; min-height: 34px; color: var(--text-color-secondary); font-size: 12px; }
+.catalog-note { margin-left:auto; display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:.75rem; }
 .environment-status { display: flex; align-items: flex-start; gap: 12px; margin: 12px 0; padding: 13px 14px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-color-secondary); }.environment-status > i { margin-top: 2px; color: var(--success-color); font-size: 21px; }.environment-status > div { min-width: 0; flex: 1; }.environment-status strong { display: block; color: var(--text-color); }.environment-status p { margin: 4px 0 0; color: var(--text-color-secondary); font-size: 12px; line-height: 1.5; }.environment-status.is-warning { border-color: rgba(230,162,60,.45); }.environment-status.is-warning > i { color: var(--warning-color); }.environment-status.is-danger { border-color: rgba(245,108,108,.45); }.environment-status.is-danger > i { color: var(--danger-color); }
-.plugin-list { min-height: 320px; border-top: 1px solid var(--border-color); }
-.plugin-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr); gap: 18px; padding: 17px 4px; border-bottom: 1px solid var(--border-color); }
+.plugin-list:not(:empty) {
+  background:var(--palette-paper); border-radius:var(--palette-radius);
+  border:1px solid var(--border-color-light); box-shadow:var(--palette-shadow);
+  padding-inline:clamp(14px,2cqi,24px);
+}
+.plugin-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:16px; align-items:center; padding:18px 0; }
+.plugin-row + .plugin-row { border-top:1px solid var(--border-color-light); }
+.plugin-row.is-skeleton { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .plugin-row.is-skeleton .plugin-main, .skeleton-body { display: flex; flex-direction: column; gap: 10px; }.skeleton-title { width: 55%; height: 18px; }.skeleton-module { width: 75%; }.skeleton-body .zx-skeleton { width: 90%; }.skeleton-body .zx-skeleton.is-short { width: 55%; }
-.plugin-main { min-width: 0; }.plugin-title-line { display: flex; min-width: 0; align-items: center; gap: 7px; }.plugin-title-line h2 { margin: 0; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.module-line { margin-top: 4px; color: var(--text-color-secondary); font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
-.plugin-main > p { margin: 9px 0; color: var(--text-color-secondary); line-height: 1.55; }.meta-line { display: flex; flex-wrap: wrap; gap: 14px; color: var(--text-color-secondary); font-size: 12px; }.meta-line i { margin-right: 4px; }
-.blocked-reason { margin-top: 8px; color: var(--danger-color); font-size: 12px; }.plugin-actions, .pending-actions { display: flex; align-items: center; gap: 8px; }
-.inline-state, .empty-state { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 100px; color: var(--text-color-secondary); }.inline-state.is-error { margin: 12px 0; border: 1px solid var(--el-color-danger-light-7); border-radius: 6px; color: var(--danger-color); }.empty-state { min-height: 300px; flex-direction: column; }.empty-state h2, .empty-state p { margin: 0; }.empty-state i { font-size: 34px; }
-.store-pagination { margin-top: 20px; text-align: center; }.analysis-drawer, .detail-drawer { padding: 0 24px 90px; color: var(--text-color); }.analysis-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color); }.analysis-heading h2 { margin: 0 0 4px; font-size: 20px; }.analysis-heading span, .detail-module { color: var(--text-color-secondary); font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.plugin-main { min-width:0; }
+.plugin-title-line,.meta-line,.plugin-actions,.pending-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
+.plugin-title-line h2 { margin:0; font-size:1rem; font-weight:700; line-height:1.4; }
+.module-line { margin-top:4px; color:var(--text-color-secondary); font:.8125rem/1.5 Consolas,monospace; }
+.plugin-main > p { margin:8px 0; line-height:1.55; font-size:.875rem; }
+.intro { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.meta-line { color:var(--text-color-secondary); font-size:.8125rem; gap:4px 16px; }
+.meta-line i { margin-right:4px; }
+.blocked-reason { margin-top:8px; color:var(--danger-color); font-size:.875rem; }
+.plugin-actions,.pending-actions { max-width:min(30cqi,340px); justify-content:flex-end; }
+.plugin-actions .el-button + .el-button { margin-left:0; }
+.plugin-actions .el-alert { text-align:left; }
+.analysis-drawer,.detail-drawer { color:var(--text-color); overflow-wrap:anywhere; }
+.analysis-heading > div { min-width:0; }
+.analysis-heading .el-tag { flex:none; }
+.analysis-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color); }.analysis-heading h2 { margin: 0 0 4px; font-size: 20px; }.analysis-heading span, .detail-module { color: var(--text-color-secondary); font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .analysis-loading { display: flex; min-height: 260px; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-color-secondary); }.analysis-loading i { color: var(--primary-color); font-size: 34px; }.analysis-loading strong { color: var(--text-color); }
 .analysis-section { margin: 18px 0; }.analysis-section h3 { margin: 0 0 10px; font-size: 14px; }.analysis-section p { margin: 3px 0; color: var(--text-color-secondary); line-height: 1.55; }.core-ok { display: flex; gap: 10px; padding: 13px; border: 1px solid var(--success-color); border-radius: 6px; }.core-ok > i { color: var(--success-color); font-size: 22px; }.core-ok h3 { margin: 0; }
 .reason-item { display: flex; flex-direction: column; gap: 5px; margin: 7px 0; overflow-wrap: anywhere; }.reason-item > code { width: fit-content; }.reason-item > span { line-height: 1.5; }.drift-list { margin-top: 5px; padding: 0 10px; border: 1px solid rgba(245,108,108,.22); border-radius: 5px; }.shared-changes { padding: 12px; border: 1px solid rgba(230,162,60,.4); border-radius: 6px; }
 .dependency-change { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color); }.dependency-change code { overflow-wrap: break-word; word-break: normal; } .dependency-change span { min-width: 0; overflow-wrap: anywhere; }.dependency-change span { color: var(--text-color-secondary); }.dependency-note, .muted { color: var(--text-color-secondary); font-size: 12px; }.confirmations { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
-.reason-item { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; overflow-wrap: anywhere; }.drawer-actions { position: absolute; right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left); display: flex; justify-content: flex-end; flex-wrap:wrap; gap: 10px; padding: 14px 16px; border-top: 1px solid var(--border-color); background: var(--bg-color); }.detail-drawer h3 { margin: 20px 0 7px; font-size: 14px; }.detail-drawer p { color: var(--text-color-secondary); line-height: 1.65; }
-@media (max-width: 900px) { .store-toolbar { grid-template-columns: 1fr 1fr; }.plugin-row { grid-template-columns: 1fr; }.plugin-actions { justify-content: flex-end; } }
-.store-filters { display: contents; }.filter-toggle { display: none; }
-.filter-count { display: inline-block; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; color: #fff; background: var(--primary-color); font-size: 11px; line-height: 18px; text-align: center; box-sizing: border-box; }
-@media (max-width: 767px) {
-  .store-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
-  .filter-toggle { display: inline-block; margin-left: 0; }
-  .filter-toggle.is-open { border-color: var(--primary-color); color: var(--primary-color); }
-  .store-filters { display: none; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 10px; }
-  .store-filters.is-open { display: grid; }
-  .store-filters .incompatible-toggle { grid-column: 1 / -1; }
+.reason-item { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; overflow-wrap: anywhere; }.drawer-actions {
+  flex:none; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px;
+  padding:12px var(--overlay-inset) max(12px,env(safe-area-inset-bottom));
+  border-top:1px solid var(--border-color-light); background:var(--palette-paper);
 }
-@media (max-width: 680px) { .nonebot-store { padding: 14px; }.store-header { align-items: flex-start; }.store-header h1 { font-size: 20px; }.environment-status { flex-wrap: wrap; }.environment-status .el-button { width: 100%; }.plugin-title-line { flex-wrap: wrap; }.plugin-actions, .pending-actions { flex-wrap: wrap; justify-content: flex-start; }.dependency-change { grid-template-columns: 1fr; gap: 3px; }.analysis-drawer, .detail-drawer { padding-right: 16px; padding-left: 16px; } }
+.drawer-actions .el-button + .el-button { margin-left:0; }
+.detail-drawer h3 { margin: 20px 0 7px; font-size: 14px; }.detail-drawer p { color: var(--text-color-secondary); line-height: 1.65; }
+@container workspace (max-width:720px) {
+  .plugin-row { grid-template-columns:minmax(0,1fr); gap:8px; padding-block:14px; }
+  .plugin-actions,.pending-actions { max-width:100%; }
+  .plugin-actions > .el-button--text { margin-right:auto; }
+  .environment-status { flex-wrap:wrap; }
+  .environment-status .el-button { width:100%; }
+  .catalog-note { margin-left:0; }
+}
+@media (max-width:680px) {
+  .dependency-change { grid-template-columns:minmax(0,1fr); gap:4px; }
+}
+.usage-wrap { overflow:auto; }
 .environment-details { margin: 12px 0 20px; padding: 12px; border: 1px solid var(--border-color); border-radius: 6px; }
 .environment-details summary, .repair-group summary { cursor: pointer; }
 .repair-group { padding: 16px 0; border-bottom: 1px solid var(--border-color); }
@@ -1024,9 +1050,14 @@ export default {
 .repair-reason p { margin: 6px 0; color: var(--text-color-secondary); font-size: 13px; line-height: 1.6; }
 .repair-command { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
 .repair-command pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: 4px; background: var(--bg-color-secondary); }
-.usage-table { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: 12px; }
+.usage-table { min-width:510px; width:100%; margin: 8px 0; border-collapse: collapse; font-size: 12px; }
 .usage-table th, .usage-table td { padding: 6px 8px; border-bottom: 1px solid var(--border-color-light); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .usage-table th { color: var(--text-color-secondary); font-weight: 500; white-space: nowrap; }
 .repair-group pre, .repair-error { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
 .verification-status { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+</style>
+
+<style>
+.store-analysis .el-drawer__body { display:flex; flex-direction:column; }
+.store-analysis .analysis-drawer { flex:1; min-height:96px; overflow:auto; padding-bottom:16px; }
 </style>

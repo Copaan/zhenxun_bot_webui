@@ -34,7 +34,8 @@ export default {
       if (data.reconciliation_pending) return "正在确认生效结果，请勿重复提交应用"
       if (data.pending_count) return `有 ${data.pending_count} 项修改等待重启应用`
       const attention = (data.change_items || []).filter(item => ["attention_required", "recovery_required", "unknown"].includes(item.state))
-      return attention.length ? `有 ${attention.length} 项变更需要处理，请查看更新与维护页面` : "重启真寻"
+      if (attention.length) return `有 ${attention.length} 项变更需要处理，请查看更新与维护页面`
+      return data.launcher_managed ? "暂无待重启的变更" : "当前启动方式不支持重启"
     },
   },
   mutations: {

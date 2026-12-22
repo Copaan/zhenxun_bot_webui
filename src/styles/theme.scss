@@ -1,11 +1,28 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
+  accent-color: var(--palette-stamp);
   --ui-font: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
   --palette-display: "Mahiro Display", var(--ui-font);
-  --palette-radius: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-tag: 6px;
+  --radius-control: 10px;
+  --palette-radius: 16px;
+  --radius-overlay: 20px;
+  --radius-hero: 24px;
+  --ui-transition: 160ms ease;
+  --overlay-inset: clamp(var(--space-4), 3vw, var(--space-6));
   --palette-paper: var(--bg-color-secondary);
   --palette-tint: color-mix(in srgb, var(--primary-color) 7%, var(--palette-paper));
-  --palette-shadow: 0 5px 20px #39325006;
+  --palette-shadow: 0 2px 4px #39325004, 0 6px 18px #39325008;
+  --overlay-shadow: 0 4px 12px #302e4a0a, 0 16px 48px #302e4a1c;
+  --field-edge: #87849c;
+  --field-fill: color-mix(in srgb, var(--bg-color) 38%, var(--palette-paper));
   --el-color-white: #fff;
   --bg-color: #f7f7fc;
   --bg-color-secondary: #fff;
@@ -64,7 +81,8 @@
   --table-row-bg: var(--bg-color-secondary);
   --table-row-hover-bg: var(--bg-color-hover);
 
-  --scrollbar-thumb-color: var(--text-color-placeholder);
+  --scrollbar-thumb-color: var(--field-edge);
+  --scrollbar-track-color: transparent;
   --scrollbar-thumb-hover-color: var(--primary-color);
 
   --el-color-primary: var(--primary-color);
@@ -141,9 +159,13 @@
   --button-icon-color-disabled: var(--text-color-disabled);
 }
 
+:root[data-theme="light"] { color-scheme: light; }
+
 [data-theme="dark"] {
   color-scheme: dark;
   --palette-shadow: none;
+  --overlay-shadow: 0 12px 40px #08071152;
+  --field-edge: #837f9b;
   --card-shadow: none;
   --bg-color: #191824;
   --bg-color-secondary: #242333;

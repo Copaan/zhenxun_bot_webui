@@ -11,7 +11,7 @@
         <slot name="details" />
       </details>
     </div>
-    <div class="setting-edit">
+    <div class="setting-edit" role="group" :aria-label="label || path" :aria-describedby="error ? controlId + '-error' : null">
       <div class="setting-controls">
         <div class="setting-input">
           <span v-if="readonly" class="setting-readonly">{{ readonly }}</span>
@@ -39,7 +39,7 @@
           <div v-else-if="type === 'boolean'" class="switch-control"><el-switch :id="controlId" :value="displayValue === true" :aria-label="label" @input="emitValue" /><span>{{ value === null ? 'null' : displayValue === true ? '开启' : '关闭' }}</span></div>
           <div v-else-if="['number', 'integer'].includes(type)" class="number-control"><el-input-number :id="controlId" :value="value == null ? undefined : value" :placeholder="placeholder" :precision="type === 'integer' ? 0 : undefined" :min="resolved.minimum" :max="resolved.maximum" @change="emitValue" /><span v-if="ui.unit">{{ ui.unit }}</span></div>
           <span v-else-if="type === 'null'" class="setting-readonly">null</span>
-          <el-input v-else :id="controlId" :value="value == null ? '' : value" :placeholder="placeholder" :type="ui.component === 'textarea' ? 'textarea' : 'text'" :show-password="ui.component !== 'textarea' && secret" autocomplete="off" :autosize="{ minRows: 3, maxRows: 8 }" @input="emitValue" />
+          <el-input v-else :id="controlId" :aria-invalid="String(!!error)" :aria-describedby="error ? controlId + '-error' : null" :value="value == null ? '' : value" :placeholder="placeholder" :type="ui.component === 'textarea' ? 'textarea' : 'text'" :show-password="ui.component !== 'textarea' && secret" autocomplete="off" :autosize="{ minRows: 3, maxRows: 8 }" @input="emitValue" />
         </div>
         <el-dropdown v-if="!readonly" trigger="click" @command="operate">
           <el-button type="text" icon="el-icon-more" :aria-label="`${label}操作`" class="setting-more" />
@@ -55,7 +55,7 @@
       <div v-if="value === undefined && !readonly" class="setting-hint">未设置{{ hasDefault ? ' · 使用默认值' : '' }}</div>
       <div v-else-if="value === null && type !== 'null'" class="setting-hint">当前为空（null），填写后替换</div>
       <slot name="status" />
-      <div v-if="error" class="field-error" role="alert">{{ error }}</div>
+      <div v-if="error" :id="controlId + '-error'" class="field-error" role="alert">{{ error }}</div>
     </div>
     <div v-if="inline && complex && !simpleArray && structureOpen && depth < 16" class="setting-structure">
       <template v-if="type === 'object'">
@@ -160,7 +160,7 @@ export default {
 .direct-list { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }.direct-list-item { display:flex; gap:8px; width:100%; align-items:center; }.direct-list-item .el-input { flex:1; min-width:0; }
 .settings-field { display:grid; grid-template-columns:minmax(0,1fr) minmax(230px,.85fr); gap:18px 32px; padding:17px 0; border-bottom:1px solid var(--border-color-light,#edf0f3); color:var(--text-color,#253247); }
 .setting-info,.setting-edit,.setting-input { min-width:0; }.setting-info label { font-size:14px; font-weight:600; line-height:1.6; }.setting-info code { display:block; margin:4px 0 0; font-size:11px; color:var(--text-color-secondary,#84909f); overflow-wrap:anywhere; }.setting-info p { margin:5px 0; font-size:12px; line-height:1.7; color:var(--text-color-secondary,#758090); overflow-wrap:anywhere; }
-.setting-details { font-size:12px; color:var(--text-color-secondary,#758090); margin-top:9px; overflow-wrap:anywhere; }.setting-details summary { cursor:pointer; width:max-content; }.setting-details[open] { line-height:1.8; }.setting-controls { display:flex; gap:8px; align-items:center; }.setting-input { flex:1; }.setting-input ::v-deep .el-select,.setting-input ::v-deep .el-input { width:100%; }.setting-more { padding:9px; }.switch-control,.number-control { display:flex; align-items:center; gap:12px; }.switch-control span,.number-control > span { flex:none; white-space:nowrap; font-size:12px; color:var(--text-color-secondary,#758090); }.number-control ::v-deep .el-input-number { width:100%; min-width:0; }.setting-hint { margin-top:8px; font-size:11px; color:var(--text-color-secondary,#758090); }.structure-summary { display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--border-color-light,#edf0f3); border-radius:8px; padding:8px 10px; }.structure-summary > span { font-size:12px; min-width:0; overflow-wrap:anywhere; }.setting-readonly { font-size:12px; line-height:1.6; }.field-error,.required-mark { color:var(--danger-color,#d94d57); font-size:12px; margin-top:8px; }.setting-structure { grid-column:1/-1; min-width:0; padding:0 14px 14px; border-left:2px solid var(--border-color-light,#edf0f3); }.structure-add { display:flex; gap:8px; max-width:400px; margin-top:12px; }.structure-entry { min-width:0; }.remove-entry { color:var(--danger-color,#d94d57); }.dialog-intro { margin-top:0; color:var(--text-color-secondary,#758090); font-size:12px; }.settings-field.is-nested { gap:12px 20px; }.has-error { border-bottom-color:var(--danger-color,#d94d57); }
+.setting-details { font-size:12px; color:var(--text-color-secondary,#758090); margin-top:9px; overflow-wrap:anywhere; }.setting-details summary { cursor:pointer; width:max-content; }.setting-details[open] { line-height:1.8; }.setting-controls { display:flex; gap:8px; align-items:center; }.setting-input { flex:1; }.setting-input ::v-deep .el-select,.setting-input ::v-deep .el-input { width:100%; }.setting-more { padding:9px; }.switch-control,.number-control { display:flex; align-items:center; gap:12px; }.switch-control span,.number-control > span { flex:none; white-space:nowrap; font-size:12px; color:var(--text-color-secondary,#758090); }.number-control ::v-deep .el-input-number { width:100%; min-width:0; }.setting-hint { margin-top:8px; font-size:11px; color:var(--text-color-secondary,#758090); }.structure-summary { display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--border-color-light,#edf0f3); border-radius:8px; padding:8px 10px; }.structure-summary > span { font-size:12px; min-width:0; overflow-wrap:anywhere; }.setting-readonly { font-size:12px; line-height:1.6; }.field-error { overflow-wrap:anywhere; line-height:1.5; }.field-error,.required-mark { color:var(--danger-color,#d94d57); font-size:12px; margin-top:8px; }.setting-structure { grid-column:1/-1; min-width:0; padding:0 14px 14px; border-left:2px solid var(--border-color-light,#edf0f3); }.structure-add { display:flex; gap:8px; max-width:400px; margin-top:12px; }.structure-entry { min-width:0; }.remove-entry { color:var(--danger-color,#d94d57); }.dialog-intro { margin-top:0; color:var(--text-color-secondary,#758090); font-size:12px; }.settings-field.is-nested { gap:12px 20px; }.has-error { border-bottom-color:var(--danger-color,#d94d57); }
 @media(max-width:768px) { .settings-field,.settings-field.is-nested { grid-template-columns:minmax(0,1fr); gap:12px; padding:19px 0; }.setting-structure { padding-left:10px; }.setting-info p { margin-bottom:0; } }
 </style>
 <style>

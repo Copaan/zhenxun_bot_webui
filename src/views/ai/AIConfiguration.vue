@@ -1,5 +1,5 @@
 <template>
-  <div class="ai-page" v-loading="loading">
+  <div class="ai-page" :class="{ 'ai-workbench': activeSection === 'providers' }" v-loading="loading">
     <section v-if="sessionExpired" class="configuration-warning" role="alert">
       <p>登录已失效，草稿已保留。重新登录后可继续保存。</p>
       <el-input v-model="loginUsername" placeholder="管理员账号" autocomplete="username" />
@@ -7,9 +7,12 @@
       <el-button :loading="loggingIn" @click="relogin">重新登录</el-button>
     </section>
     <header class="page-header">
-      <div><h1>{{ pageTitle }}</h1></div>
+      <div class="ai-title"><palette-icon v-if="activeSection === 'providers'" name="bot" :size="30" /><h1>{{ pageTitle }}</h1></div>
+      <button v-if="activeSection === 'providers' && providers.length && mobileDetail" class="pocket-return provider-return" type="button" @click="mobileDetail = false">
+        <i class="el-icon-arrow-left" />服务商列表
+      </button>
       <div class="header-status">
-        <el-button :disabled="Boolean(saving) || !validationIssues.length" @click="previewRepair">修复失效引用</el-button>
+        <el-button v-if="validationIssues.length" :disabled="Boolean(saving)" @click="previewRepair">修复失效引用</el-button>
         <el-tag v-if="dirtyCount" size="small" type="warning">{{ dirtyCount }} 项未保存</el-tag>
         <el-button icon="el-icon-refresh" @click="loadConfiguration">重新加载</el-button>
       </div>
@@ -31,19 +34,27 @@
     <template v-else>
     <div class="ai-tabs">
       <template v-if="activeSection === 'providers'">
-        <div class="provider-workbench" :class="{ 'no-sidebar': !providers.length, 'editing-provider': mobileDetail }">
+        <div class="provider-workbench zx-panel" :class="{ 'no-sidebar': !providers.length, 'editing-provider': mobileDetail }">
           <aside v-if="providers.length" class="provider-sidebar">
-            <div class="sidebar-heading"><strong>服务商</strong><el-button type="text" icon="el-icon-plus" @click="createProvider">添加</el-button></div>
-            <el-input v-model="providerSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索服务商" />
+            <div class="sidebar-heading"><strong>服务商</strong><el-button size="small" type="primary" icon="el-icon-plus" @click="createProvider">添加</el-button></div>
+            <el-input v-model="providerSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索服务商" label="搜索服务商" />
             <div class="provider-list">
-              <button v-for="provider in filteredProviders" :key="provider.name" :class="{ active: selectedProviderName === provider.name }" @click="selectProvider(provider.name)">
-                <strong :title="provider.name">{{ provider.name }}</strong>
+              <button v-if="providerDraft && providerDraft.isNew" type="button" class="active" @click="mobileDetail = true">
+                <span><strong>{{ providerDraft.name || "未命名" }}</strong><small>新服务商 · 未保存</small></span>
+                <i class="el-icon-edit" aria-hidden="true" />
+              </button>
+              <button v-for="provider in filteredProviders" :key="provider.name" type="button"
+                      :aria-pressed="String(selectedProviderName === provider.name)" :class="{ active: selectedProviderName === provider.name }" @click="selectProvider(provider.name)">
+                <span>
+                  <strong :title="provider.name">{{ provider.name }}</strong>
+                  <small>{{ providerKind(provider) }} · {{ provider.models.length }} 个模型</small>
+                </span>
+                <i class="el-icon-arrow-right" aria-hidden="true" />
               </button>
               <div v-if="!filteredProviders.length" class="empty-copy">没有匹配的服务商</div>
             </div>
           </aside>
 
-          <button v-if="providers.length" class="pocket-return provider-return" type="button" @click="mobileDetail = false">← 服务商列表</button>
           <main v-if="providerDraft" class="provider-main" @focusin="mobileDetail = true" @pointerdown="mobileDetail = true">
             <div class="provider-header">
               <div class="provider-title">
@@ -89,19 +100,20 @@
             <section class="models-section">
               <div class="models-toolbar">
                 <h3>模型 <small>{{ providerDraft.models.length }}</small></h3>
-                <el-input v-model="modelSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索模型" class="model-search" />
+                <el-input v-model="modelSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索模型" label="搜索模型" class="model-search" />
                 <el-tooltip :disabled="providerDraftStatus.code === 'ready'" :content="providerDraftStatus.reason" placement="top">
                   <span><el-button size="small" type="primary" plain icon="el-icon-connection" :loading="discovering" :disabled="providerDraftStatus.code !== 'ready'" @click="openDiscovery">发现模型</el-button></span>
                 </el-tooltip>
                 <el-button size="small" icon="el-icon-plus" @click="openEditor()">手动添加</el-button>
-                <el-button v-if="uncheckedModels.length" size="small" icon="el-icon-finished" :loading="batchChecking" :disabled="batchChecking" @click="checkUncheckedModels">批量核验（{{ uncheckedModels.length }}）</el-button>
+                <el-button v-if="uncheckedModels.length" class="batch-check" size="small" icon="el-icon-finished" :loading="batchChecking" :disabled="batchChecking" @click="checkUncheckedModels">批量核验（{{ uncheckedModels.length }}）</el-button>
               </div>
+              <p v-if="providerDraftStatus.code !== 'ready'" class="discovery-hint">{{ providerDraftStatus.reason }}</p>
               <p v-if="upstreamModels" class="upstream-summary">上游共 {{ upstreamModels.length }} 个模型（{{ formatTime(providerDraft.discovery.updated_at) }} 查询，每天自动刷新）<template v-if="missingModelCount">，{{ missingModelCount }} 个已配置模型上游已下线</template></p>
               <ModelTable :models="filteredModels" :defaults="sectionDrafts.default_models || {}" :provider-name="selectedProviderName" :saved-names="savedModelNames" :upstream="upstreamModels" :busy="Boolean(saving)" :checks="currentModelChecks" :outcomes="currentModelOutcomes" @edit="openEditor" @remove="deleteModel" @check="quickCheck" @test="testModel" @toggle="toggleModel" @set-default="setDefault">
                 <template #empty>{{ providerDraft.models.length ? "没有匹配的模型" : providerHasKey ? "暂无模型" : "暂无模型；填写 API Key 后可自动发现" }}</template>
               </ModelTable>
             </section>
-            <SectionAction :dirty="providerDirty || modelsDirty" :saving="saving === 'provider'" :invalid="providerInvalid" :effect="providerSaveEffect" reset-label="撤销修改" @reset="resetProvider" @save="saveProviderWithCheck" />
+            <SectionAction v-if="providerDirty || modelsDirty || saving === 'provider' || providerInvalid" :dirty="providerDirty || modelsDirty" :saving="saving === 'provider'" :invalid="providerInvalid" :effect="providerSaveEffect" reset-label="撤销修改" @reset="resetProvider" @save="saveProviderWithCheck" />
           </main>
           <main v-else class="provider-main" @focusin="mobileDetail = true" @pointerdown="mobileDetail = true">
             <ProviderStarter :presets="presets" :first="!providers.length" @pick="startProvider" @cancel="cancelStarter" />
@@ -514,7 +526,7 @@ export default {
     markProviderDirty() { this.providerDirty = true; this.syncDirty() },
     presetBaseUrl(preset, protocol) { return this.presets[preset]?.base_urls?.[protocol] || "" },
     protocolLabel(protocol) { return PROTOCOL_LABELS[protocol] || protocol || "未设置协议" },
-    providerKind(provider) { return this.presets[provider.preset]?.label || this.protocolLabel(provider.protocol) },
+    providerKind(provider) { return this.presets[provider.preset]?.label || PROTOCOL_SHORT[provider.protocol] || this.protocolLabel(provider.protocol) },
     jsonError,
     modelTask,
     checkState,
@@ -1034,7 +1046,7 @@ export default {
 </script>
 
 <style scoped>
-.provider-list button > strong { min-width: 0; flex: 1; }
+
 .discovery-toolbar { display: flex; gap: 12px; }
 .discovery-toolbar .el-input { flex: 1; }
 .discovery-models { display: block; max-height: 48vh; min-height: 100px; overflow-y: auto; }
@@ -1043,8 +1055,65 @@ export default {
 .discovery-row small { font-size: 12px; line-height: 1.5; color: var(--text-color-secondary); text-align: right; }
 @media (max-width: 600px) { .discovery-toolbar { flex-wrap: wrap; }.discovery-row { align-items: flex-start; flex-direction: column; padding: 8px 0; }.discovery-row .el-checkbox { max-width: 100%; } }
 
-.ai-page { border-radius:16px; min-height: 100%; padding: 20px 22px 32px; overflow-y: auto; color: var(--text-color); background: var(--bg-color-secondary,#fff); }.page-header, .section-title, .subheading, .section-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.page-header { margin-bottom: 12px; }.configuration-warning { margin-bottom: 12px; }.configuration-warning code { margin-right: 6px; }.load-error { display: grid; min-height: 260px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 28px; border: 1px solid var(--danger-color); border-radius: 8px; background: var(--bg-color-secondary); }.load-error > i { color: var(--danger-color); font-size: 34px; }.load-error h2 { margin: 0; font-size: 18px; }.load-error p { margin: 8px 0 0; color: var(--text-color-secondary); }.page-header h1, .section-title h2, .subheading h3 { margin: 0; letter-spacing: 0; }.page-header h1 { font-size: 24px; }.page-header p, .section-title p, .subheading p { margin: 5px 0 0; color: var(--text-color-secondary); font-size: 13px; }.header-status { display: flex; align-items: center; gap: 8px; }.ai-tabs { min-height: 0; }.provider-workbench { display: grid; min-height: 650px; grid-template-columns: 250px minmax(0, 1fr); border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.provider-sidebar { min-width: 0; padding: 16px; border-right: 1px solid var(--border-color); }.sidebar-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }.provider-list { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }.provider-list button { display: flex; width: 100%; min-height: 58px; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; color: var(--text-color); background: transparent; text-align: left; cursor: pointer; }.provider-list button:hover { background: var(--bg-color-hover); }.provider-list button.active { border-color: var(--primary-color); background: var(--bg-color-hover); }.provider-list span { display: flex; min-width: 0; flex-direction: column; }.provider-list strong, .provider-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.provider-list small { margin-top: 4px; color: var(--text-color-secondary); }.provider-main { min-width: 0; padding: 20px 22px 26px; }.provider-form, .advanced-grid, .default-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }.full-control { width: 100%; }.secret-section, .models-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border-color-light); }.secret-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; margin-top: 10px; }.advanced-collapse { margin-top: 14px; border-bottom: 0; }.provider-empty { display: grid; place-content: center; color: var(--text-color-secondary); text-align: center; }.provider-empty i { font-size: 42px; }.settings-section { min-height: 480px; padding: 20px 22px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }.section-action { position: sticky; bottom: 0; z-index: 3; margin-top: 10px; padding: 12px 0; border-top: 1px solid var(--border-color); background: var(--bg-color); }.section-action span { margin-right: auto; color: var(--text-color-secondary); font-size: 12px; }.empty-copy { padding: 30px 12px; color: var(--text-color-secondary); text-align: center; }.danger-text { color: var(--danger-color) !important; }.upstream-summary { margin: 8px 0 0; color: var(--text-color-secondary); font-size: 12px; }
-@container workspace (max-width: 820px) { .ai-page { padding: 12px; }.page-header, .section-title, .subheading { align-items: flex-start; flex-direction: column; }.header-status { width: 100%; flex-wrap: wrap; }.load-error { min-height: 220px; grid-template-columns: auto minmax(0, 1fr); padding: 20px; }.load-error .el-button { grid-column: 1 / -1; }.provider-workbench { grid-template-columns: 1fr; }.provider-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }.provider-main { padding: 16px; }.provider-form, .advanced-grid, .default-grid { grid-template-columns: 1fr; } }
+.ai-page { border-radius:16px; min-height: 100%; padding: 20px 22px 32px; overflow-y: auto; color: var(--text-color); background: var(--bg-color-secondary,#fff); }
+.page-header, .section-title, .subheading, .section-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.page-header { margin-bottom: 12px; }
+.configuration-warning { margin-bottom: 12px; }
+.configuration-warning code { margin-right: 6px; }
+.load-error { display: grid; min-height: 260px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 28px; border: 1px solid var(--danger-color); border-radius: 8px; background: var(--bg-color-secondary); }
+.load-error > i { color: var(--danger-color); font-size: 34px; }
+.load-error h2 { margin: 0; font-size: 18px; }
+.load-error p { margin: 8px 0 0; color: var(--text-color-secondary); }
+.page-header h1, .section-title h2, .subheading h3 { margin: 0; letter-spacing: 0; }
+.page-header h1 { font-size: 24px; }
+.page-header p, .section-title p, .subheading p { margin: 5px 0 0; color: var(--text-color-secondary); font-size: 13px; }
+.header-status { display: flex; align-items: center; gap: 8px; }
+.ai-tabs { min-height: 0; }
+.ai-workbench { background:transparent; }
+.ai-workbench .page-header { flex-direction:row; align-items:center; flex-wrap:wrap; margin-bottom:16px; }
+.ai-workbench .header-status { margin-left:auto; width:auto; flex-wrap:wrap; }
+.header-status .el-button + .el-button { margin-left:0; }
+.provider-workbench {
+  display:grid; grid-template-columns:clamp(218px,21%,290px) minmax(0,1fr);
+  padding:0; min-height:min(500px,65cqb); align-content:stretch;
+}
+.provider-sidebar { min-width:0; padding:16px; border-right:1px solid var(--border-color-light); }
+#app .provider-workbench .provider-sidebar { border-radius:var(--palette-radius) 0 0 var(--palette-radius); background:var(--ai-paper); }
+.sidebar-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.provider-list { display:flex; flex-direction:column; gap:6px; margin-top:12px; }
+.provider-list button { display:flex; align-items:center; gap:6px; padding:12px; border-radius:12px; text-align:left; }
+.provider-list button:hover { background:var(--palette-paper); }
+.provider-list button.active { color:var(--palette-violet-ink); box-shadow:inset 4px 0 var(--lilac); background:var(--palette-paper); }
+.provider-list span { display:grid; gap:4px; min-width:0; }
+.provider-list strong,.provider-title h2 { overflow-wrap:anywhere; }
+.provider-list small { font-size:12px; color:var(--text-color-secondary); overflow-wrap:anywhere; }
+.provider-main { min-width:0; padding:20px 22px; container:provider / inline-size; }
+.provider-heading-actions .el-button + .el-button { margin-left:0; }
+.discovery-hint { color:var(--text-color-secondary); margin:0 0 12px; font-size:13px; }
+.provider-form, .advanced-grid, .default-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.full-control { width: 100%; }
+.secret-section, .models-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border-color-light); }
+.secret-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; margin-top: 10px; }
+.advanced-collapse { margin-top: 14px; border-bottom: 0; }
+.provider-empty { display: grid; place-content: center; color: var(--text-color-secondary); text-align: center; }
+.provider-empty i { font-size: 42px; }
+.settings-section { min-height: 480px; padding: 20px 22px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-secondary); }
+.section-action { position: sticky; bottom: 0; z-index: 3; margin-top: 10px; padding: 12px 0; border-top: 1px solid var(--border-color); background: var(--bg-color); }
+.section-action ::v-deep > span { margin-right:auto; color:var(--text-color-secondary); font-size:13px; }
+.provider-main .section-action { background:var(--palette-paper); gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+.provider-main .section-action ::v-deep .el-button { margin:0; }
+.empty-copy { padding: 30px 12px; color: var(--text-color-secondary); text-align: center; }
+.danger-text { color: var(--danger-color) !important; }
+.upstream-summary { margin: 8px 0 0; color: var(--text-color-secondary); font-size: 12px; }
+@container workspace (max-width: 820px) { .ai-page { padding: 12px; }
+.page-header, .section-title, .subheading { align-items: flex-start; flex-direction: column; }
+.header-status { width: 100%; flex-wrap: wrap; }
+.load-error { min-height: 220px; grid-template-columns: auto minmax(0, 1fr); padding: 20px; }
+.load-error .el-button { grid-column: 1 / -1; }
+.provider-workbench { grid-template-columns: 1fr; }
+.provider-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }
+.provider-main { padding: 16px; }
+.provider-form, .advanced-grid, .default-grid { grid-template-columns: 1fr; } }
 
 .route-section { padding: 0; overflow: hidden; }
 .route-section > .section-title { padding: 20px 22px 16px; }
@@ -1072,22 +1141,39 @@ export default {
 .provider-heading-actions { display: flex; align-items: center; gap: 10px; }.provider-probe-result { margin-top: 12px; }
 .secret-hint { margin: 10px 0 0; color: var(--text-color-secondary); font-size: 12px; line-height: 1.6; }.secret-section .field-error { margin-top: 8px; color: var(--danger-color); font-size: 12px; }.provider-main > .section-action { margin-top: 20px; }.setting-restart { margin: 6px 8px 0 0; }
 @container workspace (max-width: 820px) { .route-workbench { grid-template-columns: 1fr; }.route-sidebar { border-right: 0; border-bottom: 1px solid var(--border-color); }.route-editor { padding: 16px; }.route-target-row { grid-template-columns: 54px 100px minmax(0, 1fr); padding: 10px 0; }.route-target-actions { grid-column: 2 / -1; justify-content: flex-end; } }
-@media (max-width: 460px) { .section-action { align-items: stretch; flex-direction: column; }.section-action span { margin: 0; }.secret-row { grid-template-columns: 1fr; } }
+@container provider (max-width:510px) {
+  .provider-main .section-action ::v-deep > span { flex-basis:100%; }
+  .secret-row { grid-template-columns:minmax(0,1fr) auto; }
+  .secret-row > .el-input { grid-column:1/-1; }
+}
 .provider-workbench.no-sidebar { grid-template-columns: 1fr; }
 .provider-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
 .provider-title { min-width: 0; flex: 1 1 240px; }
 .provider-list button > span { flex: 1; }
 .external-link { display: inline-flex; align-items: center; gap: 2px; margin-left: 10px; color: var(--primary-color); font-size: 12px; font-weight: normal; text-decoration: none; }
 .external-link:hover { text-decoration: underline; }
-.provider-title h2 { margin: 0; font-size: 18px; }
-.provider-title p { margin: 6px 0 0; color: var(--text-color-secondary); font-size: 13px; word-break: break-all; }
+.provider-title h2 { margin:0; font-size:19px; font-weight:700; }
+.provider-title p { overflow-wrap:anywhere; margin: 6px 0 0; color: var(--text-color-secondary); font-size: 13px; }
 .connection-panel { margin-top: 14px; padding: 16px 18px; border: 1px solid var(--border-color-light); border-radius: 8px; background: var(--bg-color); }
 .connection-panel .secret-section { margin-top: 4px; padding-top: 14px; }
 .models-section { margin-top: 18px; }
 .models-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-.models-toolbar h3 { margin: 0 auto 0 0; font-size: 15px; }
+.models-toolbar h3 { margin:0 auto 0 0; font-size:16px; font-weight:650; }
 .models-toolbar h3 small { margin-left: 4px; color: var(--text-color-secondary); font-size: 12px; font-weight: normal; }
-.models-toolbar .model-search { width: 220px; }
+.models-toolbar .model-search { width:clamp(150px,24cqi,230px); }
+@container provider (max-width:710px) {
+  .models-toolbar .model-search { width:100%; order:1; }
+  .models-toolbar h3 { flex-basis:100%; }
+}
+@container provider (max-width:490px) {
+  .models-toolbar h3 { display:flex; align-items:center; }
+  .provider-heading-actions { gap:6px; }
+  .provider-heading-actions .el-button { padding-inline:7px; }
+  .models-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .models-toolbar :is(h3,.model-search,.batch-check) { grid-column:1/-1; }
+  .models-toolbar span .el-button { width:100%; }
+  .models-toolbar .el-button { padding-inline:5px; }
+}
 .models-toolbar .el-button + .el-button, .models-toolbar span + .el-button { margin-left: 0; }
 .routing-defaults { min-height: 0; margin-bottom: 14px; }
 .routing-defaults .default-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 12px; }
@@ -1108,14 +1194,13 @@ export default {
   .settings-link .el-button { grid-column:2; justify-self:start; }
 }
 .dirty-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--warning-color, #e6a23c); vertical-align: middle; }
-@container workspace (max-width: 820px) {.connection-panel { padding: 12px; }.models-toolbar .model-search { width: 100%; order: 1; } }
-
 @container workspace (max-width:820px){
-  .provider-workbench { display:block; min-height:0; }
-  .provider-workbench .provider-return { margin: 12px 16px 0; }
+  .connection-panel { padding:12px; }
+  #app .ai-workbench .provider-workbench { display:block; padding:0; min-height:0; }
+  #app .provider-workbench .provider-sidebar { border-radius:var(--palette-radius); border:0; }
+  .provider-return { margin:0; gap:5px; color:var(--palette-violet-ink); background:var(--ai-paper); }
   .provider-workbench.editing-provider .provider-sidebar,
-  .provider-workbench:not(.editing-provider):not(.no-sidebar) .provider-main,
-  .provider-workbench:not(.editing-provider) .provider-return {display:none;}
+  .provider-workbench:not(.editing-provider):not(.no-sidebar) .provider-main {display:none;}
 }
 </style>
 
@@ -1123,5 +1208,5 @@ export default {
 ::v-deep .model-discovery-dialog { display: flex; flex-direction: column; max-height: 90vh; margin-bottom: 5vh; }
 ::v-deep .model-discovery-dialog .el-dialog__header, ::v-deep .model-discovery-dialog .el-dialog__footer { flex: 0 0 auto; }
 ::v-deep .model-discovery-dialog .el-dialog__body { min-height: 0; overflow-y: auto; }
-.advanced-provider-heading { font-size:13px; font-weight:600; margin:24px 0 0; color:var(--primary-color,#5c83d6); }.advanced-modified { display:inline-block; margin-top:8px; font-size:11px; color:var(--primary-color,#5c83d6); }.advanced-proxy-note { margin:18px 0 0; font-size:12px; color:var(--text-color-secondary); }.advanced-proxy-note .el-button { margin-left:8px; }@media(max-width:768px) { .ai-page .page-header { flex-direction:column; align-items:stretch; }.ai-page .header-status { flex-wrap:wrap; }.ai-page .header-status > * { margin-left:0; } }
+.advanced-provider-heading { font-size:13px; font-weight:600; margin:24px 0 0; color:var(--primary-color,#5c83d6); }.advanced-modified { display:inline-block; margin-top:8px; font-size:11px; color:var(--primary-color,#5c83d6); }.advanced-proxy-note { margin:18px 0 0; font-size:12px; color:var(--text-color-secondary); }.advanced-proxy-note .el-button { margin-left:8px; }@media(max-width:768px) { .ai-page:not(.ai-workbench) .page-header { flex-direction:column; align-items:stretch; }.ai-page .header-status { flex-wrap:wrap; }.ai-page .header-status > * { margin-left:0; } }
 </style>

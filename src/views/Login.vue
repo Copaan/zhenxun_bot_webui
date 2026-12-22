@@ -5,9 +5,19 @@
       <section class="login-card" aria-labelledby="login-heading">
         <div class="brand"><img :src="brandIcon" width="40" height="40" alt="">真寻 Bot</div>
         <h1 id="login-heading">管理员登录</h1>
-        <el-form @submit.native.prevent="submitLogin" :rules="rules" ref="loginForm" :model="loginForm" label-position="top">
-          <el-form-item prop="username" label="账号"><el-input v-model="loginForm.username" placeholder="请输入用户名" prefix-icon="el-icon-user" autocomplete="username" :disabled="loading" /></el-form-item>
-          <el-form-item prop="password" label="密码"><el-input v-model="loginForm.password" placeholder="请输入密码" prefix-icon="el-icon-lock" type="password" show-password autocomplete="current-password" :disabled="loading" /></el-form-item>
+        <el-form @submit.native.prevent="submitLogin" :rules="rules" ref="loginForm" :model="loginForm" label-position="top" hide-required-asterisk
+          @validate="validateField" @input.native="loginError = ''">
+          <el-form-item prop="username" label="账号" for="login-username">
+            <el-input id="login-username" ref="username" v-model="loginForm.username" placeholder="请输入用户名" prefix-icon="el-icon-user"
+              autocomplete="username" :disabled="loading" aria-required="true" :aria-invalid="String(invalid.username)" :aria-describedby="invalid.username ? 'username-error' : null" />
+            <div slot="error" slot-scope="{ error }" id="username-error" class="el-form-item__error" role="alert">{{ error }}</div>
+          </el-form-item>
+          <el-form-item prop="password" label="密码" for="login-password">
+            <el-input id="login-password" ref="password" v-model="loginForm.password" placeholder="请输入密码" prefix-icon="el-icon-lock"
+              type="password" show-password autocomplete="current-password" :disabled="loading" aria-required="true" :aria-invalid="String(invalid.password)" :aria-describedby="invalid.password ? 'password-error' : null" />
+            <div slot="error" slot-scope="{ error }" id="password-error" class="el-form-item__error" role="alert">{{ error }}</div>
+          </el-form-item>
+          <el-alert v-if="loginError" ref="feedback" class="login-error" type="error" :title="loginError" show-icon :closable="false" />
           <el-button native-type="submit" type="primary" class="login-submit" :loading="loading">{{ loading ? "正在登录…" : "登录" }}</el-button>
         </el-form>
         <el-button type="text" :disabled="loading" @click="handleForgetPassword">忘记密码？</el-button>
@@ -18,6 +28,7 @@
 
 <script>
 import qs from "qs"
+import { apiErrorDetail } from "@/utils/api-error"
 import {
   clearAuthenticationState,
   establishSession,
@@ -28,20 +39,6 @@ import { paletteAsset } from "@/utils/workspaces"
 export default {
   name: "MainLogin",
   data() {
-    const validateName = (rules, value, callback) => {
-      if (!value) {
-        callback(new Error("账号不能为空哦~"))
-      } else {
-        callback()
-      }
-    }
-    const validatePwd = (rules, value, callback) => {
-      if (!value) {
-        callback(new Error("密码不能为空哦~"))
-      } else {
-        callback()
-      }
-    }
     return {
       mahiroArt: paletteAsset("welcome.jpg"),
       brandIcon: paletteAsset("mahiro-mark.svg"),
@@ -50,9 +47,11 @@ export default {
         password: "",
       },
       rules: {
-        username: [{ validator: validateName, trigger: "blur" }],
-        password: [{ validator: validatePwd, trigger: "blur" }],
+        username: [{ required: true, message: "请输入账号", trigger: ["blur", "change"] }],
+        password: [{ required: true, message: "请输入密码", trigger: ["blur", "change"] }],
       },
+      invalid: { username: false, password: false },
+      loginError: "",
       loading: false,
     }
   },
@@ -70,13 +69,21 @@ export default {
         // Login remains available when an older backend has no setup status route.
       }
     },
+    validateField(key, valid) {
+      this.invalid[key] = !valid
+    },
     async submitLogin() {
       if (this.loading) return
       try {
         const valid = await new Promise((resolve) => {
           this.$refs.loginForm.validate((isValid) => resolve(isValid))
         })
-        if (!valid || this.loading) return
+        if (!valid) {
+          this.$refs[this.invalid.username ? "username" : "password"].focus()
+          return
+        }
+        if (this.loading) return
+        this.loginError = ""
 
         this.loading = true
         const response = await this.postRequest(
@@ -85,7 +92,7 @@ export default {
             username: this.loginForm.username,
             password: this.loginForm.password,
           }),
-          { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+          { suppressErrorToast: true, headers: { "Content-Type": "application/x-www-form-urlencoded" } }
         )
 
         if (response.suc) {
@@ -110,17 +117,16 @@ export default {
             showTransportWarning(response.data.transport_warning || "")
           }
         } else {
-          this.$message.error({
-            message: response.info,
-            duration: 2000,
-            showClose: true,
-          })
+          this.loginError = response.info || "登录失败，请检查账号和密码。"
         }
       } catch (error) {
-        console.error("登录错误:", error)
-        this.$message.error("登录过程中发生错误")
+        this.loginError = error.response ? apiErrorDetail(error, "登录失败，请稍后重试。") : "无法连接到真寻服务，请检查服务状态。"
       } finally {
         this.loading = false
+        if (this.loginError) this.$nextTick(() => {
+          this.$refs.feedback?.$el.scrollIntoView({ block: "nearest" })
+          this.$el.querySelector(".login-submit")?.focus()
+        })
       }
     },
 
@@ -144,7 +150,7 @@ export default {
 
 <style scoped>
 .login-page { display:grid; min-height:100dvh; place-items:center; background:radial-gradient(ellipse at 0 0, color-mix(in srgb,var(--rose) 17%,transparent),transparent 58%),radial-gradient(ellipse at 100% 100%,color-mix(in srgb,var(--gold) 19%,transparent),transparent 60%),var(--bg-color); }
-.login-layout { display:grid; width:min(960px,100%); grid-template-columns:1.06fr 1fr; overflow:hidden; background:var(--palette-paper); border:1px solid var(--border-color-light); border-radius:32px; box-shadow:0 18px 64px #43386013; }
+.login-layout { display:grid; width:min(960px,100%); grid-template-columns:1.06fr 1fr; overflow:hidden; background:var(--palette-paper); border:1px solid var(--border-color-light); border-radius:var(--radius-hero); box-shadow:var(--overlay-shadow); }
 .cover-art { position:relative; overflow:hidden; min-height:clamp(440px,68vh,600px); background:#fff2e3; }
 .cover-art img { position:absolute; width:100%; height:100%; object-fit:cover; object-position:50% 15%; mix-blend-mode:multiply; }
 .cover-art:after { content:""; position:absolute; inset:0; background:radial-gradient(#fff 1.5px,transparent 2px) 0 0/12px 12px; mask-image:linear-gradient(110deg,#000,transparent 30% 82%,#000); }
@@ -152,6 +158,7 @@ export default {
 .login-card { padding:clamp(28px,4.5vw,66px); align-self:center; min-width:0; }
 .brand { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:750; }
 .login-card h1 { margin:30px 0 20px; font:normal 32px/1.25 var(--palette-display); }
+.login-error { margin-bottom:var(--space-4); }
 .login-submit { width:100%; min-height:46px; margin-bottom:8px; }
 @media(max-width:720px) {
   .login-layout { max-width:425px; grid-template-columns:1fr; }

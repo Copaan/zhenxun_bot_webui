@@ -6,35 +6,9 @@
   z-index: 100000 !important;
 }
 
-/* 自定义Element UI组件样式 */
 .anime-textarea .el-textarea__inner {
-  border-radius: 12px !important;
-  border: 2px solid var(--el-border-color) !important;
-  background-color: var(--el-bg-color) !important;
-  font-family: "Courier New", monospace !important;
-  transition: all 0.3s ease !important;
-  color: var(--el-text-color-primary) !important;
-  height: 100% !important;
-
-  &::placeholder {
-    color: var(--el-text-color-placeholder) !important;
-  }
-
-  &:hover {
-    border-color: var(--el-border-color-darker) !important;
-  }
-
-  &:focus {
-    border-color: var(--el-color-primary) !important;
-    box-shadow: 0 0 0 2px var(--el-color-primary-light-8) !important;
-  }
-
-  &:disabled {
-    background-color: var(--el-fill-color-light) !important;
-    border-color: var(--el-border-color-light) !important;
-    color: var(--el-text-color-placeholder) !important;
-    cursor: not-allowed;
-  }
+  height: 100%;
+  font-family: Consolas, monospace;
 }
 
 /* Element UI 表格样式 */
@@ -60,14 +34,14 @@
 
 .el-table td {
   color: var(--text-color-secondary) !important;
-  font-size: 14px !important;
+  font-size: var(--font-size-sm) !important;
   background-color: var(--bg-color-secondary) !important;
 }
 
 /* 分页器样式 */
 .el-pagination .el-pager li,
 .el-pagination button {
-  border-radius: 8px !important;
+  border-radius: var(--radius-control) !important;
   margin: 0 3px !important;
   min-width: var(--page-target, 28px) !important;
   background: var(--bg-color-hover) !important;
@@ -92,99 +66,6 @@
   margin-top: 10px !important;
 }
 
-/* 输入框样式 */
-.el-input__inner,
-.el-textarea__inner {
-  transition: all 0.3s ease;
-  background-color: var(--el-bg-color) !important;
-  border: 1px solid var(--el-border-color) !important;
-  color: var(--el-text-color-primary) !important;
-
-  &::placeholder {
-    color: var(--el-text-color-placeholder) !important;
-  }
-
-  &:hover {
-    border-color: var(--el-border-color-darker) !important;
-  }
-
-  &:focus {
-    border-color: var(--el-color-primary) !important;
-    box-shadow: 0 0 0 2px var(--el-color-primary-light-8) !important;
-    background-color: var(--el-bg-color) !important;
-  }
-
-  &:disabled {
-    background-color: var(--el-fill-color-light) !important;
-    border-color: var(--el-border-color-light) !important;
-    color: var(--el-text-color-placeholder) !important;
-    cursor: not-allowed;
-  }
-}
-
-/* 输入框组合样式 */
-.el-input-group__append,
-.el-input-group__prepend {
-  background-color: var(--el-fill-color-light) !important;
-  border-color: var(--el-border-color) !important;
-  color: var(--el-text-color-regular) !important;
-}
-
-/* 输入框图标颜色 */
-.el-input__prefix,
-.el-input__suffix {
-  color: var(--el-text-color-placeholder) !important;
-
-  &:hover {
-    color: var(--el-text-color-regular) !important;
-  }
-}
-
-/* 输入框清除按钮 */
-.el-input__clear {
-  color: var(--el-text-color-placeholder) !important;
-  &:hover {
-    color: var(--el-text-color-secondary) !important;
-  }
-}
-
-/* 下拉菜单样式 */
-.el-dropdown-menu {
-  background-color: var(--bg-color-secondary);
-}
-
-/* 多选标签样式 */
-.el-select__tags .el-tag {
-  background-color: var(--bg-color-hover) !important;
-  border-color: var(--border-color) !important;
-  color: var(--primary-color) !important;
-  font-size: var(--font-size-xs) !important;
-  transition: all 0.3s ease !important;
-}
-
-.el-select__tags .el-tag:hover {
-  background-color: var(--bg-color-hover) !important;
-  border-color: var(--primary-color) !important;
-}
-
-.el-select__tags .el-tag .el-tag__close {
-  color: var(--primary-color) !important;
-  background-color: transparent !important;
-  transition: all 0.3s ease !important;
-}
-
-.el-select__tags .el-tag .el-tag__close:hover {
-  background-color: var(--primary-color) !important;
-  color: var(--bg-color) !important;
-  transform: scale(1.01) !important;
-}
-
-/* 调整输入框字体大小 */
-.el-select .el-input__inner {
-  font-size: var(--font-size-sm) !important;
-  line-height: var(--line-height-normal) !important;
-}
-
 /* 全局进度条文本样式 */
 html .el-progress .el-progress__text {
   font-size: var(--progress-font-size, 14px) !important;
@@ -195,48 +76,20 @@ html .el-progress .el-progress__text {
 .el-progress.is-exception { --state-ink:var(--danger-color); }
 .el-progress.is-warning { --state-ink:var(--warning-color); }
 
-.anime-popover {
-  border-radius: 12px !important;
-  border: 2px solid var(--border-color) !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15) !important;
+/* 原生滚动区域使用系统滚动条，不干扰 Element 计算隐藏滚动条所需的宽度。 */
+:root {
+  scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track-color);
 }
 
-/* 滚动条样式 */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+:where(.route-surface, .el-dialog__body, .el-drawer__body, .detail-info) {
+  scrollbar-width: thin;
 }
 
-::-webkit-scrollbar-track {
-  background: var(--bg-color) !important;
-  border-radius: 10px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--border-color) !important;
-  border-radius: 10px;
-  transition: all 0.3s ease;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--primary-color) !important;
-}
-
-/* Element UI 滚动条样式 */
-::v-deep .el-scrollbar__bar {
-  background-color: var(--border-color) !important;
-}
-
-::v-deep .el-scrollbar__bar:hover {
-  background-color: var(--primary-color) !important;
-}
-
-::v-deep .el-scrollbar__thumb {
-  background-color: var(--border-color) !important;
-}
-
-::v-deep .el-scrollbar__thumb:hover {
-  background-color: var(--primary-color) !important;
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--scrollbar-track-color); }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb-color); border-radius: var(--radius-control); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover-color); }
 }
 
 .chart-tooltip {
@@ -255,34 +108,6 @@ html .el-progress .el-progress__text {
   font-size: 14px;
 }
 
-/* 自定义下拉框样式 */
-.cute-select-dropdown {
-  background-color: var(--bg-color-secondary) !important;
-  border: 1px solid var(--border-color) !important;
-  border-radius: 8px !important;
-  box-shadow: 0 4px 15px var(--primary-color-light) !important;
-  font-size: var(--font-size-sm) !important;
-}
-
-.cute-select-dropdown .el-select-dropdown__item {
-  color: var(--text-color-secondary) !important;
-  padding: 8px 16px !important;
-  font-size: var(--font-size-sm) !important;
-  line-height: var(--line-height-normal) !important;
-}
-
-.cute-select-dropdown .el-select-dropdown__item.hover,
-.cute-select-dropdown .el-select-dropdown__item:hover {
-  background-color: var(--bg-color-hover) !important;
-  color: var(--primary-color) !important;
-}
-
-.cute-select-dropdown .el-select-dropdown__item.selected {
-  background-color: var(--bg-color-hover) !important;
-  color: var(--primary-color) !important;
-  font-weight: bold !important;
-}
-
 /* el-collapse 样式 */
 .el-collapse {
   border: none;
@@ -292,9 +117,9 @@ html .el-progress .el-progress__text {
 .el-collapse-item {
   background-color: var(--el-collapse-item-bg);
   border: 1px solid var(--el-collapse-item-border-color);
-  border-radius: 8px;
-  margin-bottom: 8px;
-  transition: all 0.3s ease;
+  border-radius: var(--palette-radius);
+  margin-bottom: var(--space-2);
+  transition: background-color var(--ui-transition);
 }
 
 .el-collapse-item:hover {
@@ -308,10 +133,10 @@ html .el-progress .el-progress__text {
 .el-collapse-item__header {
   background-color: transparent;
   border-bottom: none;
-  padding: 12px 16px;
-  font-size: 14px;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-primary);
-  transition: all 0.3s ease;
+  transition: color var(--ui-transition);
 }
 
 .el-collapse-item__header:hover {
@@ -345,7 +170,7 @@ html .el-progress .el-progress__text {
 /* 页面通用布局：页头、分区卡片与分区标题 */
 .zx-page {
   min-height: 100%;
-  padding: 22px;
+  padding: var(--space-6);
   color: var(--text-color);
   background: var(--bg-color);
 }
@@ -355,7 +180,7 @@ html .el-progress .el-progress__text {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 .zx-page-header {
@@ -370,18 +195,18 @@ html .el-progress .el-progress__text {
 }
 
 .zx-page-header h1 {
-  font-size: 24px;
+  font-size: var(--font-size-xxl);
 }
 
 .zx-section-heading h2 {
-  font-size: 16px;
+  font-size: var(--font-size-lg);
 }
 
 .zx-page-header p,
 .zx-section-heading p {
-  margin: 5px 0 0;
+  margin: var(--space-1) 0 0;
   color: var(--text-color-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 
 .zx-page-actions {
@@ -392,10 +217,10 @@ html .el-progress .el-progress__text {
 }
 
 .zx-panel {
-  margin-bottom: 14px;
-  padding: 18px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
+  margin-bottom: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--border-color-light);
+  border-radius: var(--palette-radius);
   background: var(--bg-color-secondary);
 }
 
@@ -409,7 +234,7 @@ html .el-progress .el-progress__text {
   border-radius: 14px;
   color: var(--text-color-secondary);
   background: var(--bg-color-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-xxs);
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s, background-color 0.15s;
 }
@@ -434,10 +259,6 @@ html .el-progress .el-progress__text {
   .zx-section-heading {
     flex-wrap: wrap;
     align-items: flex-start;
-  }
-
-  .zx-panel {
-    padding: 14px;
   }
 }
 
@@ -480,7 +301,6 @@ html .el-progress .el-progress__text {
 @media (max-width:680px) { .el-message-box {max-width:calc(100vw - 24px)}.console-route {gap:8px 16px} }
 @media (prefers-reduced-motion:reduce){#app .route-fade-enter-active,#app .title-slide-enter-active,#app .title-slide-leave-active {transition:none} }
 
-.el-form-item__label, .el-checkbox, .el-radio { color:var(--text-color-secondary); }
 @media(max-width:767px){
   .history-range-calendar.el-picker-panel {width:min(350px,calc(100vw - 20px));max-height:min(62vh,420px);overflow:auto;overscroll-behavior:contain;}
   .history-range-calendar .el-picker-panel__body,.history-range-calendar .el-date-table td { min-width:0; }

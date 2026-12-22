@@ -11,9 +11,9 @@
     <p class="security-intro">
       修改后，所有已登录页面和实时连接都会失效。
     </p>
-    <el-form label-position="top" @submit.native.prevent>
-      <el-form-item label="新密码">
-        <el-input
+    <el-form label-position="top" @submit.native.prevent @input.native="submitError = ''">
+      <el-form-item label="新密码" for="account-password">
+        <el-input id="account-password" aria-describedby="password-rules"
           v-model="password"
           type="password"
           show-password
@@ -21,8 +21,8 @@
           placeholder="输入新的管理员密码"
         />
       </el-form-item>
-      <el-form-item label="确认密码">
-        <el-input
+      <el-form-item label="确认密码" for="account-confirmPassword">
+        <el-input id="account-confirmPassword" aria-describedby="password-rules"
           v-model="confirmPassword"
           type="password"
           show-password
@@ -32,9 +32,10 @@
         />
       </el-form-item>
     </el-form>
-    <ul class="password-rules" aria-label="密码要求">
+    <el-alert v-if="submitError" ref="feedback" :title="submitError" type="error" show-icon :closable="false" />
+    <ul id="password-rules" class="password-rules" aria-label="密码要求">
       <li v-for="rule in passwordRules" :key="rule.label" :class="{ met: rule.met }">
-        <i :class="rule.met ? 'el-icon-circle-check' : 'el-icon-remove-outline'" />
+        <i role="img" :aria-label="rule.met ? '已满足' : '未满足'" :class="rule.met ? 'el-icon-circle-check' : 'el-icon-remove-outline'" />
         {{ rule.label }}
       </li>
     </ul>
@@ -55,6 +56,8 @@
 </template>
 
 <script>
+import { apiErrorDetail } from "@/utils/api-error"
+
 export default {
   name: "AccountSecurityDialog",
   props: {
@@ -67,7 +70,7 @@ export default {
     return {
       password: "",
       confirmPassword: "",
-      submitting: false,
+      submitting: false, submitError: "",
     }
   },
   computed: {
@@ -97,6 +100,7 @@ export default {
   },
   methods: {
     resetForm() {
+      this.submitError = ""
       this.password = ""
       this.confirmPassword = ""
       this.submitting = false
@@ -110,15 +114,16 @@ export default {
           {
             password: this.password,
             confirm_password: this.confirmPassword,
-          }
+          },
+          { suppressErrorToast: true }
         )
-        if (!response.suc) {
-          this.$message.error(response.info || "密码更新失败")
-          return
-        }
+        if (!response.suc) throw new Error(response.info)
         this.$message.success(response.info)
         this.dialogVisible = false
         this.$emit("password-reset")
+      } catch (error) {
+        this.submitError = apiErrorDetail(error, "密码更新失败")
+        this.$nextTick(() => this.$refs.feedback?.$el.scrollIntoView({ block: "nearest" }))
       } finally {
         this.submitting = false
       }

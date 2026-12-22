@@ -9,7 +9,7 @@ html :is(.el-message,.el-notification) {
   border-radius: var(--palette-radius);
   color: var(--text-color);
   background: var(--palette-paper);
-  box-shadow: var(--palette-shadow);
+  box-shadow: var(--overlay-shadow);
 }
 html .el-message { min-width: min(320px, 100vw - 2 * var(--safe-side)); width: max-content; }
 html .el-notification.right { margin-right: env(safe-area-inset-right); }

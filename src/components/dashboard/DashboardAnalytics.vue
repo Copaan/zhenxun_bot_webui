@@ -115,6 +115,10 @@ export default {
         if (failed) throw new Error(failed.info || "统计数据加载失败")
         if (!["date", "chat", "call"].every(key => Array.isArray(trend.data?.[key]) && trend.data[key].length === trend.data.date.length)) throw new Error("趋势数据不完整")
         this.trend = trend.data
+        const total = values => values.reduce((sum, value) => sum + value, 0).toLocaleString()
+        this.$emit("summary", this.trend.date.length
+          ? `消息 ${total(this.trend.chat)} · 调用 ${total(this.trend.call)}`
+          : "暂无统计记录")
         this.selected = Math.max(0, this.trend.date.length - 1)
         this.groups = Array.isArray(groups.data) ? groups.data : []
         this.plugins = Array.isArray(plugins.data) ? plugins.data : []

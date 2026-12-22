@@ -1,7 +1,7 @@
 <template>
   <section class="zx-panel run-workspace" :class="{ inspecting: selectedId }">
     <div class="zx-section-heading">
-      <h2 v-if="!loaded">运行记录</h2>
+      <h2 v-if="!loaded">记录列表</h2>
       <h2 v-else>{{ pages.length ? '第 ' + (pages.length + 1) + ' 页 · ' : '最近 ' }}{{ rows.length }} 条</h2>
       <div class="heading-actions">
         <el-button class="toggle-filters" size="small" icon="el-icon-s-operation" :aria-label="expanded ? '收起筛选' : '筛选'" :aria-expanded="String(expanded)" @click="expanded = !expanded">{{ expanded ? '收起' : filterCount ? '筛选 ' + filterCount : '筛选' }}</el-button>
@@ -19,6 +19,7 @@
         <el-select v-model="query.status" aria-label="运行状态" size="small" clearable placeholder="全部状态" @change="filter">
           <el-option v-for="(label, value) in statusNames" :key="value" :label="label" :value="value" />
         </el-select>
+        <el-button v-if="filterCount" size="small" type="text" @click="resetFilters">重置</el-button>
       </div>
     </div>
     <div v-if="listError" class="notice" role="alert">{{ listError }} <el-button type="text" @click="refresh">重试</el-button></div>
@@ -34,7 +35,7 @@
           <el-tag size="small" :type="statusTypes[item.status]">{{ runStatusLabel(item) }}</el-tag>
           <strong class="ellipsis">{{ item.input || '无文本输入' }}</strong>
           <span class="model ellipsis">{{ item.model || '—' }}</span>
-          <span class="elapsed">{{ elapsed(item) }}</span><span class="tokens">{{ item.tokens }}</span>
+          <span class="elapsed">{{ elapsed(item) }}</span><span class="tokens">{{ item.tokens == null ? "—" : item.tokens.toLocaleString() }}</span>
         </button>
       </div>
       <aside v-if="selectedId" :key="selectedId" class="call-detail" aria-label="运行详情" @keydown.esc.stop="closeRun()">
@@ -49,12 +50,19 @@
         <template v-if="row">
           <div class="snapshot">
             <el-tag size="small" :type="statusTypes[row.status]">{{ runStatusLabel(row) }}</el-tag>
-            <span>耗时 <b>{{ elapsed(row) }}</b></span><span>用量 <b>{{ row.tokens }} tokens</b></span><span>工具 <b>{{ row.tools }} 次</b></span>
+            <span>耗时 <b>{{ elapsed(row) }}</b></span>
+            <span>用量 <b>{{ row.tokens == null ? "—" : row.tokens.toLocaleString() }}</b> tokens</span>
+            <span>工具 <b>{{ row.tools == null ? "—" : row.tools }}</b> 次</span>
           </div>
-          <p>{{ formatTime(row.created_at) }} · {{ runSource(row) }} · {{ row.user_id }} {{ row.persona }}</p>
-          <p v-if="row.model">{{ row.model }}</p>
-          <strong>输入</strong><pre>{{ row.input }}</pre><strong>输出</strong><pre>{{ row.output || "无" }}</pre>
-          <template v-if="row.error"><strong>运行说明</strong><pre>{{ row.error }}</pre></template>
+          <div class="run-context">
+            <time>{{ formatTime(row.created_at) }}</time>
+            <span>{{ runSource(row) }} {{ proactiveSources[row.source] }} · {{ row.user_id }} {{ row.persona }}</span>
+            <b v-if="row.model">{{ row.model }}</b>
+          </div>
+          <strong>输入</strong><pre>{{ row.input || "无文本输入" }}</pre>
+          <strong>输出</strong><pre>{{ row.output || "无" }}</pre>
+          <template v-if="row.error"><strong>运行说明</strong><pre class="error-text">{{ row.error }}</pre></template>
+          <strong v-if="row.details.delivery">回复与投递</strong>
           <template v-if="row.details && row.details.delivery">
             <p v-if="row.details.delivery.reply_kind">回复：{{ row.details.delivery.reply_issue === 'silent_marker' ? '模型选择沉默' : replyKinds[row.details.delivery.reply_kind] || row.details.delivery.reply_kind }}</p>
             <p v-if="['unknown', 'desktop_continues'].includes(row.details.external_stop_guarantee)" class="error-text">外部执行器是否已停止尚未确认；真寻已结束本地等待，但远端任务可能仍在运行。</p>
@@ -79,20 +87,22 @@
             <p v-if="row.details.dsh.recovered === 'context_overflow'">上一轮上下文已满，本次已自动换用新的远端会话。</p>
           </template>
           <p v-if="row.details.dsh && row.details.dsh.model_error" class="error-text">模型请求失败：{{ row.details.dsh.model_error.code || '原因未报告' }}<span v-if="row.details.dsh.model_error.window"> · 上下文窗口 {{ row.details.dsh.model_error.window }}</span><span v-if="row.details.dsh.model_error.input"> · 单次输入 {{ row.details.dsh.model_error.input }}</span><span v-if="row.details.dsh.model_error.output"> · 预留输出 {{ row.details.dsh.model_error.output }}</span></p>
-          <strong>本轮准备与注入</strong>
-          <p>准备：{{ preparationLabel(row.details) }}</p>
-          <p v-if="row.details && row.details.configuration">执行器：{{ runnerNames[row.details.configuration.executor] || row.details.configuration.executor }} · 人设：{{ row.persona || '内置默认' }} · 模型：{{ row.details.configuration.model || '未记录' }}</p>
-          <p v-else class="muted">配置快照：未记录</p>
-          <template v-if="row.details && row.details.injections">
-            <p>{{ row.details.dsh ? '拟提供工具' : '可用工具' }}：{{ (row.details.injections.tools || []).join('、') || '无' }}</p>
-            <p v-if="row.details.dsh && row.details.dsh.bridge_registered">守卫确认的真寻工具：{{ Object.keys(row.details.dsh.bridge_registered).join('、') || '无' }} · 联网搜索：{{ { native: '执行端原生', api: '真寻搜索服务', off: '未启用' }[row.details.dsh.search_source] }}</p>
-            <p v-if="row.details.dsh && row.details.dsh.model_tools">模型实际工具：{{ row.details.dsh.model_tools.join('、') || '无' }}</p>
-            <p v-if="row.details.injections.dynamic" class="muted">运行期提醒 · {{ row.details.injections.dynamic.count }} 项 / {{ row.details.injections.dynamic.characters }} 字符 · 仅本轮请求</p>
-            <p v-for="(source, index) in row.details.injections.sources || []" :key="`injection-${index}`" class="muted">{{ injectionSource(source.source) }} · {{ source.role }} · {{ source.count }} 项 / {{ source.characters }} 字符 · {{ source.temporary ? '仅本轮请求' : '随回复保存' }}</p>
-          </template>
-          <p v-else class="muted">注入摘要：未记录</p>
-          <p v-if="row.details && row.details.background">背景：已使用 {{ row.details.background.confirmed }} / {{ row.details.background.read }} 段<span v-if="row.details.background.reason"> · {{ backgroundReason(row.details.background.reason) }}</span><span v-if="row.details.background.truncated"> · 背景消息过多，只使用了部分</span></p>
-          <p v-else class="muted">背景确认：未记录或本轮未使用</p>
+          <details class="preparation">
+            <summary>本轮准备与注入</summary>
+            <p>准备：{{ preparationLabel(row.details) }}</p>
+            <p v-if="row.details && row.details.configuration">执行器：{{ runnerNames[row.details.configuration.executor] || row.details.configuration.executor }} · 人设：{{ row.persona || '内置默认' }} · 模型：{{ row.details.configuration.model || '未记录' }}</p>
+            <p v-else class="muted">配置快照：未记录</p>
+            <template v-if="row.details && row.details.injections">
+              <p>{{ row.details.dsh ? '拟提供工具' : '可用工具' }}：{{ (row.details.injections.tools || []).join('、') || '无' }}</p>
+              <p v-if="row.details.dsh && row.details.dsh.bridge_registered">守卫确认的真寻工具：{{ Object.keys(row.details.dsh.bridge_registered).join('、') || '无' }} · 联网搜索：{{ { native: '执行端原生', api: '真寻搜索服务', off: '未启用' }[row.details.dsh.search_source] }}</p>
+              <p v-if="row.details.dsh && row.details.dsh.model_tools">模型实际工具：{{ row.details.dsh.model_tools.join('、') || '无' }}</p>
+              <p v-if="row.details.injections.dynamic" class="muted">运行期提醒 · {{ row.details.injections.dynamic.count }} 项 / {{ row.details.injections.dynamic.characters }} 字符 · 仅本轮请求</p>
+              <p v-for="(source, index) in row.details.injections.sources || []" :key="`injection-${index}`" class="muted">{{ injectionSource(source.source) }} · {{ source.role }} · {{ source.count }} 项 / {{ source.characters }} 字符 · {{ source.temporary ? '仅本轮请求' : '随回复保存' }}</p>
+            </template>
+            <p v-else class="muted">注入摘要：未记录</p>
+            <p v-if="row.details && row.details.background">背景：已使用 {{ row.details.background.confirmed }} / {{ row.details.background.read }} 段<span v-if="row.details.background.reason"> · {{ backgroundReason(row.details.background.reason) }}</span><span v-if="row.details.background.truncated"> · 背景消息过多，只使用了部分</span></p>
+            <p v-else class="muted">背景确认：未记录或本轮未使用</p>
+          </details>
           <strong>工具调用</strong>
           <p v-for="(tool, callId) in row.details.dsh_tools || {}" :key="callId">DSH · {{ tool.name }} · {{ tool.status === 'completed' ? '已完成' : tool.status === 'unknown' ? '结果待核验' : tool.status === 'failed' ? '未完成' : '执行中' }}</p>
           <p v-if="!row.calls.length && !Object.keys(row.details.dsh_tools || {}).length" class="muted">本次没有调用工具。</p>
@@ -221,6 +231,10 @@ export default {
     refresh() {
       this.loadPage(this.pages)
       if (this.selectedId) this.loadDetail()
+    },
+    resetFilters() {
+      this.query = { source: "", status: "", days: 0 }
+      this.filter()
     },
     filter() {
       this.closeRun(false)
@@ -412,7 +426,9 @@ export default {
 .heading-actions,.filters,footer { display:flex; align-items:center; gap:8px; }
 .heading-actions { order:2; }
 .toggle-filters { display:none; }
-.filters .el-select { width:132px; }
+.filters .el-select { width:126px; }
+.filters .el-button { min-width:44px; color:var(--palette-violet-ink); }
+.heading-actions .el-button + .el-button { margin:0; }
 footer { justify-content:flex-end; padding-top:8px; flex-wrap:wrap; }
 footer .el-button { margin:0; }
 footer .el-button--text { margin-right:auto; }
@@ -425,9 +441,9 @@ footer .el-button--text { margin-right:auto; }
 .run-row time,.headings,.model,.muted,.identifiers { color:var(--text-color-secondary); }
 .elapsed,.tokens { text-align:right; font-variant-numeric:tabular-nums; }
 .run-row .el-tag { justify-self:start; height:auto; white-space:normal; }
-.run-row[aria-pressed=true],button.run-row:hover { background:var(--palette-tint); }
-.run-row[aria-pressed=true] { box-shadow:inset 3px 0 var(--primary-color); }
-.headings { position:sticky; top:0; z-index:1; padding-block:10px; background:var(--bg-color); }
+.run-row[aria-pressed=true],button.run-row:hover { background:var(--ai-paper); }
+.run-row[aria-pressed=true] { box-shadow:inset 4px 0 var(--palette-violet-ink); background:var(--ai-selection); }
+.headings { position:sticky; top:0; z-index:1; padding-block:10px; border:0; border-radius:12px; color:var(--palette-violet-ink); background:var(--ai-paper); font-weight:650; }
 .no-runs { display:grid; gap:12px; justify-items:center; padding:42px 0; }
 .no-runs img { width:66px; }
 .call-detail { width:clamp(350px,32%,680px); min-width:0; overflow:auto; overscroll-behavior:contain; background:var(--palette-paper); border:1px solid var(--border-color-light); border-radius:16px; padding:0 1.3em 1.6em; font-size:clamp(14px,1.06cqi,18px); line-height:1.65; overflow-wrap:anywhere; animation:slide-in .16s ease-out; }
@@ -435,9 +451,13 @@ footer .el-button--text { margin-right:auto; }
 .call-detail header strong { margin-right:auto; display:flex; align-items:center; gap:8px; }
 .call-detail header button { width:44px; height:44px; display:grid; place-items:center; }
 .call-detail header button[aria-disabled=true] { opacity:.6; cursor:progress; }
-.call-detail > strong { display:block; margin-top:16px; }
+.call-detail > strong,.preparation summary { display:block; margin-top:16px; font-weight:700; color:var(--palette-violet-ink); }
+.preparation summary { display:list-item; cursor:pointer; line-height:44px; border-block:1px solid var(--border-color-light); }
+.run-context { display:grid; gap:2px; color:var(--text-color-secondary); font-size:.94em; }
+.run-context b { color:var(--text-color); }
+.call-detail p { margin:6px 0; }
 .call-detail pre { margin:6px 0 12px; background:var(--bg-color); border-radius:12px; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.94em; }
-.snapshot { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; background:var(--palette-tint); border-radius:14px; margin-bottom:16px; padding:12px; font-size:.93em; }
+.snapshot { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; background:var(--ai-paper); border-radius:14px; margin-bottom:16px; padding:12px; font-size:.93em; }
 .run-call { padding:8px 0; border-top:1px dashed var(--border-color); }
 .error-text,.notice { color:var(--danger-color); }
 .identifiers { margin-top:18px; }
@@ -459,15 +479,17 @@ footer .el-button--text { margin-right:auto; }
   .inspecting .run-split { gap:10px; }
   .call-detail { width:50%; padding-inline:13px; }
 }
-@container runs (max-width:686px) {
+@container runs (max-width:812px) {
   .toggle-filters { display:block; }
   .filters { order:3; display:none; width:100%; gap:6px; flex-wrap:wrap; }
   .filters.expanded { display:flex; }
   .filters .el-select { flex:1 1 102px; min-width:0; }
   .heading-actions { gap:4px; }
+}
+@container runs (max-width:686px) {
   .inspecting .run-list { visibility:hidden; }
   .inspecting :is(.zx-section-heading,footer,.notice) { display:none; }
-  .call-detail { position:absolute; inset:0; width:100%; padding:0 12px 12px; }
+  .call-detail { position:absolute; inset:0; width:100%; padding:0 0 12px; border:0; border-radius:0; }
   .call-detail header { padding-block:0; }
 }
 @container runs (max-width:326px) {

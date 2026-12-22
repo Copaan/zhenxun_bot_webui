@@ -9,7 +9,7 @@
       ></div>
       <!-- 侧边栏 -->
       <aside
-        class="app-sidebar z-50 h-screen flex flex-col"
+        id="main-navigation" class="app-sidebar z-50 h-screen flex flex-col"
         :role="drawerOpen ? 'dialog' : null"
         :aria-modal="drawerOpen ? 'true' : null"
         aria-label="主导航"
@@ -47,11 +47,18 @@
             <div class="sidebar-directory">
               <el-autocomplete v-if="drawerOpen" v-model="menuSearch" value-key="name" prefix-icon="el-icon-search" aria-label="搜索全部功能" placeholder="搜索全部功能" :fetch-suggestions="queryMenuSearch" @select="selectSearchResult" />
               <nav class="task-index" aria-label="工作区与任务">
-                <section v-for="space in spaces" :key="space.id" :class="{ expanded: !isCollapsed && space === currentSpace }">
-                  <button class="space-title" :data-workspace="space.id" type="button" :class="{ current: space === currentSpace, 'is-collapsed': isCollapsed }" :aria-label="space.name" :title="space.name" @click="enterSpace(space)">
+                <section v-for="space in spaces" :key="space.id" :class="{ expanded: space === expandedSpace }">
+                  <button
+                    class="space-title" :data-workspace="space.id" type="button"
+                    :class="{ current: space === currentSpace, 'is-collapsed': isCollapsed }"
+                    :aria-label="space.name" :aria-current="space === currentSpace ? 'true' : null"
+                    :aria-expanded="drawerOpen && space.items.length > 1 ? String(space === expandedSpace) : null"
+                    :title="space.name" @click="enterSpace(space)"
+                  >
                     <palette-icon :name="space.icon" /><b>{{ space.name }}</b>
+                    <i v-if="!isCollapsed && space.items.length > 1 && (drawerOpen || space !== currentSpace)" :class="space === expandedSpace ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" aria-hidden="true" />
                   </button>
-                  <div v-if="!isCollapsed && space === currentSpace && space.items.length > 1" class="task-list" :data-workspace="space.id">
+                  <div v-if="space === expandedSpace && space.items.length > 1" class="task-list" :data-workspace="space.id">
                     <template v-for="(task, n) in space.items">
                       <small v-if="space.grouped && (!n || task.group !== space.items[n-1].group)" :key="task.router + ':group'">{{ task.group }}</small>
                       <button :key="task.router" type="button" :aria-current="activeMenu === task.router ? 'page' : null" @click="handleSelect(task.router)">{{ task.name }}</button>
@@ -85,7 +92,7 @@
               v-if="isMobile"
               type="button"
               class="header-icon-button"
-              aria-label="打开导航菜单"
+              aria-label="打开导航菜单" aria-controls="main-navigation" :aria-expanded="String(drawerOpen)"
               @click="toggleMenu"
             >
               <img :src="menuIcon" alt="" width="30" height="30">
@@ -96,13 +103,14 @@
               type="button"
               class="header-icon-button"
               :aria-label="isCollapsed ? '展开导航菜单' : '收起导航菜单'"
+              aria-controls="main-navigation" :aria-expanded="String(!isCollapsed)"
               @click="toggleCollapse"
             >
               <i :class="isCollapsed ? 'el-icon-s-unfold' : 'el-icon-s-fold'"></i>
             </button>
-            <transition name="title-slide" mode="out-in">
-              <span :key="currentMenuName" class="header-title" aria-live="polite">{{ !currentSpace || currentSpace.id === 'desk' || (isMobile && activeMenu === '/ai/chat?tab=console') ? currentMenuName : currentSpace.name }}</span>
-            </transition>
+            <span class="header-title" aria-live="polite" :title="currentMenuName">
+              {{ headerContext }}
+            </span>
 
             <el-autocomplete
               v-if="!isMobile"
@@ -114,66 +122,44 @@
               :fetch-suggestions="queryMenuSearch"
               @select="selectSearchResult"
             />
-            <el-tooltip :content="restartTooltip" placement="bottom">
-              <el-badge :value="pendingRestartCount" :hidden="!pendingRestartCount" class="restart-badge">
-                <button
-                  type="button"
-                  class="header-icon-button"
-                  :disabled="!restartAvailable || restartLoading"
-                  aria-label="重启真寻"
-                  @click="restartWorker"
-                >
-                  <i v-if="restartLoading" class="el-icon-loading"></i><palette-icon v-else name="refresh" :size="18" />
-                </button>
-              </el-badge>
-            </el-tooltip>
           </div>
 
-          <!-- 右侧功能区 -->
           <div class="header-group header-actions">
-            <el-tooltip :content="startupSummary.detail" placement="bottom" :disabled="startupDrawerVisible">
+            <el-badge :value="pendingRestartCount" :hidden="!pendingRestartCount" :max="99" class="restart-badge">
               <button
-                type="button"
-                class="startup-status"
-                :class="`is-${startupSummary.status}`"
-                :aria-label="startupSummary.label"
-                @click="openStartupReport"
+                type="button" class="startup-status" :class="'is-' + headerStatus.status"
+                :aria-label="statusDescription" :title="statusDescription"
+                aria-haspopup="dialog" @click="openStartupReport"
               >
-                <i></i>
-                <span class="hidden lg:inline">{{ startupSummary.label }}</span>
+                <i :class="headerStatus.status === 'ok' ? 'el-icon-circle-check' : 'el-icon-warning-outline'" aria-hidden="true" />
+                <span>{{ headerStatus.label }}</span><b>{{ compactStatus }}</b>
               </button>
-            </el-tooltip>
-            <el-tooltip :content="socketSummary.detail" placement="bottom">
-              <span class="socket-status" :class="`is-${socketSummary.status}`">
-                <i></i><span class="hidden lg:inline">{{ socketSummary.label }}</span>
-              </span>
-            </el-tooltip>
+            </el-badge>
             <!-- 主题切换 -->
             <el-dropdown
-              @command="handleThemeChange"
+              @command="setAppTheme"
               trigger="click"
             >
-              <button type="button" class="header-icon-button" aria-label="切换主题">
-                <palette-icon name="ai" :size="19" />
+              <button type="button" class="header-icon-button" aria-label="切换主题" :title="themeLabel">
+                <i :class="appTheme.active === 'dark' ? 'el-icon-moon' : 'el-icon-sunny'" aria-hidden="true" />
               </button>
               <el-dropdown-menu
                 slot="dropdown"
-                class="shadow-lg overflow-hidden"
+                class="theme-options"
               >
                 <el-dropdown-item
                   v-for="theme in appThemes"
                   :key="theme.value"
                   :command="theme.value"
-                  class="flex items-center px-4 py-2 transition-all duration-200"
+                  :class="{ 'is-current': theme.value === appTheme.mode }"
                 >
-                  <i
-                    :class="theme.icon"
-                    class="mr-2"
-                    :style="{ color: theme.color }"
-                  ></i>
-                  <span :style="{ color: 'var(--text-color)' }">{{
-                    theme.label
-                  }}</span>
+                  <i :class="theme.icon" aria-hidden="true" />
+                  {{ theme.label }}
+                  <small v-if="theme.value === 'system' && appTheme.mode === 'system'">当前{{ appTheme.active === 'dark' ? '夜间' : '日间' }}</small>
+                  <template v-if="theme.value === appTheme.mode">
+                    <span class="sr-only">已选</span>
+                    <i class="el-icon-check" aria-hidden="true" />
+                  </template>
                 </el-dropdown-item>
               </el-dropdown-menu>
             </el-dropdown>
@@ -186,8 +172,7 @@
               class="bot-switch-dropdown"
               @command="selectBot"
             >
-              <button type="button" class="bot-switch flex items-center cursor-pointer group" aria-label="切换 Bot">
-                <span class="mr-2 hidden md:inline" :style="{ color: 'var(--text-color)' }">切换 Bot</span>
+              <button type="button" class="bot-switch" :aria-label="'切换 Bot，当前：' + (botInfo.nickname || botInfo.runtime_bot_id || '未命名')">
                 <el-image
                   :src="botInfo.ava_url || logoUrl"
                   class="bot-avatar rounded-full object-cover border-2"
@@ -195,7 +180,8 @@
                 >
                   <img slot="error" class="w-full h-full object-cover" :src="logoUrl" alt="当前机器人头像" />
                 </el-image>
-                <i class="el-icon-arrow-down ml-1 hidden md:inline"></i>
+                <span>{{ botInfo.nickname || botInfo.runtime_bot_id || '切换 Bot' }}</span>
+                <i class="el-icon-arrow-down" aria-hidden="true"></i>
               </button>
               <el-dropdown-menu slot="dropdown" class="bot-switch-menu">
                 <el-dropdown-item
@@ -219,9 +205,9 @@
               </el-dropdown-menu>
             </el-dropdown>
             <button
-              v-else
+              v-else-if="menuAvailable('/protocol')"
               type="button"
-              class="header-icon-button"
+              class="header-icon-button connect-bot"
               aria-label="连接机器人"
               @click="navigateTo('/protocol')"
             >
@@ -235,7 +221,7 @@
               trigger="click"
               popper-class="account-dropdown-menu"
             >
-              <button type="button" class="header-icon-button account-switch" aria-label="账户菜单">
+              <button type="button" ref="accountTrigger" class="header-icon-button account-switch" aria-label="账户菜单">
                 <i class="el-icon-user"></i>
                 <span class="hidden md:inline">管理员</span>
                 <i class="el-icon-arrow-down hidden md:inline"></i>
@@ -308,26 +294,37 @@
     />
     <plugin-operation-dialog />
     <el-drawer
-      title="启动事务"
+      title="运行状态与重启"
       append-to-body
       :visible.sync="startupDrawerVisible"
       :size="isMobile ? '100%' : '460px'"
       custom-class="startup-drawer"
     >
-      <div v-loading="startupReportLoading" class="startup-report">
+      <div class="startup-report">
         <div class="startup-report-summary">
           <strong>{{ startupSummary.label }}</strong>
-          <span>{{ startupElapsed }}</span>
+          <i v-if="startupReportLoading" class="el-icon-loading" aria-label="正在读取启动报告" />
+          <span v-else-if="startupReport.elapsed_ms != null">启动耗时 {{ startupElapsed }}</span>
+        </div>
+        <p v-if="startupSummary.status !== 'ok'" class="startup-diagnostic">{{ startupSummary.detail }}</p>
+        <p v-if="startupReportError" class="startup-failures" role="status">部分详情暂不可用，关闭后重新打开可重试。</p>
+        <div class="startup-report-row">
+          <span>WebUI 实时通道</span>
+          <strong :title="socketSummary.detail">{{ socketSummary.label }}</strong>
+        </div>
+        <div class="startup-report-row restart-row">
+          <span>{{ restartTooltip }}</span>
+          <el-button plain :disabled="!restartAvailable" :loading="restartLoading" icon="el-icon-switch-button" @click="restartWorker">重启真寻</el-button>
         </div>
         <div class="startup-report-row">
           <span>运行模式</span>
           <strong :class="{ 'is-failed': startupOperatingMode === 'management_only' }">
-            {{ startupOperatingMode === "management_only" ? "仅管理面" : startupOperatingMode === "setup_only" ? "首次配置" : "正常" }}
+            {{ operatingModeLabel }}
           </strong>
         </div>
         <div class="startup-report-row">
           <span>Bot 事件入口</span>
-          <strong>{{ startupReport.accepts_bot_events ? "开放" : "关闭" }}</strong>
+          <strong>{{ startupStatus.state === 'unknown' || startupReport.accepts_bot_events == null ? "待确认" : startupReport.accepts_bot_events ? "开放" : "关闭" }}</strong>
         </div>
         <section v-if="startupReport.running_operations?.length" class="startup-report-section">
           <h3>正在并行准备</h3>
@@ -484,9 +481,10 @@ export default {
       },
       startupDrawerVisible: false,
       startupReportLoading: false,
+      startupReportError: false,
       startupPollTimer: null,
       pluginOperationTimer: null, pluginOperationController: null, pluginReadSequence: 0,
-      asideShow: false,
+      asideShow: false, drawerSpace: null,
       isCollapsed: false,
       isMobile: false,
       compact: false,
@@ -519,6 +517,7 @@ export default {
       else this.pausePluginOperation()
     },
     drawerOpen(open) {
+      this.drawerSpace = null
       if (open) {
         this.$nextTick(() => {
           if (this.drawerOpen) this.$el.querySelector('.mobile-sidebar-close')?.focus({ preventScroll: true })
@@ -535,12 +534,25 @@ export default {
     },
   },
   computed: {
+    themeLabel() {
+      return "切换主题 · " + this.appThemes.find(theme => theme.value === this.appTheme.mode).label
+    },
     spaces() { return availableSpaces(this.menus, this.ext.pages) },
     activeMenu() { return taskKey(this.$route) },
     pageKey() { return JSON.stringify([surfaceKey(this.$route), this.routeRequiresBot && this.botInfo.bot_key]) },
     currentSpace() { return this.spaces.find(space => space.items.some(item => item.router === this.activeMenu)) },
+    expandedSpace() {
+      if (this.isCollapsed) return null
+      if (this.drawerOpen && this.drawerSpace != null) return this.spaces.find(space => space.id === this.drawerSpace)
+      return this.currentSpace
+    },
     currentTask() { return this.currentSpace?.items.find(task => task.router === this.activeMenu) },
     currentMenuName() { return this.currentTask?.name || this.$route.name || "真寻" },
+    headerContext() {
+      if (!this.currentSpace || this.currentSpace.id === "desk") return this.currentMenuName
+      if (this.isMobile && this.currentSpace.id !== "plugins") return this.currentMenuName
+      return this.currentSpace.name
+    },
     botInfo() {
       return this.$store.state.botInfo || {}
     },
@@ -575,20 +587,33 @@ export default {
       if (this.isMobile) return "100%"
       return this.drawerOpen ? "100%" : `calc(100% - ${this.getMenuWidth()})`
     },
+    headerStatus() {
+      if (this.startupSummary.status !== "ok") return this.startupSummary
+      if (this.socketSummary.status !== "ok") return this.socketSummary
+      return this.pendingRestartCount ? { status: "warning", label: "待重启" } : this.startupSummary
+    },
+    compactStatus() {
+      return { ok: "状态", danger: "异常", warning: "提醒", unknown: "待查" }[this.headerStatus.status]
+    },
+    statusDescription() {
+      const pending = this.pendingRestartCount ? "，" + this.restartTooltip : ""
+      return "运行状态与重启：" + this.startupSummary.label + "，" + this.socketSummary.label + pending
+    },
     socketSummary() {
       const state = this.socketStates.status
       if (state === "connected") {
         return { status: "ok", label: "实时通道正常", detail: "WebUI状态通道已连接" }
       }
       if (state === "reconnecting") {
-        return { status: "warning", label: "正在重连", detail: "状态通道断开，正在自动重连" }
+        return { status: "warning", label: "通道重连中", detail: "状态通道断开，正在自动重连" }
       }
-      return { status: "warning", label: "正在连接", detail: "正在建立WebUI状态通道" }
+      return { status: "warning", label: "通道连接中", detail: "正在建立WebUI状态通道" }
     },
     startupSummary() {
       const state = this.startupStatus.state || "starting"
+      if (state === "unknown") return { status: "unknown", label: "启动状态待确认", detail: "启动状态接口请求失败，无法确认当前启动状态，稍后会自动重试" }
       if (this.startupStatus.operating_mode === "setup_only") return { status: "warning", label: "等待配置", detail: "首次配置尚未完成，Bot运行时和数据库暂未启动" }
-      if (state === "warmup_ready") return { status: "ok", label: "服务正常", detail: "服务启动正常" }
+      if (state === "warmup_ready") return { status: "ok", label: "启动正常", detail: "服务启动正常" }
       if (state === "runtime_ready") return { status: "warning", label: "服务预热", detail: "Bot运行时已就绪，渲染与AI服务正在预热" }
       if (state === "degraded") {
         const reason = (this.startupStatus.degraded_reasons || [])[0]
@@ -597,14 +622,17 @@ export default {
         return { status: "warning", label: "部分降级", detail: source ? `${stage}：${source} (${reason.code})` : `启动完成，但有 ${this.startupStatus.errors?.length || 1} 项能力降级` }
       }
       if (state === "failed") return { status: "danger", label: "启动异常", detail: "Bot运行时初始化失败，管理功能仍可用于诊断" }
-      if (state === "unknown") return { status: "unknown", label: "启动状态暂不可读取", detail: "启动状态接口请求失败，无法确认当前启动状态，稍后会自动重试" }
       return { status: "warning", label: "运行时初始化", detail: "WebUI与数据库已可用，Bot事件暂不处理" }
     },
     startupElapsed() {
       return this.formatDuration(this.startupReport.elapsed_ms || this.startupStatus.elapsed_ms || 0)
     },
     startupOperatingMode() {
-      return this.startupReport.operating_mode || this.startupStatus.operating_mode || "normal"
+      return this.startupReport.operating_mode || this.startupStatus.operating_mode
+    },
+    operatingModeLabel() {
+      if (this.startupStatus.state === "unknown") return "待确认"
+      return { management_only: "仅管理面", setup_only: "首次配置", normal: "正常" }[this.startupOperatingMode] || "待确认"
     },
     startupStages() {
       const stages = this.startupReport.stages || this.startupStatus.stages || {}
@@ -642,7 +670,6 @@ export default {
     restartSnapshot() { return this.$store.state.restartStatus.snapshot },
     restartAvailable() { return this.restartSnapshot.launcher_managed },
     pendingRestartCount() { return this.restartSnapshot.pending_count },
-    pendingRestartReasons() { return this.restartSnapshot.pending_reasons },
     restartStatusUnknown() { return !this.$store.state.restartStatus.known },
     restartTooltip() { return this.$store.getters["restartStatus/message"] },
   },
@@ -694,9 +721,9 @@ export default {
     if (this.startupPollTimer) window.clearTimeout(this.startupPollTimer)
     document.body.style.overflow = ""
   },
-  inject: ["setAppTheme", "appThemes"],
+  inject: ["setAppTheme", "appThemes", "appTheme"],
   provide() { return {
-    menuAvailable: path => this.spaces.some(space => space.items.some(task => task.path === path)),
+    menuAvailable: this.menuAvailable,
     extensionHost: { state: this.ext, refresh: () => this.loadExtensions(true) }
   } },
   methods: {
@@ -847,8 +874,11 @@ export default {
     },
     async openStartupReport() {
       this.startupDrawerVisible = true
+      if (this.startupReportLoading) return
       this.startupReportLoading = true
+      this.startupReportError = false
       this.startupReport = { ...this.startupStatus }
+      this.lifecycleStatus = {}
       try {
         const [response, lifecycleResponse] = await Promise.all([
           this.getRequest(
@@ -863,9 +893,12 @@ export default {
           ),
         ])
         if (response?.suc && response.data) this.startupReport = response.data
+        else this.startupReportError = true
         if (lifecycleResponse?.suc && lifecycleResponse.data) {
           this.lifecycleStatus = lifecycleResponse.data
-        }
+        } else this.startupReportError = true
+      } catch {
+        this.startupReportError = true
       } finally {
         this.startupReportLoading = false
       }
@@ -1019,9 +1052,17 @@ export default {
         this.restartLoading = false
       }
     },
+    menuAvailable(path) { return this.spaces.some(space => space.items.some(task => task.path === path)) },
     enterSpace(space) {
+      if (this.drawerOpen) {
+        if (space.items.length > 1) {
+          this.drawerSpace = space === this.expandedSpace ? "" : space.id
+          this.revealMenuItem()
+        } else this.handleSelect(space.items[0].router)
+        return
+      }
       if (this.isCollapsed && space === this.currentSpace) { this.toggleCollapse(); return }
-      if (space === this.currentSpace) { if (this.isMobile && !this.asideShow) this.toggleMenu(); return }
+      if (space === this.currentSpace) { if (this.isMobile) this.toggleMenu(); return }
       if (this.isCollapsed && space.items.length > 1 && !this.compact) this.toggleCollapse()
       const recent = sessionStorage.getItem('journal-task:' + space.id)
       const available = space.items.filter(task => {
@@ -1075,6 +1116,7 @@ export default {
     },
     async dropdownClick(cmd) {
       if (cmd === "account-security") {
+        this.$refs.accountTrigger?.focus({ preventScroll: true })
         this.accountSecurityVisible = true
       } else if (cmd === "logout") {
         if (hasDirtyState()) {
@@ -1262,15 +1304,17 @@ export default {
         if (requestSequence === this.botRequestSequence) this.botInitialized = true
       }
     },
-    handleThemeChange(command) {
-      this.setAppTheme(command)
-      EventBus.$emit("change-theme", { timestamp: Date.now() })
-    },
   },
 }
 </script>
 
 <style scoped>
+.header-icon-button > :is(.el-icon-sunny,.el-icon-moon) { font-size:20px; color:var(--primary-color); }
+.theme-options { min-width: 196px; }
+.theme-options .el-dropdown-menu__item { display:flex; align-items:center; gap:var(--space-2); }
+.theme-options .is-current { color:var(--primary-color); font-weight:600; }
+.theme-options small { color:var(--text-color-secondary); font-size:var(--font-size-xxs); font-weight:400; }
+.theme-options .el-icon-check { margin-left:auto; font-weight:700; }
 .app-sidebar,
 .app-content {
   transition: width 180ms ease, transform 180ms ease;
@@ -1312,11 +1356,11 @@ export default {
 }
 
 .brand-area {
-  height: 84px;
+  height: 76px;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 14px 18px 8px;
+  padding: 12px 18px;
 }
 
 .app-sidebar.is-mobile .brand-area {
@@ -1331,70 +1375,61 @@ export default {
 
 
 .app-header {
+  container: topbar / inline-size;
   min-height: 64px;
-  gap: 12px;
-  padding: 12px 18px;
+  padding: 10px clamp(12px, 2vw, 32px);
+  gap: var(--space-4);
+  background: var(--palette-paper);
   border-bottom: 1px solid var(--border-color-light);
 }
-
-.header-group {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
+.header-group,.header-icon-button,.bot-switch,.startup-status {
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+  min-width:0;
 }
-
 .header-title {
-  display: inline-block;
-  min-width: 0;
-  max-width: 40vw;
-  overflow: hidden;
-  color: var(--text-color);
-  font-size: 16px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color:var(--text-color);
+  font-size:clamp(1rem,.85rem + .4vw,1.25rem);
+  font-weight:750;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }
-
-.header-primary { flex: 1 1 0; }
-.header-actions { flex: 0 0 auto; }
-.header-actions > *, .header-primary > .restart-badge { flex-shrink: 0; }
-
-.header-icon-button {
-  display: inline-flex;
-  min-width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  color: var(--primary-color);
-  background: var(--bg-color-secondary);
-  font-size: 16px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.2s, border-color 0.2s;
+.header-primary { flex:1; gap:var(--space-3); }
+.header-actions,.header-actions > * { flex:none; }
+.header-icon-button,.bot-switch,.startup-status {
+  justify-content:center;
+  min-width:44px;
+  min-height:44px;
+  padding-inline:8px;
+  border-radius:var(--radius-control);
+  color:var(--text-color);
+  font-size:.875rem;
+  transition:background var(--ui-transition);
 }
-
-.header-icon-button span {
-  color: var(--text-color);
-  font-size: 14px;
+.header-icon-button { flex:none; font-size:18px; }
+.header-icon-button span { font-size:.875rem; }
+.header-icon-button .el-icon-arrow-down,.bot-switch i { font-size:12px; }
+.header-icon-button:hover,.bot-switch:hover { background:var(--bg-color-hover); }
+.bot-avatar { width:32px; height:32px; }
+.bot-switch > span { max-width:8em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.restart-badge { margin-right:8px; }
+.restart-badge ::v-deep .el-badge__content { top:4px; right:15px; }
+.startup-status {
+  --signal:var(--warning-color);
+  padding-inline:12px;
+  background:color-mix(in srgb,var(--signal) 8%,var(--palette-paper));
+  color:var(--signal);
+  font-weight:600;
+  font-size:.8125rem;
 }
-
-.header-icon-button:hover:not(:disabled) {
-  border-color: var(--primary-color-light-7);
-  background: var(--primary-color-light-9);
-}
-
-.bot-avatar {
-  width: 38px;
-  height: 38px;
-}
-
-.header-icon-button:disabled { opacity: .45; cursor: not-allowed; }
+.startup-status.is-ok { --signal:var(--success-color); }
+.startup-status.is-danger { --signal:var(--danger-color); }
+.startup-status.is-unknown { --signal:var(--info-color); }
+.startup-status i { font-size:18px; }
+.startup-status b { display:none; }
+.startup-status:hover { box-shadow:inset 0 0 0 1px currentColor; }
 .bot-switch-menu { width: 280px; max-width: calc(100vw - 24px); max-height: min(70vh, 600px); overflow-y: auto; }.bot-switch-item { height: auto !important; padding: 10px 12px !important; line-height: 1.4 !important; }.bot-switch-identity { display: flex; align-items: center; min-width: 0; gap: 10px; }.bot-switch-identity .el-image { flex: none; }.bot-switch-identity strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.bot-switch-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 12px; color: var(--text-color-secondary); }.bot-switch-meta span { min-width: 0; overflow-wrap: anywhere; }
 
 .app-main {
@@ -1408,118 +1443,33 @@ export default {
   overflow: auto;
 }
 
-.route-fade-enter-active {
-  transition: opacity 300ms ease-in-out, transform 300ms ease-in-out;
+.route-fade-enter-active { transition:opacity 180ms ease; }
+.route-fade-enter { opacity:0; }
+.global-search { flex:1; min-width:120px; max-width:320px; margin-inline-start:12px; }
+.global-search ::v-deep .el-input__inner { height:40px; }
+@container topbar (max-width:1000px) {
+  .account-switch :is(span,.el-icon-arrow-down),.connect-bot span { display:none; }
 }
-.route-fade-enter {
-  opacity: 0;
-  transform: translateY(20px);
+@container topbar (max-width:860px) {
+  .bot-switch > :is(span,.el-icon-arrow-down) { display:none; }
+  .bot-switch { padding:0; }
+  .header-group { gap:4px; }
 }
-.title-slide-enter-active,
-.title-slide-leave-active {
-  transition: opacity 300ms ease, transform 300ms ease;
+@container topbar (max-width:720px) {
+  .startup-status { gap:4px; padding-inline:8px; }
+  .startup-status span { display:none; }
+  .startup-status b { display:inline; }
+  .global-search { margin-inline-start:4px; }
 }
-.title-slide-enter {
-  opacity: 0;
-  transform: translateY(-10px);
+@container topbar (max-width:545px) {
+  .header-primary:has(.global-search) .header-title { display:none; }
+  .global-search ::v-deep .el-input__inner { padding-right:5px; }
+  .restart-badge { margin-right:0; }
 }
-.title-slide-leave-to {
-  opacity: 0;
-  transform: translateY(10px);
+@container topbar (max-width:350px) {
+  .startup-status { flex-direction:column; gap:0; padding:0; line-height:1.3; }
+  .header-group { gap:0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .route-fade-enter-active,
-  .title-slide-enter-active,
-  .title-slide-leave-active {
-    transition: opacity 120ms ease;
-  }
-  .route-fade-enter,
-  .title-slide-enter,
-  .title-slide-leave-to {
-    transform: none;
-  }
-}
-
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: var(--primary-color-light-9);
-  border-radius: 10px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--primary-color-light-7);
-  border-radius: 10px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--primary-color-light-5);
-}
-
-.global-search {
-  flex: 1 1 180px;
-  width: 180px;
-  min-width: 0;
-  max-width: 330px;
-}
-
-@media (max-width: 1199px) {
-  .global-search { flex: 1 1 130px; width: 130px; max-width: 220px; }
-}
-
-::v-deep .global-search .el-input__inner {
-  height: 38px;
-  border-color: var(--border-color);
-  border-radius: 10px;
-  background: var(--bg-color);
-  color: var(--text-color);
-}
-
-.socket-status,
-.startup-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--text-color-secondary);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-@media (max-width: 767px) {
-  .socket-status {
-    display: none;
-  }
-}
-
-.startup-status {
-  min-height: 34px;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.startup-status:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: 2px;
-}
-
-.socket-status i,
-.startup-status i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--el-color-warning);
-}
-
-.socket-status.is-ok i,
-.startup-status.is-ok i {
-  background: var(--el-color-success);
-}
-
-.startup-status.is-danger i { background: var(--el-color-danger); }
-.startup-status.is-unknown i { background: var(--el-color-info); }
-
 ::v-deep .startup-drawer {
   background: var(--bg-color-secondary);
   color: var(--text-color);
@@ -1533,9 +1483,12 @@ export default {
 .startup-report {
   height: 100%;
   overflow-y: auto;
-  padding: 0 22px 28px;
+  padding: 0 var(--overlay-inset) 28px;
+  overflow-wrap:anywhere;
 }
 
+.startup-report .restart-row { padding:8px 0 14px; border-bottom:1px solid var(--border-color-light); margin-bottom:8px; }
+.restart-row .el-button { flex:none; }
 .startup-report-summary,
 .startup-current-operation,
 .startup-report-row,
@@ -1587,7 +1540,7 @@ export default {
 .startup-operation-row strong {
   color: var(--text-color);
   font-weight: 600;
-  white-space: nowrap;
+  text-align:right;
 }
 
 .startup-report-row strong.is-failed,
@@ -1672,18 +1625,8 @@ export default {
   padding-top: 6px;
 }
 
-.sidebar-scroll::-webkit-scrollbar {
-  width: 4px;
-}
-.sidebar-scroll::-webkit-scrollbar-track {
-  background: transparent !important;
-}
-
 @media (max-width: 767px) {
-  .app-header { min-height: 56px; padding: 9px 12px; }
-  .header-group { gap: 8px; }
-  .header-icon-button, .bot-avatar { min-width: 36px; width: auto; height: 36px; }
-  .bot-avatar { width: 36px; }
+  .app-header { min-height:56px; gap:4px; padding:6px 8px; }
   .startup-diagnostic-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
 
@@ -1694,18 +1637,30 @@ export default {
 }
 .palette-brand { display:flex; align-items:center; gap:10px; font-weight:750; font-size:21px; white-space:nowrap; }
 .palette-brand small { display:block; font:700 10px/1.35 var(--ui-font); color:var(--primary-color); letter-spacing:.25em; }
-.sidebar-directory { padding:0 8px; }
+.sidebar-directory { padding:4px 8px 0; }
 .task-index { padding:0 5px 14px; }
 .task-index section + section { margin-top:5px; }
 .space-title, .task-list button, .pocket-spaces button { cursor:pointer; background:transparent; color:var(--text-color); border:0; }
 .space-title { display:flex; align-items:center; gap:13px; width:100%; min-height:50px; padding:8px 15px; border-radius:14px; text-align:left; }
+.space-title i { margin-left:auto; font-size:13px; color:var(--text-color-secondary); }
+.space-title b { font-weight:600; }
+.space-title.current b { font-weight:750; }
+.space-title[aria-expanded="true"]:not(.current) { background:color-mix(in srgb,var(--wash) 22%,var(--palette-paper)); }
 .space-title.is-collapsed { flex-direction:column; gap:4px; justify-content:center; padding:7px 0; font-size:12px; min-height:60px; }
 .space-title:hover, .task-list button:hover { background:var(--bg-color-hover); }
 .space-title.current, .pocket-spaces button[aria-current] {
-  background:color-mix(in srgb,var(--wash) 18%,var(--palette-paper));
-  box-shadow:inset 4px 0 var(--wash);
+  position:relative; background:color-mix(in srgb,var(--wash) 20%,var(--palette-paper));
 }
-.task-list { margin:6px 0 12px 23px; padding-left:10px; border-left:1px solid var(--border-color-light); }
+.space-title.current::before,.pocket-spaces button[aria-current]::before {
+  content:""; position:absolute; width:4px; height:20px; left:0; border-radius:4px;
+  background:color-mix(in srgb,var(--text-color) 62%,var(--wash));
+}
+.pocket-spaces button[aria-current]::before { width:20px; height:3px; left:calc(50% - 10px); top:0; }
+@media (forced-colors:active) {
+  .space-title.current,.pocket-spaces button[aria-current],.task-list button[aria-current] { outline:2px solid Highlight; outline-offset:-3px; }
+}
+.task-list { margin:6px 0 12px 24px; padding-left:8px; border-left:2px solid color-mix(in srgb,var(--wash) 48%,var(--border-color-light)); overflow-wrap:anywhere; }
+.task-list button { line-height:1.5; }
 .task-list small {
   display:flex; align-items:center; gap:7px; margin:14px 8px 4px 5px;
   color:color-mix(in srgb,var(--wash) 39%,var(--text-color)); font-size:12px; line-height:1.6; font-weight:700;
@@ -1716,7 +1671,7 @@ export default {
 .task-list small::before { content:""; width:7px; height:7px; background:var(--wash); transform:rotate(45deg); border-radius:2px; }
 .task-list small::after { content:""; flex:1; height:1px; background:color-mix(in srgb,var(--wash) 36%,var(--border-color-light)); }
 .task-list button { display:block; width:100%; padding:8px 10px; border-radius:10px; text-align:left; font-size:14px; }
-.task-list button[aria-current] { color:var(--primary-color); background:var(--palette-tint); font-weight:650; }
+.task-list button[aria-current] { color:var(--text-color); background:color-mix(in srgb,var(--wash) 20%,var(--palette-paper)); font-weight:700; }
 .pocket-spaces { display:flex; flex:none; border-top:1px solid var(--border-color-light); background:var(--palette-paper); padding:5px 6px; z-index:2; }
 .pocket-spaces button { flex:1; min-height:56px; display:grid; gap:3px; place-content:center; justify-items:center; font-size:12px; border-radius:14px; }
 .pocket-spaces button[aria-current] { box-shadow:none; font-weight:700; }
@@ -1724,18 +1679,6 @@ export default {
 .app-content.rail-free { padding-left:env(safe-area-inset-left); }
 .app-content.keyboard-open { padding-bottom:0; }
 .short-keyboard:has(.agent-console,.friend-manager-container.mobile-view-chat) .app-header { display:none; }
-.app-header { container: topbar / inline-size; padding-inline:clamp(12px,2vw,38px); background:var(--bg-color); }
-.header-title { font-size:clamp(15px,1.5vw,21px); font-weight:750; }
-@container topbar (max-width:820px) {
-  .account-switch :is(span,.el-icon-arrow-down) { display:none; }
-}
-@container topbar (max-width:670px) {
-  .bot-switch > :is(span,.el-icon-arrow-down) { display:none; }
-}
-@container topbar (max-width:460px) {
-  .header-primary:has(.global-search) .header-title { display:none; }
-  .global-search ::v-deep .el-input__inner { padding-right:5px; }
-}
 .sidebar-scroll,.task-list { scrollbar-width:thin; }
 .app-sidebar { padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .app-sidebar.is-mobile { top:var(--panel-offset); }
@@ -1762,6 +1705,7 @@ export default {
     grid-column:1/-1; display:grid; grid-template-rows:repeat(5,1fr); padding:0 6px;
   }
   .task-index:has(.task-list) { grid-template-columns:56px minmax(0,1fr); }
+  .task-index:has(.task-list) .space-title i { display:none; }
   .task-index:has(.task-list) .space-title {
     grid-column:1; flex-direction:column; justify-content:center; gap:0; padding:0; font-size:12px; min-height:44px;
   }
@@ -1772,20 +1716,16 @@ export default {
   .task-list button,.mobile-sidebar-close,.startup-status,.bot-switch { min-height:44px; }
   .mobile-sidebar-close,.startup-status,.bot-switch { min-width:44px; justify-content:center; }
   .mobile-sidebar-close { flex-basis:44px; }
-  .header-primary > button:first-child { background:transparent; border:none; padding:0; }
+  .global-search ::v-deep .el-input__inner { height:44px; }
   .app-header { padding-block:6px; }
 }
-@media(max-width:410px){
-  .header-title { font-size:13px; max-height:2.4em; overflow:hidden; }
-  .header-primary { flex:auto; }
-}
-@media(max-width:370px){.header-title {display:none;}}
 @media(max-height:479px) and (min-width:520px){
   .palette-shell { --rail-width:calc(70px + env(safe-area-inset-left)); }
   .compact .brand-area { display:none; }
-  .compact .task-index { padding:4px 0; }
+  .compact .task-index { padding:4px 0; display:flex; flex-direction:column; }
   .compact section + section { margin-top:1px; }
   .space-title.is-collapsed { min-height:50px; gap:1px; padding:4px 0; }
+  .compact .space-title.current::before { top:calc(50% - 10px); }
   .app-header { min-height:48px; padding-block:2px; }
 }
 </style>

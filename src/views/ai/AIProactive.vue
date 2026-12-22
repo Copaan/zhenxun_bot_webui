@@ -1,49 +1,62 @@
 <template>
-  <div class="ai-proactive" :class="pane">
+  <div class="ai-proactive">
     <div class="task-actions">
       <div class="pane-switch" role="group" aria-label="主动对话分区">
-        <button type="button" :aria-pressed="pane === 'groups'" @click="pane = 'groups'">按群设置</button>
-        <button type="button" :aria-pressed="pane === 'tasks'" @click="pane = 'tasks'">主动任务</button>
+        <button type="button" :aria-pressed="pane === 'groups'" @click="pane = 'groups'">
+          <palette-icon name="people" :size="19" />按群设置
+          <span v-if="groupsDirty" class="pending">未保存</span>
+        </button>
+        <button type="button" :aria-pressed="pane === 'tasks'" @click="pane = 'tasks'">
+          <palette-icon name="clock" :size="19" />主动任务
+          <span v-if="!tasksLoading && !tasksError">{{ tasks.length }}</span>
+        </button>
       </div>
-      <el-button size="small" type="primary" icon="el-icon-plus" :disabled="tasksLoading || !!tasksError" @click="openTask()">新建任务</el-button>
+      <div v-if="pane === 'groups'" class="heading-actions">
+        <el-input v-model="search" size="small" prefix-icon="el-icon-search" clearable placeholder="搜索群号或群名" label="搜索群号或群名" class="search" />
+        <el-button size="small" icon="el-icon-refresh" :loading="loading" @click="refreshGroups">刷新</el-button>
+      </div>
+      <div v-else class="heading-actions">
+        <el-button size="small" :loading="tasksLoading" icon="el-icon-refresh" @click="loadTasks">刷新任务</el-button>
+        <el-button size="small" type="primary" icon="el-icon-plus" :disabled="tasksLoading || !!tasksError" @click="openTask()">新建任务</el-button>
+      </div>
     </div>
-    <div class="group-pane" v-loading="loading">
-      <div class="zx-section-heading">
-        <div>
-          <h2>按群主动对话</h2>
-          <p>概率按消息抽样，监听攒够消息再判断。限额留空继承全局，0 为不限。<template v-if="overview && !stateError">今日消耗 {{ overview.used_tokens }} tokens，偷表情判断 {{ overview.steal_judges }} 次。</template></p>
-        </div>
-        <div class="heading-actions">
-          <el-input v-model="search" size="small" clearable placeholder="搜索群号或群名" class="search" />
-          <el-button size="small" icon="el-icon-refresh" @click="refreshGroups">刷新</el-button>
+    <div v-show="pane === 'groups'" class="group-pane" v-loading="loading">
+      <div class="group-notes">
+        <details>
+          <summary>设置说明</summary>
+          <p>概率模式按消息抽样，监听模式攒够消息再判断。限额留空继承全局，0 表示不限。</p>
+        </details>
+        <div v-if="overview && !stateError" class="activity">
+          <span>今日消耗 <b>{{ overview.used_tokens.toLocaleString() }}</b> tokens</span>
+          <span>偷表情判断 <b>{{ overview.steal_judges }}</b> 次</span>
         </div>
       </div>
-      <el-alert v-if="stateError" :title="stateError" type="warning" :closable="false" show-icon />
+      <el-alert v-if="groupsError" title="群设置加载失败，请刷新" :description="groupsError" type="error" :closable="false" show-icon />
+      <el-alert v-else-if="stateError" :title="stateError" type="warning" :closable="false" show-icon />
       <p v-if="statesLoading" class="muted">正在读取当前页的运行状态，群设置可先编辑。</p>
-      <el-table class="record-form" data-adaptive="proactive" :cell-style="$tableLabel" :data="pagedRows" size="small" row-key="group_id" empty-text="暂无群">
+      <el-table v-if="rows.length || (!groupsError && !loading)" class="record-form" data-adaptive="proactive" :cell-style="$tableLabel" :data="pagedRows" size="small" row-key="group_id" :empty-text="search.trim() ? '没有匹配的群' : '暂无群'">
         <el-table-column class-name="record-title" label="群" min-width="160"><template #default="{ row }"><div><strong>{{ row.group_name || "未命名" }}</strong></div><small class="muted">{{ row.group_id }}<template v-if="!row.enabled"> · AI 已关闭</template></small></template></el-table-column>
-        <el-table-column label="插话" width="110"><template #default="{ row }"><el-select v-model="row.form.mode" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
-        <el-table-column label="偷表情" width="110"><template #default="{ row }"><el-select v-model="row.form.steal" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
-        <el-table-column label="冷却（秒）" width="110"><template #default="{ row }"><el-input-number v-model="row.form.cooldown" size="mini" label="冷却（秒）" :min="0" :max="86400" :controls="false" placeholder="全局" /></template></el-table-column>
-        <el-table-column label="每日次数" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_count" size="mini" label="每日次数" :min="0" :controls="false" placeholder="全局" /></template></el-table-column>
-        <el-table-column class-name="group-budget" label="本群日预算" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_tokens" size="mini" label="本群日预算" :min="0" :controls="false" placeholder="不限" /></template></el-table-column>
-        <el-table-column class-name="group-status" label="生效策略与运行状态" min-width="260"><template #default="{ row }">
+        <el-table-column label="插话" width="110"><template #default="{ row }"><el-select v-model="row.form.mode" @change="row.feedback = ''" :aria-label="row.group_id + ' 插话'" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
+        <el-table-column label="偷表情" width="110"><template #default="{ row }"><el-select v-model="row.form.steal" @change="row.feedback = ''" :aria-label="row.group_id + ' 偷表情'" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
+        <el-table-column label="冷却（秒）" width="110"><template #default="{ row }"><el-input-number v-model="row.form.cooldown" @change="row.feedback = ''" size="mini" label="冷却（秒）" :min="0" :max="86400" :controls="false" placeholder="全局" /></template></el-table-column>
+        <el-table-column label="每日次数" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_count" @change="row.feedback = ''" size="mini" label="每日次数" :min="0" :controls="false" placeholder="全局" /></template></el-table-column>
+        <el-table-column class-name="group-budget" label="本群日预算" width="110"><template #default="{ row }"><el-input-number v-model="row.form.daily_tokens" @change="row.feedback = ''" size="mini" label="本群日预算" :min="0" :controls="false" placeholder="不限" /></template></el-table-column>
+        <el-table-column class-name="group-status" label="生效策略与运行状态" min-width="240"><template #default="{ row }">
           <template v-if="!row.states.length"><div>{{ row.policy }}</div><small class="muted">{{ statesLoading ? "正在读取运行状态…" : stateError ? "状态暂不可确认" : "本次运行以来该群还没有消息" }}</small></template>
           <div v-for="item in row.states" :key="item.bot_id"><div>Bot {{ item.bot_id }} · {{ item.summary || modeNames[item.mode] }}</div><small>今日插话 {{ item.count }} 次、{{ item.used_tokens }} tokens<template v-if="item.stolen"> · 偷了 {{ item.stolen }} 张表情</template><template v-if="item.mode === 'listen'"> · 待判断 {{ item.pending }} 条</template><template v-if="item.unanswered"> · 连续 {{ item.unanswered }} 次没人理</template><template v-if="item.last_proactive_at"> · 上次插话 {{ formatTime(item.last_proactive_at * 1000) }}</template><template v-if="item.cooldown_left"> · 冷却剩 {{ item.cooldown_left }} 秒</template></small></div>
         </template></el-table-column>
-        <el-table-column class-name="record-submit" label="操作" width="80"><template #default="{ row }"><el-button type="primary" plain size="mini" :loading="row.saving" @click="save(row)">保存</el-button><small role="status">{{ row.feedback }}</small></template></el-table-column>
+        <el-table-column class-name="record-submit" label="操作" width="92">
+          <template #default="{ row }">
+            <el-button type="primary" :plain="!hasChanges(row)" size="mini" :loading="row.saving" @click="save(row)">保存</el-button>
+            <small role="status">{{ row.feedback || (hasChanges(row) ? "未保存" : "") }}</small>
+          </template>
+        </el-table-column>
       </el-table>
 
-      <el-pagination v-if="filteredRows.length > 20" :current-page.sync="page" :page-size="20" :total="filteredRows.length" layout="total, prev, pager, next" />
+      <el-pagination v-if="filteredRows.length > 20" :current-page.sync="page" :page-size="20" :pager-count="5" :total="filteredRows.length" layout="total, prev, pager, next" />
     </div>
-    <div class="zx-section-heading tasks-heading">
-      <div>
-        <h2>主动任务</h2>
-        <p>任务以创建者身份执行并计量，在此创建归当前管理账号。关闭 Bot 会中断执行，错过不补跑。</p>
-      </div>
-      <el-button size="small" :loading="tasksLoading" icon="el-icon-refresh" @click="loadTasks">刷新任务</el-button>
-    </div>
-    <div class="task-pane" v-loading="tasksLoading">
+    <div v-show="pane === 'tasks'" class="task-pane" v-loading="tasksLoading">
+      <p class="task-hint">任务按创建者身份执行和计量。在这里新建的任务归当前管理账号。关闭 Bot 会中断执行，错过不补跑。</p>
       <el-alert v-if="tasksError" :title="tasksError" type="error" :closable="false" />
       <el-table v-else class="record-details" data-adaptive="proactive" :cell-style="$tableLabel" :data="tasks" size="small" row-key="id" empty-text="暂无主动任务">
         <el-table-column class-name="record-title" label="任务" min-width="200">
@@ -59,7 +72,7 @@
         <el-table-column label="发到" min-width="130"><template #default="{ row }"><div>{{ row.group_id ? `群 ${row.group_id}` : `私聊 ${row.user_id}` }}</div><small class="muted">Bot {{ row.bot_id }}</small></template></el-table-column>
         <el-table-column label="状态" width="96"><template #default="{ row }"><el-tag size="mini" :type="row.finished ? runTypes[runKey(row.last_run_status)] || 'info' : row.enabled ? 'success' : 'info'">{{ row.finished ? (runNames[runKey(row.last_run_status)] || "已结束") : row.enabled ? "启用" : "暂停" }}</el-tag></template></el-table-column>
         <el-table-column label="最近执行" min-width="200"><template #default="{ row }"><template v-if="row.last_run"><el-tag size="mini" :type="runTypes[runKey(row.last_run.status)]">{{ lastStatus(row) }}</el-tag> <small class="muted">{{ formatTime(row.last_run.at) }}</small><div class="ellipsis">{{ row.last_run.output }}</div></template><span v-else class="muted">{{ lastStatus(row) }}</span><div v-if="row.active_run" class="muted">{{ row.active_run.phase === "stopping" ? "停止中" : row.active_run.phase === "queued" ? "排队中" : "执行中" }}</div><div v-if="row.last_run_reason && row.last_run_reason !== row.last_run?.output" class="muted task-owner">{{ row.last_run_reason }}</div></template></el-table-column>
-        <el-table-column class-name="record-actions" label="操作" width="260"><template #default="{ row }">
+        <el-table-column class-name="record-actions" label="操作" width="290"><template #default="{ row }">
           <el-button type="text" size="mini" :disabled="row.finished || Boolean(row.active_run) || taskBusy.includes(row.id)" @click="taskAction(row, 'run')">立即执行</el-button>
           <el-button type="text" size="mini" :disabled="row.finished || taskBusy.includes(row.id)" @click="taskAction(row, row.enabled ? 'pause' : 'resume')">{{ row.enabled ? "暂停" : "恢复" }}</el-button>
           <el-button type="text" size="mini" :disabled="row.finished" @click="openTask(row)">编辑</el-button>
@@ -133,7 +146,7 @@ export default {
   name: "AIProactive",
   data() {
     return {
-      loading: false, search: "", page: 1, rows: [], tasks: [], bots: [], overview: null,
+      loading: false, groupsError: "", search: "", page: 1, rows: [], tasks: [], bots: [], overview: null,
       detailVisible: false, detailTask: null,
       pane: "groups", tasksLoading: false, tasksError: "", taskRequest: 0,
       statesLoading: false, stateError: "", disposed: false, loadRequest: 0, stateRequest: 0,
@@ -146,7 +159,7 @@ export default {
     }
   },
   computed: {
-    groupsDirty() { return this.rows.some(row => FIELDS.some(key => number(row.form[key]) !== number(row.saved[key]))) },
+    groupsDirty() { return this.rows.some(this.hasChanges) },
     dirty() { return this.groupsDirty || (this.taskForm.visible && JSON.stringify(this.taskForm) !== this.taskBaseline) },
     pagedRows() { return this.filteredRows.slice((this.page - 1) * 20, this.page * 20) },
     filteredRows() {
@@ -164,6 +177,7 @@ export default {
   mounted() { this.loadGroups(); this.loadTasks() },
   beforeDestroy() { clearDirtyState("proactive-edits"); this.disposed = true; this.loadRequest++; this.stateRequest++ },
   methods: {
+    hasChanges(row) { return FIELDS.some(key => number(row.form[key]) !== number(row.saved[key])) },
     async request(method, url, data) {
       const response = await this[`${method}Request`](`${this.$root.prefix}/ai${url}`, data, QUIET)
       if (!response.suc) throw new Error(response.info)
@@ -185,12 +199,13 @@ export default {
       try {
         const groups = await this.request("get", "/chat/groups", { proactive_only: true })
         if (!current()) return
+        this.groupsError = ""
         this.rows = groups.data.map((item) => ({
           group_id: item.group_id, group_name: item.group_name, enabled: item.enabled, saving: false, feedback: "",
           form: formOf(item.proactive || {}), saved: formOf(item.proactive || {}), policy: "",
           states: [],
         }))
-      } catch (error) { if (current()) this.fail(error, "群设置加载失败，请刷新。") }
+      } catch (error) { if (current()) this.groupsError = apiErrorDetail(error, "请检查服务状态。") }
       finally { if (!this.disposed && request === this.loadRequest) this.loading = false }
     },
     async loadTasks() {
@@ -240,7 +255,7 @@ export default {
         const response = await this.request("put", `/chat/groups/${encodeURIComponent(row.group_id)}/proactive`, payload)
         row.saved = saved
         row.policy = response.data?.summary || ""
-        row.feedback = "已保存"
+        row.feedback = this.hasChanges(row) ? "" : "已保存"
         this.loadStates()
       }
       catch (error) { row.feedback = apiErrorDetail(error, "主动对话设置保存失败。") } finally { row.saving = false }
@@ -321,16 +336,25 @@ export default {
 </script>
 
 <style scoped>
-.heading-actions { display: flex; gap: 8px; align-items: center; }
-.search { width: 180px; }
-.el-input-number, .el-select { width: 90px; }
-.ai-proactive { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:10px; }
-.group-pane,.task-pane { min-width:0; grid-column:1/-1; }
-.group-pane { grid-row:1; }
-.tasks-heading { grid-column:1; grid-row:2; margin-top:24px; }
-.task-actions { grid-column:2; grid-row:2; margin-top:24px; }
-.pane-switch { display:none; }
+.task-actions,.heading-actions,.pane-switch,.activity,.group-notes { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.task-actions { justify-content:space-between; gap:12px; }
+.search { width:230px; }
+.el-input-number, .el-select { width:90px; }
+.pane-switch { padding:4px; background:var(--bg-color); border-radius:16px; gap:4px; }
+.pane-switch button { display:flex; justify-content:center; align-items:center; gap:7px; min-height:44px; padding:6px 14px; border-radius:12px; font-weight:650; color:var(--text-color-secondary); }
+.pane-switch button[aria-pressed=true] { background:var(--ai-selection); color:var(--palette-violet-ink); }
+.pane-switch span { font-size:13px; }
+.pending { color:var(--warning-color); }
+.group-notes,.task-hint { font-size:13px; color:var(--text-color-secondary); line-height:1.6; }
+.group-notes { gap:0 12px; margin-block:6px; }
+.group-notes details { max-width:100%; }
+.group-notes summary { line-height:44px; color:var(--palette-violet-ink); cursor:pointer; }
+.group-notes p,.task-hint { margin:10px 0 14px; }
+.activity { order:-1; gap:2px 18px; margin-right:auto; }
+.activity b { color:var(--palette-violet-ink); font-size:15px; font-variant-numeric:tabular-nums; }
+.group-pane ::v-deep .record-submit small { display:block; color:var(--palette-violet-ink); overflow-wrap:anywhere; }
 @container fields (max-width:1050px) {
+  .group-pane ::v-deep td.record-submit { grid-column:1/-1; }
   .group-pane ::v-deep td.group-status { grid-column:1/-1; }
   .group-pane ::v-deep .group-status .cell { line-height:1.5; color:var(--text-color); }
   .group-pane ::v-deep .group-status small { display:block; margin-top:2px; color:var(--text-color-secondary); font-size:12px; }
@@ -347,16 +371,16 @@ export default {
 @container fields (min-width:600px) and (max-width:1050px) {
   .group-pane ::v-deep .el-table__row { --field-count:5; }
 }
-@container workspace (max-width:820px) {
-  .ai-proactive { display:block; }
-  .task-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 14px; }
-  .pane-switch { display:flex; flex:1; gap:2px; background:var(--bg-color); border-radius:12px; }
-  .pane-switch button { flex:1; min-height:44px; min-width:72px; font-size:14px; border-radius:12px; color:var(--text-color-secondary); }
-  .pane-switch button[aria-pressed=true] { background:color-mix(in srgb,var(--lilac) 22%,var(--palette-paper)); color:var(--palette-violet-ink); font-weight:700; }
-  .tasks .group-pane,.groups .tasks-heading,.groups .task-pane,#app .ai-proactive .zx-section-heading h2 { display:none; }
-  .tasks-heading { margin-top:0; }
-  .heading-actions { width:100%; }
+@container workspace (max-width:780px) {
+  .pane-switch,.heading-actions { width:100%; }
+  .pane-switch button { flex:auto; padding:4px; gap:5px; font-size:14px; }
   .heading-actions .search { min-width:0; flex:1; }
+  .heading-actions { justify-content:space-between; }
+}
+@container workspace (max-width:480px) {
+  .group-notes { gap:0; }
+  .activity { padding-top:6px; }
+  .pane-switch:has(.pending) .palette-icon { display:none; }
 }
 .value-input, .bot-select, .el-date-editor.value-input { width: 100%; }
 .task-timezone { display:block; color:var(--text-color-secondary); font-size:13px; line-height:1.5; margin-top:4px; }

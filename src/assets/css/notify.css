@@ -1,2 +1,3 @@
-html .el-notification .el-notification__title { color: var(--text-color); font-family: var(--palette-display); }
+html .el-notification__group { min-width:0; }
+html .el-notification .el-notification__title { overflow-wrap:anywhere; color: var(--text-color); font: 600 var(--font-size-md)/var(--line-height-dense) var(--ui-font); }
 html .el-notification .el-notification__closeBtn { color: var(--text-color-secondary); }

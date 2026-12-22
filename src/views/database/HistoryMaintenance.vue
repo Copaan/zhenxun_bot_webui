@@ -1,8 +1,11 @@
 <template>
   <section class="history" :aria-busy="String(busy)">
-    <header>
+    <header class="zx-section-heading">
       <h2>记录范围</h2>
-      <span v-if="state">{{ state.timezone }} · {{ state.recording ? "正在记录" : "已停止记录" }}</span>
+      <span v-if="state" class="recording">
+        <el-tag size="small" :type="state.recording ? 'success' : 'info'">{{ state.recording ? "正在记录" : "已停止记录" }}</el-tag>
+        {{ state.timezone }}
+      </span>
       <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="refresh">刷新</el-button>
     </header>
     <el-alert v-if="error && !errorArea" :title="error" type="error" :closable="false" />
@@ -29,6 +32,7 @@
       </div>
       <el-alert v-if="error && errorArea === 'browse'" :title="error" type="error" :closable="false" />
       <section v-if="panel === 'manual'" class="cleanup-zone">
+        <h3>手动清理</h3>
         <el-radio-group v-model="form.action" :disabled="busy" aria-label="清理方式">
           <el-radio label="segments">清除消息段</el-radio>
           <el-radio label="rows">删除整行记录</el-radio>
@@ -43,6 +47,7 @@
         </div>
       </section>
       <section v-else-if="panel === 'policy'" class="history-policy">
+        <h3>保留策略</h3>
         <p>0 表示永久保留。保存后在定时维护时生效，不立即删除。</p>
         <el-form inline label-position="top" :disabled="busy">
           <el-form-item label="完整消息保留天数"><el-input-number v-model="policy.rows" :min="0" :max="36500" /></el-form-item>
@@ -229,11 +234,13 @@ export default {
 <style scoped>
 .history { container:history / inline-size; padding:clamp(12px,1.5cqi,22px); }
 .history header,.history-actions,.confirmation,.history-results nav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.history header span,.history p,.job-row { color:var(--text-color-secondary); font-size:13px; line-height:1.6; }
+.history header .recording,.history p,.job-row { color:var(--text-color-secondary); font-size:13px; line-height:1.6; }
 .history header > :last-child:not(span),.confirmation .el-button { margin-left:auto; }
 .history h2,.history h3 { font-size:16px; font-weight:650; margin:0; }
+.history .recording { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.history > header { justify-content:flex-start; }
 .history-actions .el-button,.history-results nav .el-button { margin:0; }
-.history-actions [aria-expanded="true"] { background:var(--palette-tint); color:var(--primary-color); }
+.history-actions [aria-expanded="true"] { background:var(--ops-selected); color:var(--info-color); border-color:currentColor; }
 .history-actions [aria-expanded="true"] i { transform:rotate(180deg); }
 .history .el-alert { margin-top:8px; }
 .history-filters { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:10px 12px; margin:12px 0 16px; }
@@ -243,6 +250,9 @@ export default {
 .history-filters ::v-deep .el-select,.history-filters ::v-deep .el-date-editor { width:100%; }
 .history ::v-deep :is(.el-date-editor,.el-form-item,.el-form-item__content,.el-input-number) { max-width:100%; box-sizing:border-box; }
 .history-policy,.cleanup-zone,.history-jobs,.history-results { margin-top:16px; padding-top:14px; border-top:1px solid var(--border-color-light); }
+.history-policy,.cleanup-zone { padding:16px; border-radius:14px; border:0; background:var(--ops-tint); overflow-wrap:anywhere; }
+.cleanup-zone { background:color-mix(in srgb,var(--gold) 14%,var(--palette-paper)); }
+.cleanup-zone h3,.history-policy h3 { margin-bottom:10px; }
 .history-policy ::v-deep .el-form-item { margin-bottom:0; vertical-align:bottom; }
 .cleanup-zone .el-radio-group { display:flex; flex-wrap:wrap; gap:6px; }
 .cleanup-zone .el-radio { display:flex; align-items:center; margin:0; padding:8px 12px; border:1px solid var(--border-color); border-radius:11px; }
@@ -262,7 +272,7 @@ export default {
   gap:5px 14px; padding:11px 12px; font-size:13px; overflow-wrap:anywhere;
   font-variant-numeric:tabular-nums; border-bottom:1px solid var(--border-color-light);
 }
-.result-row.headings { font-weight:600; border-radius:10px; background:var(--bg-color); }
+.result-row.headings { font-weight:600; border-radius:10px; background:var(--ops-tint); color:var(--info-color); }
 .result-row em { display:none; }
 .result-row p { margin:0; grid-column:1/-1; white-space:pre-wrap; color:var(--text-color); }
 @container history (max-width:1080px) {
@@ -285,7 +295,7 @@ export default {
 }
 @container history (max-width:340px) {
   .history > header { display:grid; grid-template-columns:1fr auto; gap:2px 8px; }
-  .history > header span { grid-column:1; }
+  .history > header .recording { grid-column:1; }
   .history > header .el-button { grid-column:2; grid-row:1/3; }
   .history-actions { gap:5px; }
   .history-actions .el-button,.history-results nav .el-button { padding-inline:6px; }
