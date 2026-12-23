@@ -56,8 +56,9 @@
         <p v-for="file in summary.archive_summary.largest_files.slice(0, 10)" :key="file.path" class="backup-hint">{{ file.path }} · {{ formatBytes(file.compressed_bytes) }} / {{ formatBytes(file.raw_bytes) }}</p>
       </details>
       <h3>依赖</h3>
-      <el-checkbox v-model="skipFailed">依赖无法安装时跳过对应插件继续恢复</el-checkbox>
-      <p class="backup-hint">未勾选时，任一依赖安装失败将中止恢复并保持原状。</p>
+      <p>预检会集中列出可选异常，勾选要跳过的项目，其余重新检查。必要项失败时停止恢复。</p>
+      <el-checkbox v-model="skipFailed">自动跳过无法安装的可选依赖及对应插件</el-checkbox>
+      <p class="backup-hint">未勾选时，遇到可跳过的失败会暂停等待处理。网络、环境和完整性错误仍需修复。</p>
       <p class="backup-warning">将先在线校验并准备依赖（不影响运行），通过后自动短暂停机切换并导入。</p>
     </template>
     <span slot="footer">
@@ -146,7 +147,8 @@ export default {
       this.submitting = true; this.error = ""
       try {
         const response = await this.postRequest(this.api("/restore"), {
-          ...options, operation_id: this.operationId, name: this.item.name, password: this.password || null, categories: this.categories, skip_failed: this.skipFailed,
+          ...options, operation_id: this.operationId, name: this.item.name, password: this.password || null,
+          categories: this.categories, skip_failed: this.skipFailed, batch_preflight: true,
         }, { timeout: 0, suppressErrorToast: true })
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
         if (!response?.suc) throw new Error(response?.info)

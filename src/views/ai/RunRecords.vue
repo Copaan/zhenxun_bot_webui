@@ -53,6 +53,7 @@
             <span>耗时 <b>{{ elapsed(row) }}</b></span>
             <span>用量 <b>{{ row.tokens == null ? "—" : row.tokens.toLocaleString() }}</b> tokens</span>
             <span>工具 <b>{{ row.tools == null ? "—" : row.tools }}</b> 次</span>
+            <span>{{ cacheSummary(row.details) }}</span>
           </div>
           <div class="run-context">
             <time>{{ formatTime(row.created_at) }}</time>
@@ -68,6 +69,7 @@
             <p v-if="['unknown', 'desktop_continues'].includes(row.details.external_stop_guarantee)" class="error-text">外部执行器是否已停止尚未确认；真寻已结束本地等待，但远端任务可能仍在运行。</p>
             <p>投递：{{ deliveryLabel(row.details.delivery) }}<span v-if="row.details.delivery.uncertain">（结果未知，不自动补发）</span></p>
             <pre v-if="row.details.delivery.text">确认送达内容：{{ row.details.delivery.text }}</pre>
+            <p v-for="(line, index) in receiptLines(row.details.delivery)" :key="'receipt-' + index" :class="{ 'error-text': line.problem }">{{ line.text }}</p>
             <template v-if="stickerReport">
               <p>表情{{ stickerReport.only ? '（仅斗图）' : '' }}：候选 {{ stickerReport.candidates }} 张 · 搜索 {{ stickerReport.found }} 张 · 已送达 {{ (stickerReport.sent || []).length }} 张</p>
               <p v-for="(issue, index) in stickerReport.issues" :key="'sticker-' + index" class="error-text">表情 #{{ issue.id }}：{{ issue.reason }}</p>
@@ -78,7 +80,7 @@
             <p v-if="row.details.delivery.permission_reason" class="error-text">权限检查：{{ row.details.delivery.permission_reason }}</p>
             <p v-if="row.details.delivery.operation_uncertain" class="error-text">外部操作结果待核查，不自动重试。</p>
             <p v-if="row.details.delivery.tool_conflicts && row.details.delivery.tool_conflicts.length" class="error-text">同名工具冲突：{{ row.details.delivery.tool_conflicts.join('、') }}</p>
-            <p v-if="row.details.delivery.receipts && row.details.delivery.receipts.length" class="muted">平台确认仅表示请求已被接受，不表示对方已阅读。</p>
+            <p v-if="hasReceipts(row.details.delivery)" class="muted">平台确认仅表示请求已被接受，不表示对方已阅读。</p>
           </template>
           <template v-if="row.details.dsh">
             <p v-if="row.details.dsh.compaction">原生压缩：{{ compactionLabel(row.details.dsh.compaction) }}</p>
@@ -92,11 +94,8 @@
             <p>准备：{{ preparationLabel(row.details) }}</p>
             <p v-if="row.details && row.details.configuration">执行器：{{ runnerNames[row.details.configuration.executor] || row.details.configuration.executor }} · 人设：{{ row.persona || '内置默认' }} · 模型：{{ row.details.configuration.model || '未记录' }}</p>
             <p v-else class="muted">配置快照：未记录</p>
-            <template v-if="row.details && row.details.injections">
-              <p>{{ row.details.dsh ? '拟提供工具' : '可用工具' }}：{{ (row.details.injections.tools || []).join('、') || '无' }}</p>
-              <p v-if="row.details.dsh && row.details.dsh.bridge_registered">守卫确认的真寻工具：{{ Object.keys(row.details.dsh.bridge_registered).join('、') || '无' }} · 联网搜索：{{ { native: '执行端原生', api: '真寻搜索服务', off: '未启用' }[row.details.dsh.search_source] }}</p>
-              <p v-if="row.details.dsh && row.details.dsh.model_tools">模型实际工具：{{ row.details.dsh.model_tools.join('、') || '无' }}</p>
-              <p v-if="row.details.injections.dynamic" class="muted">运行期提醒 · {{ row.details.injections.dynamic.count }} 项 / {{ row.details.injections.dynamic.characters }} 字符 · 仅本轮请求</p>
+            <p v-for="(line, index) in toolLines(row.details)" :key="'tool-summary-' + index">{{ line }}</p>
+            <template v-if="row.details.injections">
               <p v-for="(source, index) in row.details.injections.sources || []" :key="`injection-${index}`" class="muted">{{ injectionSource(source.source) }} · {{ source.role }} · {{ source.count }} 项 / {{ source.characters }} 字符 · {{ source.temporary ? '仅本轮请求' : '随回复保存' }}</p>
             </template>
             <p v-else class="muted">注入摘要：未记录</p>
@@ -104,11 +103,17 @@
             <p v-else class="muted">背景确认：未记录或本轮未使用</p>
           </details>
           <strong>工具调用</strong>
-          <p v-for="(tool, callId) in row.details.dsh_tools || {}" :key="callId">DSH · {{ tool.name }} · {{ tool.status === 'completed' ? '已完成' : tool.status === 'unknown' ? '结果待核验' : tool.status === 'failed' ? '未完成' : '执行中' }}</p>
-          <p v-if="!row.calls.length && !Object.keys(row.details.dsh_tools || {}).length" class="muted">本次没有调用工具。</p>
-          <div v-for="call in row.calls" :key="call.id" class="run-call">
-            <div><strong>{{ call.tool }}</strong> <el-tag size="mini" :type="decisionTypes[call.decision]">{{ decisionNames[call.decision] || call.decision }}</el-tag><small v-if="call.approver" class="muted"> {{ call.approver }}</small><template v-if="call.decision === 'auto' || call.decision === 'approved' || call.decision === 'dsh'"> <el-tag size="mini" :type="call.is_error ? 'danger' : 'success'">{{ call.is_error ? "失败" : "成功" }}</el-tag><small class="muted"> {{ call.duration }}ms</small></template></div>
-            <pre>{{ call.arguments }}</pre><pre v-if="call.result">{{ call.result }}</pre>
+          <p v-if="!toolCalls.length" class="muted">本次没有调用工具。</p>
+          <div v-for="call in toolCalls" :key="call.id" class="run-call">
+            <div>
+              <strong>{{ call.tool }}</strong>
+              <el-tag size="mini" :type="decisionTypes[call.decision]">{{ decisionNames[call.decision] || call.decision }}</el-tag>
+              <small v-if="call.approver" class="muted">{{ call.approver }}</small>
+              <el-tag v-if="hasOutcome(call)" size="mini" :type="toolStatus(call).type">{{ toolStatus(call).label }}</el-tag>
+              <small v-if="call.duration != null" class="muted">{{ call.duration }}ms</small>
+            </div>
+            <small v-if="callReference(call)" class="muted">调用编号：{{ callReference(call) }}</small>
+            <pre v-if="call.arguments">{{ call.arguments }}</pre><pre v-if="call.result">{{ call.result }}</pre>
           </div>
           <details class="identifiers"><summary>运行标识</summary><p>{{ row.run_id }}</p><p v-if="row.session_id">会话：{{ row.session_id }}</p></details>
         </template>
@@ -124,6 +129,7 @@
 
 <script>
 import { apiErrorDetail } from "@/utils/api-error"
+import { callReference, historyCalls, toolStatus } from "@/utils/tool-status"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 
@@ -138,7 +144,7 @@ export default {
       expanded: false, loaded: false, loading: false, listError: "",
       selectedId: null, row: null, detailLoading: false, detailError: "", copied: false,
       listSeq: 0, detailSeq: 0, polling: false,
-      decisionNames: { auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时", dsh: "DSH 执行" }, decisionTypes: { auto: "info", approved: "success", rejected: "danger", timeout: "warning", dsh: "info" },
+      decisionNames: { local: "本地工具", bridge: "DSH 桥接", auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时", dsh: "DSH 执行" }, decisionTypes: { local: "info", bridge: "info", auto: "info", approved: "success", rejected: "danger", timeout: "warning", dsh: "info" },
       deliveryNames: { sent: "全部送达", partial: "部分送达", failed: "未送达", unknown: "结果未知", skipped: "已跳过发送", pending: "尚未结算" },
       replyKinds: { answer: "生成了回答", tool_reply: "工具已代答", silent: "主动未发言", failure: "没有有效回答", skipped: "已跳过" },
       statusNames: { completed: "执行完成", queued: "排队中", running: "执行中", delivering: "投递中", settling: "收尾中", stopping: "停止中", interrupted: "已中断", cancelled: "已取消", timeout: "已超时", exhausted: "预算耗尽", skipped: "已跳过", ok: "完成", silent: "未发言", partial: "部分送达", failed: "未完成", unknown: "结果待核验", error: "出错", stopped: "已停止" },
@@ -148,6 +154,7 @@ export default {
     }
   },
   computed: {
+    toolCalls() { return historyCalls(this.row) },
     stickerReport() { return this.row?.details?.delivery?.stickers },
     deliveryError() {
       const reason = this.row?.details?.delivery?.error
@@ -174,6 +181,77 @@ export default {
     window.removeEventListener("zhenxun-auth-token-changed", this.changeOperator)
   },
   methods: {
+    callReference,
+    toolStatus,
+    hasOutcome(call) { return !["rejected", "timeout"].includes(call.decision) },
+    cacheSummary(details) {
+      const read = details.reported_cache_read_tokens
+      const input = details.reported_cache_input_tokens
+      if (read == null) return "输入缓存：未上报"
+      const count = read.toLocaleString()
+      if (!(input > 0 && input >= read)) return `缓存命中：${count} tokens`
+      return `输入缓存命中：${(100 * read / input).toFixed(1)}%（已上报 ${count} / ${input.toLocaleString()} tokens）`
+    },
+    hasReceipts(delivery) {
+      return delivery.receipts?.length || delivery.interactions?.length
+    },
+    receiptLines(delivery) {
+      const lines = []
+      const kinds = { text: "文字", image: "图片", voice: "语音", reference: "合并转发" }
+      const accepted = (delivery.receipts || []).filter(item => item.accepted)
+      if (accepted.length) {
+        const parts = accepted.map(item => {
+          if (item.sticker_id != null) return "表情"
+          if (item.knowledge_chunk_id != null) return "知识库图片"
+          return kinds[item.kind] || "消息"
+        })
+        lines.push({ text: `平台已接受 ${parts.length} 条：${parts.join(" → ")}` })
+      }
+      for (const item of delivery.interactions || []) {
+        const label = item.action === "poke" ? "戳一戳" : "互动"
+        const status = { accepted: "平台已接受", failed: "失败" }[item.status] || "结果待核验，不自动重试"
+        lines.push({ text: `${label}：${status}`, problem: item.status !== "accepted" })
+      }
+      for (const item of delivery.media_issues || []) {
+        lines.push({ text: `${item.media || "媒体"}未确认送达：${item.reason || "原因未记录"}`, problem: true })
+      }
+      if (delivery.reply_completion?.closed) lines.push({ text: "工具已完成答复，不再追加正文。" })
+      if (delivery.silent_correction) lines.push({ text: "已尝试纠正本轮意外静默。" })
+      return lines
+    },
+    toolLines({ injections, dsh }) {
+      const lines = []
+      const list = names => names?.join("、") || "无"
+      if (dsh) {
+        const mode = { chat: "普通聊天", agent: "Agent", native: "原生 Agent" }[dsh.mode]
+        const transport = { desktop: "桌面端", sdk: "独立 SDK" }[dsh.transport]
+        if (transport || mode) lines.push(["DSH", transport, mode].filter(Boolean).join(" · "))
+        // 旧记录的 injections.tools 是拟注册清单，不能当作确认结果。
+        if (dsh.bridge_registered) {
+          const registered = Object.keys(dsh.bridge_registered)
+          const enabled = injections?.tools || registered
+          const tools = registered.filter(name => enabled.includes(name))
+          lines.push(`确认可用的真寻工具：${list(tools)}`)
+          const disabled = registered.filter(name => !enabled.includes(name))
+          if (disabled.length) lines.push(`已注册但未启用：${list(disabled)}`)
+          const missing = (dsh.bridge_offered || []).filter(name => !registered.includes(name))
+          if (missing.length) lines.push(`未确认注册：${list(missing)}`)
+          const search = { native: "执行端原生（仅摘要）", api: "真寻搜索服务", off: "未启用" }[dsh.search_source]
+          lines.push(`联网搜索：${search || "未记录"}`)
+        } else if (dsh.bridge_offered || injections) {
+          lines.push("真寻工具：未收到注册确认")
+          lines.push(`拟提供工具：${list(dsh.bridge_offered || injections.tools)}`)
+        }
+        if (dsh.model_tools) lines.push(`最近一次模型请求的工具：${list(dsh.model_tools)}`)
+      } else if (injections) {
+        lines.push(`初始可用工具：${list(injections.tools)}`)
+      }
+      for (const [key, title] of [["system", dsh ? "桥接说明" : "系统提示"], ["reminders", "本轮资料"], ["dynamic", "运行期提醒"]]) {
+        const part = injections?.[key]
+        if (part) lines.push(`${title}：${part.count ?? "—"} 项 / ${part.characters ?? "—"} 字符`)
+      }
+      return lines
+    },
     deliveryLabel(delivery) {
       if (delivery.status === "failed") {
         if (delivery.uncertain) return this.deliveryNames.unknown
@@ -304,7 +382,7 @@ export default {
     formatRunDetailText(row) {
       const lines = []
       const details = row.details || {}
-      lines.push(`状态：${this.runStatusLabel(row)} | 耗时：${this.elapsed(row)} | 用量：${row.tokens} tokens | 工具：${row.tools} 次`)
+      lines.push(`状态：${this.runStatusLabel(row)} | 耗时：${this.elapsed(row)} | 用量：${row.tokens ?? "—"} tokens | 工具：${row.tools ?? "—"} 次`, this.cacheSummary(details))
       const meta = [this.formatTime(row.created_at), this.runSource(row), [row.user_id, row.persona].filter(Boolean).join(" ")].filter(Boolean)
       if (meta.length) lines.push(meta.join(" · "))
       if (row.model) lines.push(`模型：${row.model}`)
@@ -319,6 +397,7 @@ export default {
         }
         dLines.push(`投递：${this.deliveryLabel(delivery)}${delivery.uncertain ? "（结果未知，不自动补发）" : ""}`)
         if (delivery.text) dLines.push(`确认送达内容：\n${delivery.text}`)
+        dLines.push(...this.receiptLines(delivery).map(line => line.text))
         if (this.deliveryError) dLines.push(`投递错误：${this.deliveryError}`)
         if (delivery.permission_reason) dLines.push(`权限检查：${delivery.permission_reason}`)
         if (dLines.length) lines.push("", "【投递】", ...dLines)
@@ -327,27 +406,19 @@ export default {
       if (details.configuration) {
         prepLines.push(`执行器：${this.runnerNames[details.configuration.executor] || details.configuration.executor} · 人设：${row.persona || "内置默认"} · 模型：${details.configuration.model || "未记录"}`)
       }
-      if (details.injections) {
-        prepLines.push(`${details.dsh ? "拟提供工具" : "可用工具"}：${(details.injections.tools || []).join("、") || "无"}`)
-      }
+      prepLines.push(...this.toolLines(details))
       if (details.background) {
         prepLines.push(`背景：已使用 ${details.background.confirmed} / ${details.background.read} 段${details.background.reason ? " · " + this.backgroundReason(details.background.reason) : ""}`)
       }
       lines.push("", "【本轮准备与注入】", ...prepLines)
-      const calls = Array.isArray(row.calls) ? row.calls : []
-      const dshTools = details.dsh_tools || {}
-      if (calls.length || Object.keys(dshTools).length) {
+      const calls = historyCalls(row)
+      if (calls.length) {
         lines.push("", "【工具调用】")
-        for (const tool of Object.values(dshTools)) {
-          const st = tool.status === "completed" ? "已完成" : tool.status === "unknown" ? "结果待核验" : tool.status === "failed" ? "未完成" : "执行中"
-          lines.push(`DSH · ${tool.name} · ${st}`)
-        }
         for (const call of calls) {
           const head = [call.tool, this.decisionNames[call.decision] || call.decision]
-          if (call.decision === "auto" || call.decision === "approved" || call.decision === "dsh") {
-            head.push(call.is_error ? "失败" : "成功")
-            if (call.duration != null) head.push(`${call.duration}ms`)
-          }
+          if (this.hasOutcome(call)) head.push(toolStatus(call).label)
+          if (call.duration != null) head.push(`${call.duration}ms`)
+          if (callReference(call)) head.push(`调用编号：${callReference(call)}`)
           lines.push(`- ${head.join(" | ")}`)
           if (call.arguments) lines.push(`  参数：${call.arguments}`)
           if (call.result) lines.push(`  结果：${call.result}`)
@@ -459,6 +530,7 @@ footer .el-button--text { margin-right:auto; }
 .call-detail pre { margin:6px 0 12px; background:var(--bg-color); border-radius:12px; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.94em; }
 .snapshot { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; background:var(--ai-paper); border-radius:14px; margin-bottom:16px; padding:12px; font-size:.93em; }
 .run-call { padding:8px 0; border-top:1px dashed var(--border-color); }
+.run-call > div { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
 .error-text,.notice { color:var(--danger-color); }
 .identifiers { margin-top:18px; }
 .identifiers summary { cursor:pointer; }

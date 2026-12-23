@@ -28,11 +28,23 @@ export function restoreDatabasePhase(task) {
 }
 
 export const restorePreparationLabels = {
+  extracting: "解压并校验备份文件", validating: "校验数据格式", files: "检查文件覆盖范围",
+  database: "检查目标数据库", waiting_decision: "等待处理可选项",
   waiting_credentials: "等待补充备份包密码", orm_check: "核对 ORM 状态（只读）",
   checking: "校验备份和目标", dependencies: "解析目标平台依赖", building: "构建候选",
   rechecking: "切换前复核", switching: "准备切换", waiting_confirmation: "等待确认影响变化",
   blocked: "准备未完成，原实例未变更", interrupted: "准备已暂停", cleanup_pending: "候选清理待重试",
   target_backup: "备份目标数据库", clearing: "清空目标数据库", importing: "导入数据",
+}
+
+export function restoreRetryPayload(task, decision, indices) {
+  const prep = task.preparation || {}
+  return {
+    operation_id: task.operation_id, retry: true,
+    confirmation_digest: prep.confirmation_required ? prep.impact_digest : null,
+    ...(prep.issue || prep.issues?.length ? { decision, decision_revision: task.revision } : {}),
+    ...(decision === "skip_selected" ? { indices } : {}),
+  }
 }
 
 export const restoreStateLabels = {

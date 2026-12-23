@@ -19,8 +19,10 @@
         <el-option label="作者" value="author" />
         <el-option label="版本号（从新到旧）" value="version" />
       </el-select>
-      <el-select v-model="downloadSource" class="download-source" aria-label="下载源" :disabled="pluginOperation.active" @change="saveDownloadSource">
-        <el-option label="自动：阿里优先，GitHub 后备" value="auto" />
+      <el-select id="store-download-source" v-model="downloadSource" class="download-source"
+        :disabled="pluginOperation.active" @change="saveDownloadSource">
+        <template #prefix><label for="store-download-source">下载源：</label></template>
+        <el-option label="自动" value="auto">自动：阿里优先，GitHub 后备</el-option>
         <el-option label="仅阿里" value="ali" />
         <el-option label="仅 GitHub" value="git" />
       </el-select>
@@ -372,6 +374,11 @@ export default {
 </script>
 
 <style scoped>
+.download-source ::v-deep .el-input__prefix {
+  left:var(--space-3); display:flex; align-items:center; pointer-events:none;
+  font-size:var(--font-size-sm); color:var(--text-color-secondary);
+}
+.download-source ::v-deep .el-input__inner { padding-left:calc(var(--space-3) + 4em); }
 .store-content { min-height:240px; }
 .plugin-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,304px),1fr)); gap:var(--space-4); }
 .plugin-card {

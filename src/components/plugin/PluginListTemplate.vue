@@ -435,4 +435,34 @@ export default {
   .card-tags { grid-area:1/2/3/3; margin:0; }
   .card-actions { grid-area:1/3/3/4; margin:0; padding:0; border:none; gap:8px; }
 }
+@container workspace (min-width:1020px) {
+  .plugin-card {
+    grid-template-columns:44px minmax(0,1fr) minmax(0,1.2fr) minmax(0,.85fr) 44px 84px auto;
+    grid-template-areas:"pick title module category toggle state actions";
+    gap:10px;
+    padding:4px 12px 4px 6px;
+  }
+  .card-head,.card-tags { display:contents; }
+  .select-plugin { grid-area:pick; margin:0; }
+  .card-title { grid-area:title; }
+  .card-module { grid-area:module; margin:0; }
+  .tag { grid-area:category; justify-self:start; min-width:0; max-width:100%; }
+  .tag.state { grid-area:state; }
+  .plugin-switch { grid-area:toggle; }
+  .card-actions { grid-area:actions; }
+}
+@container workspace (min-width:1360px) {
+  .plugin-grid { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; padding-block:8px; }
+  .plugin-card {
+    grid-template-columns:44px minmax(0,1fr) auto 44px auto;
+    grid-template-areas:
+      "pick title  tags toggle actions"
+      "pick module tags toggle actions";
+    align-content:center;
+    gap:2px 12px;
+    padding-block:10px;
+  }
+  .card-tags { display:flex; grid-area:tags; max-width:156px; }
+  .plugin-card:nth-child(even):not(.is-selected) { border-left-color:var(--border-color-light); }
+}
 </style>

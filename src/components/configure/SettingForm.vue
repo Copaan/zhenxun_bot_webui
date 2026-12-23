@@ -72,13 +72,7 @@
                 <p class="restore-progress-step">当前阶段：{{ restoreProgressStep }}</p>
                 <p>{{ restoreTaskMessage }}</p>
               </div>
-              <template v-if="restoreTask.state === 'preparing' && restoreTask.preparation">
-                <pre v-if="restoreTask.preparation.confirmation_required" class="restore-preparation-changes">{{ JSON.stringify({ 版本调整: (restoreTask.preparation.changes || {}).nearby, 跳过插件: (restoreTask.preparation.changes || {}).skipped_plugins, 跳过依赖: (restoreTask.preparation.changes || {}).skipped_requirements, 跳过原因: (restoreTask.preparation.changes || {}).skip_reasons }, null, 2) }}</pre>
-                <div class="restore-progress-actions">
-                  <el-button v-if="restoreTask.preparation.retryable" :loading="retryingRestore" :disabled="retryingRestore || restoreTask.cancel_requested" @click="retryPreparation">{{ restoreTask.preparation.confirmation_required ? '确认变更并继续' : '重试原任务' }}</el-button>
-                  <el-button :loading="retryingRestore" :disabled="retryingRestore || (restoreTask.cancel_requested && restoreTask.preparation.phase !== 'cleanup_pending')" @click="cancelPreparation">{{ restoreTask.preparation.phase === 'cleanup_pending' ? '重试候选清理' : '取消本次恢复' }}</el-button>
-                </div>
-              </template>
+              <restore-progress :task="restoreTask" :busy="retryingRestore" @resume="retryPreparation" @cancel="cancelPreparation" />
             </section>
             <div class="step-intro">
               <span class="section-number">从备份恢复</span>
@@ -153,7 +147,8 @@
                 <el-checkbox v-for="key in backupSummary.categories" :key="key" :label="key">{{ categoryLabels[key] || key }}</el-checkbox>
               </el-checkbox-group>
               <p class="field-hint">数据库始终导入；勾选的文件按路径覆盖，不受数据库增量策略保护。</p>
-              <el-checkbox v-model="skipFailed" :disabled="restoreParametersLocked">依赖无法安装时跳过对应插件继续恢复</el-checkbox>
+              <p class="field-hint">预检会集中列出可选异常，勾选要跳过的项目，其余重新检查。必要项失败时停止恢复。</p>
+              <el-checkbox v-model="skipFailed" :disabled="restoreParametersLocked">自动跳过无法安装的可选依赖及对应插件</el-checkbox>
 
               <div class="section-divider" />
               <p class="field-hint restore-database-hint">数据会按所选模式导入这里的数据库；备份中的数据库地址不会沿用。</p>
@@ -441,7 +436,8 @@
 <script>
 import { newOperationId } from "@/utils/plugin-operation"
 import { formatBytes } from "@/utils/utils"
-import { restoreModes, restoreModeHint, restoreOptions, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase, nativeRecoveryHint } from "@/utils/migrationRestore"
+import RestoreProgress from "@/components/system/RestoreProgress.vue"
+import { restoreRetryPayload, restoreModes, restoreModeHint, restoreOptions, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase, nativeRecoveryHint } from "@/utils/migrationRestore"
 import { getAuthToken } from "@/utils/auth-token"
 import { uploadBackupInChunks } from "@/utils/chunk-upload"
 import { reasonLabels } from "@/utils/plugin-operation"
@@ -492,7 +488,7 @@ const restoreRunningStates = ["preparing", "pending", "snapshot_ready", "applyin
 
 export default {
   name: "SettingForm",
-  components: { DisplayAddress, DatabaseFields, ProbeResult },
+  components: { RestoreProgress, DisplayAddress, DatabaseFields, ProbeResult },
   data() {
     return {
       mahiroArt: paletteAsset("setup.jpg"),
@@ -653,6 +649,7 @@ export default {
         const preparation = this.restoreTask.preparation || {}
         if (preparation.phase === "cleanup_pending") return preparation.error || "临时内容尚未清理完成，请重试候选清理。"
         if (this.restoreTask.cancel_requested) return "取消请求已提交，请等待清理完成，不要重复操作。"
+        if (preparation.issue) return "原实例尚未变更，请选择处理方式。"
         if (preparation.error) return preparation.error
         if (preparation.confirmation_required) return "请查看下方影响变化，确认后继续，或取消本次恢复。"
         if (this.restoreNeedsAttention) return "准备暂未完成，请处理当前问题后继续原任务，或取消本次恢复。"
@@ -686,19 +683,22 @@ export default {
     },
     async resumeRestore() {
       const operationId = sessionStorage.getItem("zhenxun_restore_operation")
-      if (!operationId || !this.claimed || document.hidden || this.disposed) return
+      if (!this.claimed || document.hidden || this.disposed) return
       const sequence = this.readSequence
       clearTimeout(this.restoreTimer)
       try {
-        const response = await this.getRequest(`${this.$root.prefix}/configure/backup/restore`, { operation_id: operationId }, { ...this.setupHeaders, suppressErrorToast: true })
+        const response = await this.getRequest(`${this.$root.prefix}/configure/backup/restore`, null, { ...this.setupHeaders, suppressErrorToast: true })
         if (sequence !== this.readSequence || !this.claimed || this.disposed) return
-        if (response?.suc && response.data?.state !== "idle") {
+        if (response?.suc && response.data?.operation_id && (operationId === response.data.operation_id || restoreRunningStates.includes(response.data.state))) {
+          const id = response.data.operation_id
+          if (this.restoreTask.operation_id === id && this.restoreTask.revision > response.data.revision) return
+          sessionStorage.setItem("zhenxun_restore_operation", id)
           this.restoreTask = response.data
-          if (response.data.restart_info?.boot_id && (response.data.state !== "preparing" || response.data.preparation?.phase === "switching") && this.restoreHandoff !== operationId) {
-            this.restoreHandoff = operationId
+          if (this.restoreTaskRunning && response.data.state !== "recovery_required" && response.data.restart_info?.boot_id && (response.data.state !== "preparing" || response.data.preparation?.phase === "switching") && this.restoreHandoff !== id) {
+            this.restoreHandoff = id
             this.restoreRestart(response.data.restart_info)
           }
-          this.restoreOperationId = operationId
+          this.restoreOperationId = id
           this.mode = "restore"
         }
       } catch {
@@ -995,7 +995,7 @@ export default {
       } finally { if (generation === this.readSequence && !this.disposed) this.inspecting = false }
     },
     async cancelPreparation() {
-      if (this.retryingRestore || !this.claimed || this.restoreTask.state !== "preparing" || (this.restoreTask.cancel_requested && this.restoreTask.preparation?.phase !== "cleanup_pending")) return
+      if (this.retryingRestore || !this.claimed || !this.restoreTaskRunning || (this.restoreTask.cancel_requested && this.restoreTask.preparation?.phase !== "cleanup_pending")) return
       this.retryingRestore = true
       const sequence = this.readSequence
       try {
@@ -1007,11 +1007,13 @@ export default {
         if (sequence === this.readSequence && this.claimed && !this.disposed) this.restoreError = this.requestError(error, "取消失败，可重试原任务")
       } finally { this.retryingRestore = false }
     },
-    async retryPreparation() {
+    async retryPreparation(decision, indices) {
       if (this.retryingRestore || !this.claimed || this.restoreTask.cancel_requested || !this.restoreTask.preparation?.retryable) return
       this.retryingRestore = true
       const sequence = this.readSequence
       try {
+        const payload = restoreRetryPayload(this.restoreTask, decision, indices)
+        this.restoreError = ""
         if (this.restoreTask.preparation.password_required && !this.backupPassword) {
           try {
             const answer = await this.$prompt("请输入原备份包密码，继续同一任务", "补充解密密码", { inputType: "password", inputValidator: value => !!value || "请输入密码" })
@@ -1020,9 +1022,7 @@ export default {
         }
         if (sequence !== this.readSequence || !this.claimed || this.disposed) return
         const response = await this.postRequest(this.$root.prefix + "/configure/backup/restore", {
-          operation_id: this.restoreTask.operation_id, retry: true,
-          password: this.backupPassword || null,
-          confirmation_digest: this.restoreTask.preparation.confirmation_required ? this.restoreTask.preparation.impact_digest : null,
+          ...payload, password: this.backupPassword || null,
         }, { ...this.setupHeaders, suppressErrorToast: true })
         if (sequence !== this.readSequence || !this.claimed || this.disposed) return
         if (!response?.suc) throw new Error(response?.info || "无法继续准备")
@@ -1035,7 +1035,7 @@ export default {
       this.serverState = "restart_pending"
       startRestartRecovery({
         bootId: data.boot_id, accessUrls: data.access_urls, accessTargets: data.access_targets,
-        preferredUrl: data.preferred_url, returnRoute: "/", setup: true,
+        preferredUrl: data.preferred_url, returnRoute: "/about?section=backup", setup: true, restoring: true,
         message: "候选已准备，正在自动切换。完成后请使用目标端管理员登录并查看恢复结果。",
       })
     },
@@ -1066,6 +1066,7 @@ export default {
             password: this.backupPassword || null,
             categories: this.restoreCategories,
             skip_failed: this.skipFailed,
+            batch_preflight: true,
             database: this.database,
           },
           { ...this.setupHeaders, timeout: 0, suppressErrorToast: true }
@@ -1083,7 +1084,7 @@ export default {
           accessUrls: data.access_urls,
           accessTargets: data.access_targets,
           preferredUrl: data.preferred_url,
-          returnRoute: "/",
+          returnRoute: "/about?section=backup", restoring: true,
           message: `正在从备份恢复，完成后请使用目标端管理员账号 ${this.account.username} 登录，并在 更新与维护 → 备份与恢复 中查看恢复结果。`,
           setup: true,
         })
@@ -1168,9 +1169,6 @@ h1 { font:normal 28px/1.3 var(--palette-display); }
 .restore-progress h2 { margin: 0 0 12px; color: var(--text-color); font-size: 18px; }
 .restore-progress p { margin: 8px 0 0; color: var(--text-color-secondary); font-size: 13px; line-height: 1.7; }
 .restore-progress .restore-progress-step { color: var(--text-color); font-weight: 600; }
-.restore-progress-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-.restore-progress-actions .el-button { margin-left: 0; white-space: normal; line-height: 1.5; }
-.restore-preparation-changes { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .step-intro .restore-lock-hint { color: var(--primary-color); font-size: 13px; }
 .database-choices { grid-template-columns: repeat(4, 1fr); }
 .network-choices { grid-template-columns: repeat(3, 1fr); }

@@ -2,7 +2,8 @@ import { freezeBusinessNetwork, resumeBusinessNetwork } from "./restart-network"
 
 const STORAGE_KEY = "zhenxunRestartRecovery"
 const EVENT_NAME = "zhenxun-restart-recovery"
-export const RECOVERY_MAX_AGE = 5 * 60 * 1000
+// 维护可能包含依赖安装、数据库迁移和启动验证；此期限不影响登录凭证。
+export const RECOVERY_MAX_AGE = 30 * 60 * 1000
 
 const normalizeBaseUrl = (value) => {
   try {
@@ -112,6 +113,7 @@ export const startRestartRecovery = ({
   policy = "preserve",
   returnRoute = "/dashboard",
   message = "配置将在新进程中生效。",
+  restoring = false,
   setup = false,
 }) => {
   const sourceOrigin = normalizeBaseUrl(window.location.origin)
@@ -149,6 +151,7 @@ export const startRestartRecovery = ({
     policy,
     returnRoute: returnRoute.startsWith("/") ? returnRoute : `/${returnRoute}`,
     message,
+    restoring,
     setup,
     startedAt: Date.now(),
     expiresAt: Date.now() + RECOVERY_MAX_AGE,

@@ -295,7 +295,7 @@ function updateErrorText(error) {
   const code = index >= 0 ? value.slice(0, index) : value
   const detail = index >= 0 ? value.slice(index + 1).trim() : ""
   const label = UPDATE_ERROR_LABELS[code]
-  if (!label) return value
+  if (!label) return reasonText(value)
   return detail ? `${label}（${detail}）` : label
 }
 

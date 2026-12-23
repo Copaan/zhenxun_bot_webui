@@ -153,6 +153,25 @@ test("plugin progress and recovery data belong to the current operation only", (
   assert.equal(store.state.pluginOperation.visible, false)
 })
 
+test("dependency timeouts retain the stage and reason across restart", () => {
+  const { operations } = pluginHarness()
+  const preview = operations.storeFailureResult({ stage: "dependency_preflight", reason: "dependency_resolve_timeout" }, "install")
+  assert.equal(preview.failedStage, "dependencies")
+  assert.match(preview.message, /依赖求解超时/)
+  const rollback = operations.pluginOperationResult({
+    status: "failed", result: { apply_mode: "rolled_back", reason: "dependency_lock_timeout", diagnostic: "cache lock" },
+  }, true, "nonebot")
+  assert.equal(rollback.status, "error")
+  assert.match(rollback.message, /已回滚/)
+  assert.match(rollback.message, /文件锁超时/)
+  assert.match(rollback.message, /cache lock/)
+  const recovery = operations.pluginOperationResult({
+    status: "recovery_required", result: { apply_mode: "recovery_required", reason: "dependency_maintenance_timeout" },
+  }, true, "nonebot")
+  assert.match(recovery.message, /回滚尚未确认/)
+  assert.match(recovery.message, /准备插件变更超时/)
+})
+
 test("plugin recovery separates unconfirmed source builds from failed ones", () => {
   const { operations } = pluginHarness()
   const recover = reason => operations.pluginOperationResult({ status: "failed", result: { apply_mode: "failed", reason } }, true, "zhenxun")
@@ -213,9 +232,55 @@ test("target_access fields are authoritative and recovery options are optional",
   assert.deepEqual(Array.from(h.recovery.restartRecoveryState().accessUrls), ["http://localhost:8080"])
 })
 
+test("startup timeout keeps the installation but warns on the runtime step", () => {
+  const { operations } = pluginHarness()
+  const data = { apply_mode: "applied", load_failed: true, startup_error: "plugin_startup_hook_failed:TimeoutError" }
+  const result = operations.pluginOperationResult({ result: data }, true, "zhenxun")
+  assert.equal(result.status, "pending")
+  assert.match(result.title, /初始化超时/)
+  assert.equal(result.restartAvailable, false)
+  assert.equal(operations.storeOperationResult({ data }, "install").title, result.title)
+  const progress = operations.finalizeOperationProgress({ steps: [{ key: "deploy" }, { key: "runtime" }] }, result.status, result.applyMode)
+  assert.equal(progress.steps[0].status, "done")
+  assert.equal(progress.steps[1].status, "warning")
+})
+
+test("a long restart waits for verification without invalidating authentication", async () => {
+  const h = harness()
+  const overlay = h.overlay()
+  const state = start(h)
+  state.startedAt -= 11 * 60 * 1000
+  h.storage.set("zhenxunRestartRecovery", JSON.stringify(state))
+  overlay.state = h.recovery.restartRecoveryState()
+  overlay.waitForPoll = async () => {}
+  let probes = 0
+  overlay.readStatus = async () => {
+    if (probes > 0) assert.equal(overlay.verifying, true)
+    return { data: { boot_id: "new", transaction_verification_known: true, transaction_verification_pending: ++probes === 1 } }
+  }
+  await overlay.poll(overlay.runId)
+  assert.equal(probes, 2)
+  assert.equal(h.calls.reload, 1)
+  assert.equal(h.calls.authCleared, 0)
+})
+
+test("expired recovery does not signal authentication failure or use an obsolete target", () => {
+  const h = harness()
+  const overlay = h.overlay()
+  overlay.state = start(h)
+  h.storage.set("zhenxunRestartRecovery", JSON.stringify({ ...overlay.state, expiresAt: Date.now() - 1 }))
+  overlay.retry()
+  assert.equal(overlay.stale, true)
+  assert.equal(overlay.expired, false)
+  assert.equal(h.calls.fetch, 0)
+  assert.equal(h.calls.authCleared, 0)
+  overlay.authenticationExpired()
+  assert.equal(overlay.expired, true)
+})
+
 test("expired, future and foreign-origin sessions are discarded", () => {
   for (const changes of [
-    { startedAt: Date.now() - 300001 }, { startedAt: Date.now() + 10000 },
+    { startedAt: Date.now() - 30 * 60 * 1000 - 1 }, { startedAt: Date.now() + 10000 },
     { sourceOrigin: "https://other:8443" }, { expiresAt: Date.now() - 1 },
   ]) {
     const h = harness()

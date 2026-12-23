@@ -15,19 +15,18 @@
     </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-progress v-if="uploading !== null" class="backup-upload" :percentage="uploading" />
-    <div v-if="restore.state !== 'idle'" :class="['backup-restore', `is-${restoreView.type}`]" role="status">
-      <div>
+    <div v-if="restore.state !== 'idle'" :class="['backup-restore', `is-${restoreView.type}`]">
+      <div role="status">
         <strong><i v-if="restoreWorking" class="el-icon-loading"></i> {{ restoreView.title }}</strong>
         <p v-if="restoreView.detail">{{ restoreView.detail }}</p>
         <p v-for="note in restoreNotes" :key="note.text" :class="`is-${note.type}`">{{ note.text }}</p>
       </div>
       <div v-if="restore.state === 'preparing' && restore.preparation" class="preparation-status">
         <p v-for="note in (restore.preparation.checks || {}).deferred || []" :key="note">切换时核验：{{ note }}</p>
-        <pre v-if="restore.preparation.confirmation_required">{{ preparationChanges }}</pre>
-        <el-button v-if="restore.preparation.retryable" type="primary" size="mini" :loading="retrying" :disabled="retrying || restore.cancel_requested" @click="retryPreparation">{{ restore.preparation.confirmation_required ? '确认变更并继续' : '重试原任务' }}</el-button>
       </div>
-      <el-button v-if="restoring && restore.state !== 'committing'" size="mini" :loading="canceling" :disabled="canceling || (restore.cancel_requested && restore.preparation?.phase !== 'cleanup_pending')" @click="cancelRestore">{{ restore.preparation?.phase === 'cleanup_pending' ? '重试候选清理' : '在安全点取消' }}</el-button>
-      <el-button v-else-if="!restoring" size="mini" @click="dismiss">清除状态</el-button>
+      <restore-progress :task="restore" :busy="retrying || canceling" :allow-supplement="launcherManaged === true"
+        @resume="retryPreparation" @cancel="cancelRestore" @supplement="supplement" />
+      <el-button v-if="!restoring" :disabled="retrying" size="mini" @click="dismiss">清除状态</el-button>
     </div>
     <div v-if="running" class="backup-progress" role="status">
       <span>{{ status.stage === "files" ? "正在打包文件" : "正在导出数据库" }}</span>
@@ -125,7 +124,9 @@ import { uploadBackupInChunks } from "@/utils/chunk-upload"
 import { reasonLabels, reasonText } from "@/utils/plugin-operation"
 import { startRestartRecovery } from "@/utils/restart-recovery"
 import { formatBytes } from "@/utils/utils"
-import { restorePreparationLabels, restoreStateLabels, restoreDatabasePhase } from "@/utils/migrationRestore"
+import RestoreProgress from "@/components/system/RestoreProgress.vue"
+import { newOperationId } from "@/utils/plugin-operation"
+import { restoreRetryPayload, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase } from "@/utils/migrationRestore"
 import BackupRestoreDialog from "./BackupRestoreDialog.vue"
 import BackupSwitchDialog from "./BackupSwitchDialog.vue"
 
@@ -141,7 +142,7 @@ const DEPENDENCY_KINDS = {
 
 export default {
   name: "BackupPanel",
-  components: { BackupRestoreDialog, BackupSwitchDialog },
+  components: { RestoreProgress, BackupRestoreDialog, BackupSwitchDialog },
   props: { launcherManaged: { type: Boolean, default: null } },
   data() {
     return {
@@ -199,7 +200,7 @@ export default {
       const layer = report.layer || {}
       const notes = []
       if (this.restore.historical_result) notes.push({ type: "warning", text: "这是历史记录，不代表已通过当前版本的迁移验证。" })
-      if (this.restore.cancel_requested) notes.push({ type: "info", text: "已收到取消请求，将在安全点完成处理；不会强制中断写入。" })
+      if (this.restoring && this.restore.cancel_requested) notes.push({ type: "info", text: "已收到取消请求，将在安全点完成处理；不会强制中断写入。" })
       if (this.restore.cleanup_error) notes.push({ type: "warning", text: "已确认的结果保持不变，临时材料待清理：" + this.restore.cleanup_error })
       const rollbackLabels = { target_database: "目标数据库", original_instance: "原实例启动", dependencies: "依赖层", files: "文件", orm: "插件 ORM" }
       const rollbackStates = { confirmed: "已确认", pending: "等待核验", unconfirmed: "结果未确认", not_applicable: "无需回退" }
@@ -214,29 +215,9 @@ export default {
       } else if (layer.warnings?.length) {
         notes.push({ type: "warning", text: `插件依赖已安装，但有以下问题未解决：${layer.warnings.join("；")}` })
       }
-      const nearby = Object.entries(report.nearby || {})
-      if (nearby.length) {
-        notes.push({ type: "info", text: `以下备份版本不可用，本任务选择的替代版本：${nearby.map(([name, [from, to]]) => `${name} ${from} → ${to}`).join("、")}` })
-      }
       const implied = Object.entries(report.implied || {})
       if (implied.length) {
         notes.push({ type: "info", text: `以下依赖作为其他依赖的子依赖处理，按当前平台决定是否安装：${implied.map(([name, owner]) => `${name}（${owner}）`).join("、")}` })
-      }
-      const platformOnly = Object.entries(report.platform_only || {})
-      if (platformOnly.length) {
-        notes.push({ type: "info", text: `以下依赖仅适用于其他平台，已忽略：${platformOnly.map(([name, marker]) => `${name}（${marker}）`).join("、")}` })
-      }
-      const skipped = [...(report.skipped_plugins || []), ...(report.skipped_requirements || [])]
-      if (skipped.length) {
-        const reasons = report.skip_reasons || {}
-        notes.push({ type: "warning", text: `已跳过无法安装的插件 / 依赖：${skipped.map(name => reasons[name] ? `${name}（${reasons[name]}）` : name).join("；")}` })
-      }
-      const unsupported = report.unsupported_requirements || []
-      if (unsupported.length) notes.push({ type: "warning", text: `以下依赖无法由恢复自动安装，请在控制台手动安装：${unsupported.join("、")}` })
-      const unrestorable = this.restore.unrestorable_files || []
-      if (unrestorable.length) {
-        const names = unrestorable.slice(0, 10).join("、") + (unrestorable.length > 10 ? ` 等 ${unrestorable.length} 个文件` : "")
-        notes.push({ type: "warning", text: `以下文件的文件名在当前系统上无效，未恢复：${names}` })
       }
       if (report.source_graph_unconfirmed) notes.push({ type: "info", text: "源平台依赖关系未完整确认，实际恢复以目标平台解析结果为准。" })
       const results = this.restore.report?.changes || this.restore.report?.table_results || {}
@@ -245,11 +226,6 @@ export default {
           notes.push({ type: "info", text: name + "：新增 " + (result.inserted || 0) + "，更新 " + (result.updated || 0) + "，保留 " + (result.retained || result.preserved || result.skipped || 0) })
         }
       })
-      const tables = this.restore.report?.skipped_tables
-      const lost = tables && !Array.isArray(tables) ? Object.entries(tables).filter(([, rows]) => rows > 0) : []
-      if (lost.length) {
-        notes.push({ type: "warning", text: `以下表所属的插件当前未加载，其中的数据未导入：${lost.map(([table, rows]) => `${table}（${rows} 行）`).join("、")}。备份文件中仍保留这些数据，插件可用后可重新从备份恢复。` })
-      }
       return notes
     },
     restoreError() {
@@ -259,22 +235,17 @@ export default {
     },
     restoreWorking() {
       if (!this.restoring || ["awaiting_orm", "recovery_required"].includes(this.restore.state)) return false
-      return this.restore.state !== "preparing" || !["blocked", "interrupted", "waiting_confirmation", "waiting_credentials", "cleanup_pending"].includes(this.restore.preparation?.phase)
-    },
-    preparationChanges() {
-      const changes = this.restore.preparation?.changes || {}
-      return JSON.stringify({ 版本调整: changes.nearby || {}, 跳过插件: changes.skipped_plugins || [], 跳过依赖: changes.skipped_requirements || [], 跳过原因: changes.skip_reasons || {}, 其他平台声明: changes.platform_only || {}, 影响文件: changes.files || [], 目标结构指纹: changes.structure }, null, 2)
+      return this.restore.state !== "preparing" || !["waiting_decision", "blocked", "interrupted", "waiting_confirmation", "waiting_credentials", "cleanup_pending"].includes(this.restore.preparation?.phase)
     },
     restoreView() {
       const restore = this.restore
       const databasePhase = restoreDatabasePhase(restore)
       if (databasePhase) return { type: "info", title: databasePhase, detail: "请等待当前阶段完成，不要重复提交。" }
-      const action = restore.kind === "switch" ? "切换数据库" : "恢复"
-      const progress = restore.progress ? `正在导入 ${restore.progress.table}（${restore.progress.rows} 行）` : ""
+      const action = restore.kind === "switch" ? "切换数据库" : restore.supplement_of ? "补充恢复" : "恢复"
       const incomplete = this.restoreNotes.some(note => note.type !== "info")
       const preparation = restore.preparation || {}
       return {
-        preparing: { type: preparation.error || preparation.confirmation_required ? "warning" : "info", title: restorePreparationLabels[preparation.phase] || "正在在线准备", detail: preparation.error || "原实例继续运行；候选通过后自动短暂停机切换，无需手动重启。" },
+        preparing: { type: preparation.error || preparation.confirmation_required ? "warning" : "info", title: restorePreparationLabels[preparation.phase] || "正在在线准备", detail: preparation.issue ? "" : preparation.error || (preparation.confirmation_required ? "请核对调整后的恢复范围。" : "原实例继续运行；候选通过后自动短暂停机切换，无需手动重启。") },
         awaiting_orm: { type: "warning", title: "等待控制台处理插件数据库", detail: restore.error },
         snapshot_ready: { type: "info", title: "最终快照已保存", detail: "等待旧进程退出后应用" },
         applying: { type: "info", title: "正在应用依赖和文件" },
@@ -283,10 +254,11 @@ export default {
         rollback_verifying: { type: "warning", title: "正在验证回滚后的原实例" },
         rollback_target: { type: "warning", title: "正在回退目标数据库", detail: "仅撤销本任务变化，保留原有表和无关数据" },
         recovery_required: { type: "error", title: "结果待核验，未报告成功或已回滚", detail: restore.rollback_error || restore.error },
-        done_partial: { type: "warning", title: "已完成经确认的部分恢复", detail: "未恢复内容见明细" },
+        done_partial: { type: "warning", title: restore.supplement_of ? "本轮补充完成，仍有未恢复项" : "已完成经确认的部分恢复",
+          detail: restore.remaining?.length ? `来自 ${restore.name} · ${restore.remaining.length} 项可再次预检，请保留原备份。` : "未恢复内容见明细" },
         canceled: { type: "info", title: "任务已取消" },
         pending: { type: "info", title: `正在准备${action}`, detail: "候选已准备，正在停写排空并保存最终快照" },
-        importing: { type: "info", title: `正在${action}：导入数据`, detail: progress },
+        importing: { type: "info", title: `正在${action}：导入数据` },
         failed_import: { type: "warning", title: "导入失败，正在回滚", detail: restore.error },
         rollback_import: { type: "warning", title: "导入失败，正在回滚", detail: restore.error },
         done: { type: incomplete ? "warning" : "success", title: incomplete ? `${action}完成，但有部分内容未生效` : `${action}完成`, detail: restore.kind === "switch" ? `已切换到 ${restore.db_url}` : `来自 ${restore.name}` },
@@ -315,13 +287,12 @@ export default {
     async refresh() {
       if (this.disposed || document.hidden || isAuthenticationExpired()) return
       const generation = ++this.requestGeneration
-      const operationId = sessionStorage.getItem("zhenxun_restore_operation") || undefined
       this.loading = true; this.error = ""
       try {
         const [list, status, restore] = await Promise.all([
           this.getRequest(this.api("/list")),
           this.getRequest(this.api("/export")),
-          this.getRequest(this.api("/restore"), { operation_id: operationId }),
+          this.getRequest(this.api("/restore")),
         ])
         if (this.disposed || generation !== this.requestGeneration) return
         if (!list?.suc) throw new Error(list?.info)
@@ -349,6 +320,7 @@ export default {
     },
     trackRestore(restore) {
       if (this.disposed || document.hidden || isAuthenticationExpired()) return
+      if (restore?.operation_id && restore.operation_id === this.restore.operation_id && restore.revision < this.restore.revision) return
       this.restore = restore || { state: "idle" }
       if (restore?.operation_id) sessionStorage.setItem("zhenxun_restore_operation", restore.operation_id)
       clearTimeout(this.restoreTimer)
@@ -363,23 +335,32 @@ export default {
         if (!this.disposed && generation === this.requestGeneration && !isAuthenticationExpired()) this.trackRestore(response?.suc ? response.data : this.restore)
       }, 2000)
     },
-    async retryPreparation() {
-      if (this.retrying || !this.restore.preparation?.retryable || isAuthenticationExpired()) return
+    supplement(indices) {
+      if (!this.launcherManaged || this.restoring || !indices?.length) return
+      return this.submitPreparation("/supplement", {
+        parent: this.restore.operation_id, operation_id: newOperationId(), indices,
+      }, this.restore.password_required)
+    },
+    retryPreparation(decision, indices) {
+      if (this.restore.cancel_requested || !this.restore.preparation?.retryable) return
+      return this.submitPreparation("/restore", restoreRetryPayload(this.restore, decision, indices), this.restore.preparation.password_required)
+    },
+    async submitPreparation(path, payload, passwordRequired) {
+      if (this.retrying || this.canceling || isAuthenticationExpired()) return
       const generation = this.requestGeneration
+      this.error = ""
       this.retrying = true
       try {
         let password
-        if (this.restore.preparation.password_required) {
+        if (passwordRequired) {
           try {
-            const answer = await this.$prompt("请输入原备份包密码，继续同一任务", "补充解密密码", { inputType: "password", inputValidator: value => !!value || "请输入密码" })
+            const answer = await this.$prompt("请输入原备份包密码", "补充解密密码", { inputType: "password", inputValidator: value => !!value || "请输入密码" })
             password = answer.value
           } catch { return }
         }
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
-        const response = await this.postRequest(this.api("/restore"), {
-          operation_id: this.restore.operation_id, retry: true,
-          password,
-          confirmation_digest: this.restore.preparation.confirmation_required ? this.restore.preparation.impact_digest : null,
+        const response = await this.postRequest(this.api(path), {
+          ...payload, password,
         }, { suppressErrorToast: true })
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
         if (!response?.suc) throw new Error(response?.info || "准备未能继续")
@@ -402,6 +383,11 @@ export default {
       } finally { this.canceling = false }
     },
     async dismiss() {
+      if (this.restore.remaining?.length) {
+        try {
+          await this.$confirm("清除后将无法从这份清单继续补充恢复，原备份文件会保留。", "清除恢复状态？", { type: "warning", confirmButtonText: "清除状态" })
+        } catch { return }
+      }
       const response = await this.deleteRequest(this.api("/restore"))
       if (response?.suc) { this.restore = { state: "idle" }; sessionStorage.removeItem("zhenxun_restore_operation") }
       else this.$message.error(response?.info || "清除失败")
@@ -416,6 +402,7 @@ export default {
       const username = data.restored_access?.username
       if (username) message += `恢复后请使用备份中的管理员账号 ${username} 登录。`
       startRestartRecovery({
+        restoring: this.restore.kind === "restore",
         bootId: data.boot_id,
         accessUrls: data.access_urls,
         accessTargets: data.access_targets,
@@ -504,7 +491,7 @@ export default {
 .backup-section > .el-alert, .backup-progress, .backup-upload { margin-bottom: 12px; }
 .backup-heading-actions, .backup-item-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .backup-heading-actions .el-button, .backup-item-actions .el-button { margin-left:0; }
-.backup-restore { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; --restore-ink: var(--info-color); border-left: 3px solid var(--restore-ink); background: color-mix(in srgb, var(--restore-ink) 8%, var(--palette-paper)); padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
+.backup-restore { display: grid; grid-template-columns:minmax(0,1fr); justify-items:stretch; gap: 12px; --restore-ink: var(--info-color); border-left: 3px solid var(--restore-ink); background: color-mix(in srgb, var(--restore-ink) 8%, var(--palette-paper)); padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
 .backup-restore p { margin: 4px 0 0; font-size: 13px; color: var(--text-color-secondary); overflow-wrap: anywhere; }
 .backup-restore.is-success { --restore-ink:var(--success-color); }
 .backup-restore.is-warning { --restore-ink:var(--warning-color); }
@@ -534,7 +521,7 @@ export default {
 .backup-warning { color: var(--warning-color); font-size: 13px; margin-top: 8px; }
 @container backup (max-width:620px) {
   .backup-heading-actions { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .backup-restore { flex-direction: column; align-items: flex-start; }
+
   .backup-restore > div { width: 100%; min-width: 0; }
   .backup-item { grid-template-columns:minmax(0,1fr); }
   .backup-item-actions { grid-row:auto; grid-column:1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:6px; }

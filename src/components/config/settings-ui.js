@@ -49,7 +49,7 @@ export function updateAt(value, path, nextValue) {
 const thresholdHint = '不大于 1 时按上下文窗口的比例计算，大于 1 时按 Token 数计算。'
 const aiSectionSettings = {
   context: [
-    { key: 'llm_summary', title: '对话总结', icon: 'el-icon-chat-line-square', description: '对话较长时由模型总结较早的历史，压缩发送给模型的上下文。', fields: {
+    { key: 'llm_summary', title: '对话总结', icon: 'el-icon-chat-line-square', description: '内置 Agent 按输入量或历史轮数总结早期对话，保留最近几轮原文。DSH 单独管理远端上下文。', fields: {
       'llm_summary.enable': { label: '启用对话总结', description: '达到触发条件后，用一段总结替换较早的对话历史。' },
       'llm_summary.trigger_threshold': { label: '触发阈值', description: thresholdHint },
       'llm_summary.max_history_turns': { label: '触发轮数', unit: '轮', description: '历史对话超过该轮数时也会触发总结；0 表示只按阈值触发。' },
@@ -57,11 +57,11 @@ const aiSectionSettings = {
       'llm_summary.summarization_model': { label: '总结模型', description: '执行总结的模型，未选择时使用默认对话模型。', modelTask: 'chat' },
       'llm_summary.summarization_prompt': { label: '总结提示词', description: '指导模型如何总结对话的系统提示词。', component: 'textarea' },
     } },
-    { key: 'tool_pruning', title: '工具结果修剪', icon: 'el-icon-scissors', description: '工具输出累积过长时，修剪较早的工具结果。', fields: {
+    { key: 'tool_pruning', title: '工具结果修剪', icon: 'el-icon-scissors', description: '内置 Agent 按工具结果的 Token 数或消息条数触发修剪，不按用户提问次数计算。', fields: {
       'tool_pruning.enable': { label: '启用工具结果修剪', description: '达到触发条件后，把较早的长工具结果替换为简短占位。' },
       'tool_pruning.trigger_threshold': { label: '触发阈值', description: thresholdHint },
-      'tool_pruning.max_history_turns': { label: '触发轮数', unit: '轮', description: '工具消息超过该轮数时也会触发修剪；0 表示只按阈值触发。' },
-      'tool_pruning.keep_recent_turns': { label: '保留最近工具结果', unit: '轮', description: '修剪时原样保留的最近工具消息轮数。' },
+      'tool_pruning.max_history_turns': { label: '触发条数', unit: '条', description: '工具消息超过该条数时也会触发修剪；0 表示只按阈值触发。' },
+      'tool_pruning.keep_recent_turns': { label: '保留最近工具结果', unit: '条', description: '修剪时原样保留的最近工具消息条数。' },
     } },
     { key: 'vision', title: '多模态窗口', icon: 'el-icon-picture-outline', description: '控制图片等多模态原始数据在上下文中保留的范围。', fields: {
       vision_window_size: { label: '多模态窗口', unit: '轮', description: '只保留最近若干轮消息中的多模态原始数据，更早的替换为占位符；0 表示不限制。' },
@@ -99,8 +99,8 @@ const aiSectionSettings = {
   ],
   web_search: [
     { key: 'search', title: '联网搜索', icon: 'el-icon-search', description: '让 AI 能上网查资料。原生搜索由模型厂商执行；搜索服务由 Bot 调用搜索接口，适用于任何支持工具调用的模型。', fields: {
-      mode: { label: '搜索方式', description: '开启后 AI 聊天会获得联网搜索工具。自动：模型支持原生搜索（官方接口或核验通过的线路）时用原生搜索，否则用搜索服务。', options: [{ value: 'auto', label: '自动' }, { value: 'native', label: '仅原生搜索' }, { value: 'api', label: '仅搜索服务' }, { value: 'off', label: '关闭' }] },
-      provider: { label: '搜索服务', placeholder: '自动选择', description: '未选择时使用第一个已配置官方密钥的 DeepSeek / Kimi / 智谱 / Jina 服务商。DeepSeek 独立搜索只搜网页，图片搜索需 deepseek-flash 原生联网工具；搜索按次计费。Tavily 与博查需单独密钥。', options: [{ value: 'deepseek', label: 'DeepSeek' }, { value: 'kimi', label: 'Kimi (Moonshot)' }, { value: 'glm', label: '智谱 GLM' }, { value: 'jina', label: 'Jina AI' }, { value: 'tavily', label: 'Tavily' }, { value: 'bocha', label: '博查' }] },
+      mode: { label: '搜索方式', description: '自动：官方 DeepSeek Responses 线路和 DSH 优先用搜索服务，其他内置线路优先用支持的原生搜索。DSH 仅普通聊天可接入原生搜索，返回摘要，不能直接读取网页正文。', options: [{ value: 'auto', label: '自动' }, { value: 'native', label: '仅原生搜索' }, { value: 'api', label: '仅搜索服务' }, { value: 'off', label: '关闭' }] },
+      provider: { label: '搜索服务', placeholder: '自动选择', description: '留空时复用第一个可用的 DeepSeek、Kimi、智谱或 Jina 官方服务商。指定 Jina 且无可用密钥时只能读取链接，不能搜索。Tavily 和博查需单独密钥。搜索可能按次计费。', options: [{ value: 'deepseek', label: 'DeepSeek' }, { value: 'kimi', label: 'Kimi (Moonshot)' }, { value: 'glm', label: '智谱 GLM' }, { value: 'jina', label: 'Jina AI' }, { value: 'tavily', label: 'Tavily' }, { value: 'bocha', label: '博查' }] },
       api_keys: { label: '搜索服务密钥', description: '可填写多个，轮流使用，某个失败时自动换下一个；留空时复用同厂商服务商（官方接口）的密钥。' },
       max_results: { label: '结果数量', unit: '条', description: '每次搜索返回的结果数量。' },
     } },

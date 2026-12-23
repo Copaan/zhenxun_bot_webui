@@ -362,6 +362,9 @@ html .el-switch__label.is-active, html :is(.el-checkbox,.el-radio).is-checked :i
 html :is(.el-switch__label,.el-tabs__item,.el-radio-button__inner,.el-dialog__title,.el-message-box__title,.el-drawer__header,.el-drawer__close-btn,.el-input-number__increase,.el-input-number__decrease) { color:var(--text-color); }
 html :is(.el-tabs__nav-wrap:after,.el-divider,.el-table:before,.el-table--border:after) { background:var(--border-color-light); }
 html :is(.el-input-number__increase,.el-input-number__decrease,.el-input.is-disabled .el-input__inner,.el-textarea.is-disabled .el-textarea__inner) { background:var(--bg-color-hover); border-color:var(--border-color-light); }
+.el-input-number:not(.is-controls-right) { --step-radius:calc(var(--radius-control) - 1px); }
+.el-input-number:not(.is-controls-right) .el-input-number__decrease { border-radius:var(--step-radius) 0 0 var(--step-radius); }
+.el-input-number:not(.is-controls-right) .el-input-number__increase { border-radius:0 var(--step-radius) var(--step-radius) 0; }
 html .el-table { background:var(--palette-paper); color:var(--text-color); font-variant-numeric:tabular-nums; }
 html .el-table :is(td.el-table__cell,th.el-table__cell) { border-color:var(--border-color-light); }
 html .el-table :is(tr,.el-table__empty-block,.el-table__expanded-cell) { background:var(--palette-paper); }
@@ -555,10 +558,12 @@ html .el-radio-button__orig-radio:focus-visible + .el-radio-button__inner { outl
   .app-main .el-pagination { --page-target:44px; }
   .app-main .el-pagination :is(.btn-prev,.btn-next,.el-pager li) { height:44px; line-height:44px; }
   .app-main :is(.el-checkbox.override,.secret-row .el-checkbox,.backup-link,.about-content a) { display:inline-flex; align-items:center; min-height:44px; }
-  .app-main .el-input-number:not(.is-controls-right) :is(.el-input-number__decrease,.el-input-number__increase) {
-    display:grid; place-items:center; width:44px; height:44px; top:0;
+  html .el-input-number:not(.is-controls-right) :is(.el-input-number__decrease,.el-input-number__increase) {
+    display:grid; place-items:center; width:44px; inset-block:1px;
   }
-  .app-main .el-input-number:not(.is-controls-right,.is-without-controls) .el-input__inner { padding-inline:45px; }
+  html .el-input-number:not(.is-controls-right,.is-without-controls) .el-input .el-input__inner {
+    min-height:46px; padding-inline:45px;
+  }
   html .zx-chip,html .el-radio-button__inner {
     display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px;
   }

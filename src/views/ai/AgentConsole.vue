@@ -38,9 +38,13 @@
             <div v-if="block.type === 'turn'" :key="index" class="bubble assistant">
               <p>{{ block.text }}</p>
             </div>
-            <div v-else-if="block.type === 'tool'" :key="index" class="tool-card" :class="{ failed: block.is_error }">
-              <div class="tool-head"><i :class="block.done ? (block.uncertain ? 'el-icon-question' : block.is_error ? 'el-icon-warning-outline' : 'el-icon-circle-check') : 'el-icon-loading'"></i><strong>{{ block.name }}</strong><small class="muted">{{ block.done ? (block.uncertain ? "结果待核查" : block.reused ? "复用已完成结果" : block.is_error ? "未完成" : "完成") : "执行中" }}</small></div>
-              <details><summary>参数与结果</summary><pre>{{ block.arguments }}</pre><pre v-if="block.done">{{ block.result }}</pre></details>
+            <div v-else-if="block.type === 'tool'" :key="index" class="tool-card" :class="{ failed: toolStatus(block).type === 'danger' }">
+              <div class="tool-head">
+                <i :class="toolStatus(block).icon" aria-hidden="true"></i>
+                <strong>{{ block.name }}</strong>
+                <small class="muted" role="status">{{ toolStatus(block).label }}</small>
+              </div>
+              <details><summary>参数与结果</summary><pre v-if="block.arguments">{{ block.arguments }}</pre><pre v-if="block.done">{{ block.result }}</pre><small v-if="callReference(block)" class="muted">调用编号：{{ callReference(block) }}</small></details>
               <el-button v-if="block.parent_run_id && !block.done" type="text" size="mini" :disabled="stoppingChildren.includes(block.run_id)" @click="stopChild(block.run_id)">停止此子任务</el-button>
             </div>
           </template>
@@ -91,7 +95,7 @@
         <strong>最近运行</strong>
         <p>{{ lastRun.run_id }}</p>
         <p>{{ lastRun.done ? footerText(lastRun.done) : '进行中' }}</p>
-        <p v-for="(tool, idx) in lastTools" :key="idx">{{ tool.name }} · {{ tool.done ? (tool.uncertain ? '待核查' : tool.is_error ? '未完成' : '完成') : '执行中' }}</p>
+        <p v-for="(tool, idx) in lastTools" :key="idx">{{ tool.name }} · {{ toolStatus(tool).label }}</p>
       </div>
     </aside>
     <el-drawer title="沙箱文件" :visible.sync="files.visible" size="min(560px, 92vw)" append-to-body>
@@ -125,6 +129,7 @@ import { getBaseUrl } from "@/utils/api"
 import { getAuthToken, hasValidAuthToken, decodeJwtPayload } from "@/utils/auth-token"
 import { cyclePanelFocus } from "@/utils/panel-focus"
 import { replyName } from "@/utils/reply-status"
+import { callReference, closePendingTools, mergeToolEvent, toolStatus } from "@/utils/tool-status"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 
 const QUIET = { suppressErrorToast: true }
@@ -227,6 +232,8 @@ export default {
     this.removeNetworkListener?.()
   },
   methods: {
+    callReference,
+    toolStatus,
     keepComposerFocus(event) {
       // 保持输入焦点，避免软键盘收起时按钮在 click 前移位。
       if (event.target.closest("button") && event.currentTarget.querySelector("textarea:focus")) event.preventDefault()
@@ -419,6 +426,7 @@ export default {
       } catch (error) {
         if (current() && error.name !== "AbortError") run.done = { error: error.message || "对话失败。" }
       } finally {
+        closePendingTools(run.blocks)
         if (seq === this.requestSeq) {
           this.running = false; this.controller = null
           const rejected = run.done?.stale_session === true && !run.run_id
@@ -450,17 +458,14 @@ export default {
         if (item.session_id) this.resolvedSession = item.session_id
         if (item.revision !== undefined) this.resolvedRevision = item.revision
         if (run.done && run.run_id === item.run_id) run.done = { ...run.done, outcome: item.outcome, phase: item.phase, details: item.details }
-      } else if (item.type === "tool_start") {
+      } else if (item.type === "tool_start" || item.type === "tool_end") {
         this.$set(run, 'retry', null)
-        run.blocks.push({ type: "tool", run_id: item.run_id, tool_call_id: item.tool_call_id, parent_run_id: item.parent_run_id, name: item.name, arguments: item.arguments, result: "", is_error: false, uncertain: false, reused: false, done: false })
-      } else if (item.type === "tool_end") {
-        const tool = run.blocks.find((block) => block.type === "tool" && block.run_id === item.run_id && block.tool_call_id === item.tool_call_id && !block.done)
-        if (tool) Object.assign(tool, { result: item.result, is_error: item.is_error, uncertain: Boolean(item.uncertain), reused: Boolean(item.reused), done: true })
+        mergeToolEvent(run.blocks, item)
       } else if (item.type === "done") {
         run.question = null
         if (item.output) run.blocks.push({ type: "turn", text: item.output })
         run.done = item
-        run.blocks.filter((block) => block.type === "tool" && !block.done).forEach((block) => Object.assign(block, { done: true, is_error: true, result: "执行已中断，未收到完成收据。" }))
+        closePendingTools(run.blocks)
         if (!item.error && !item.stopped) this.$emit("done", { ...item, executor: this.executor, transport: this.transport })
       }
       this.scroll()
@@ -497,7 +502,10 @@ export default {
       this._refreshAfterRun = false
       this.controller?.abort(); this.controller = null; this.running = false
       const run = this.runs[this.runs.length - 1]
-      if (run && !run.done) run.done = { error: "连接已结束，本地等待已停止，不会自动续跑。", outcome: "interrupted" }
+      if (run && !run.done) {
+        closePendingTools(run.blocks)
+        run.done = { error: "连接已结束，本地等待已停止，不会自动续跑。", outcome: "interrupted" }
+      }
     },
     async stopChild(runId) {
       if (!runId || this.disposed || this.stoppingChildren.includes(runId)) return
@@ -613,7 +621,7 @@ export default {
 .bubble { max-width:min(86%,46rem); padding:10px 15px; border-radius:16px 16px 16px 4px; align-self:flex-start; background: var(--bg-color-hover); }
 .bubble.user { align-self:flex-end; background:var(--palette-bubble); color:var(--text-color); border-radius:16px 16px 4px 16px; }
 .bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-card { max-width: 85%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; }
+.tool-card { max-width: 85%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; overflow-wrap:anywhere; }
 .tool-card.failed { border-color: var(--el-color-danger, #f56c6c); }
 .tool-head { display: flex; align-items: center; gap: 6px; flex-wrap:wrap; overflow-wrap:anywhere; }
 .tool-card details summary { margin-top: 4px; color: var(--text-color-secondary); font-size: 12px; cursor: pointer; }

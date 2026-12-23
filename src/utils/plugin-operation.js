@@ -161,7 +161,19 @@ export const reasonLabels = {
   dependency_index_auth: "依赖索引认证失败，请检查索引访问权限。",
   dependency_tls: "依赖索引 TLS 校验失败，请检查证书与代理设置。",
   dependency_python: "依赖不支持当前 Python 版本。",
-  dependency_disk_full: "依赖解析所需磁盘空间不足。",
+  dependency_disk_full: "磁盘空间不足，请检查实例目录和临时目录所在磁盘。",
+  dependency_permission: "没有读写依赖文件的权限，请检查实例目录和 uv 缓存目录的权限。",
+  dependency_file_locked: "依赖文件正被占用，请关闭使用该文件的程序后重试。",
+  dependency_lock_timeout: "等待 uv 文件锁超时，请确认是否还有其他安装任务在运行。",
+  dependency_layer_build_busy: "已有任务正在构建依赖层，请等待它完成后重试。",
+  dependency_resolve_timeout: "依赖求解超时，请检查软件源和网络后重新分析。",
+  environment_preflight_timeout: "依赖环境预检超时，请检查软件源和网络后重新检测。",
+  dependency_prebuild_timeout: "依赖预构建超时，请检查编译工具、网络和可用磁盘空间。",
+  dependency_layer_build_timeout: "安装依赖超时，请查看启动日志中的构建阶段和磁盘读写情况。",
+  dependency_maintenance_timeout: "重启时准备插件变更超时，已中止本次准备。请检查启动日志和事务状态。",
+  dependency_operation_interrupted: "依赖操作已中断，请先核对事务状态。",
+  dependency_tool_cleanup_unconfirmed: "无法确认依赖工具已退出，请先检查残留进程，暂勿重复安装。",
+  dependency_tool_child_incomplete: "依赖工具退出后仍有未完成的子进程，请检查构建日志。",
   dependency_resolver_configuration: "依赖解析器参数配置异常，未执行版本放宽。",
   dependency_tool_unavailable: "找不到或无法加载 uv 可执行程序，请检查 Bot 进程的安装工具路径后重试。",
   dependency_working_directory_missing: "依赖操作的实例工作目录不存在，请检查实例目录后重试。",
@@ -254,7 +266,9 @@ export function storeFailureResult(result, action) {
   const reason = result.reason || "插件操作失败"
   const stages = {
     source_download: "download", download_validation: "download",
-    dependency_preflight: "dependencies", candidate_prepare: "deploy",
+    environment_preflight: "dependencies", dependency_preflight: "dependencies", dependency_resolve: "dependencies",
+    dependency_build: "dependencies", dependency_prebuild: "dependencies",
+    candidate_prepare: "deploy",
     candidate_publish: "deploy", source_copy: "deploy", publish_directory: "deploy",
   }
   const failedStage = stages[result.stage] || (/^(third_party_dependency_conflict|project_dependency_conflict|core_dependency_conflict)$/.test(reason) ? "dependencies" : "")
@@ -265,9 +279,10 @@ export function storeFailureResult(result, action) {
   const message = [reasonText(reason)]
   if (!constraints.length && diagnostic) message.push(diagnostic)
   if (!constraints.length && hints.length) message.push(`相关包：${hints.join("、")}。`)
+  const dependencyTitle = ["dependency_build", "dependency_prebuild"].includes(result.stage) ? "依赖构建失败" : "依赖预检失败"
   return {
     status: "error", applyMode: "failed", reason, failedStage,
-    title: failedStage === "dependencies" ? "依赖预检失败" : `插件${storeActionLabels[action] || "操作"}失败`,
+    title: failedStage === "dependencies" ? dependencyTitle : `插件${storeActionLabels[action] || "操作"}失败`,
     message: message.join("\n"),
     constraints,
     diagnostic: constraints.length ? diagnostic : "",
@@ -278,7 +293,7 @@ export function storeOperationResult(response, action) {
   const data = response.data || {}
   const mode = data.apply_mode
   if (mode === "failed" && data.stage && !data.load_failed) return storeFailureResult(data, action)
-  if (['restart_pending', 'preparing', 'applying', 'verifying', 'attention_required', 'recovery_required', 'unknown', 'cleanup_pending', 'rolled_back'].includes(mode) || data.transaction_state || data.preparation_only || data.rollback_confirmed || data.verification_confirmed) {
+  if (data.startup_error || ['restart_pending', 'preparing', 'applying', 'verifying', 'attention_required', 'recovery_required', 'unknown', 'cleanup_pending', 'rolled_back'].includes(mode) || data.transaction_state || data.preparation_only || data.rollback_confirmed || data.verification_confirmed) {
     return pluginOperationResult({ result: data, action }, data.restart_available, 'zhenxun')
   }
   const label = storeActionLabels[action]
@@ -338,6 +353,14 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
   const canceled = (result.reason_codes || []).includes('transaction_canceled') || result.reason === 'transaction_canceled'
   const applied = !recovery && !failed && (canceled || ['applied', 'hot_reloaded', 'no_change', 'cleanup_pending'].includes(mode))
   const rolledBack = mode === 'rolled_back'
+  if (applied && result.startup_error) {
+    const cause = result.startup_error.endsWith(":TimeoutError") ? "初始化超时" : "初始化失败"
+    return {
+      status: "pending", title: "插件已安装，" + cause, applyMode: mode,
+      message: "文件和依赖已保留，但本次启动未启用该插件。请查看启动诊断，排除问题后重载插件或重启，无需重复安装。",
+      reason: result.startup_error, restartAvailable: false,
+    }
+  }
   const skipped = (applied && Boolean(result.load_failed)) || loadFailed
   const canRestart = pending && !manualMigration && (result.restart_available ?? restartAvailable)
   const pendingTitle = store === 'zhenxun' ? `${storeActionLabels[entry.action || result.action] || '插件变更'}已暂存，等待重启生效` : '插件事务等待重启'
@@ -354,7 +377,7 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
   }
   if (rolledBack && result.base_uninstalled?.length) message += ' 基础环境中已卸载的包需要手动恢复：' + result.base_uninstalled.join('、')
   if (result.cleanup_error && applied && mode !== 'cleanup_pending') message += ' 清理待重试，不影响已确认的生效结果。'
-  if ((rolledBack || failed) && !canceled && result.reason) message += `\n${reasonText(result.reason)}`
+  if ((rolledBack || failed || recovery) && !canceled && result.reason) message += `\n${reasonText(result.reason)}`
   if (result.diagnostic) message += `\n${result.diagnostic}`
   return {
     status: skipped || pending || inProgress || attention || (!mode && !failed && !recovery) ? 'pending' : applied || (rolledBack && canceled) ? 'success' : 'error',

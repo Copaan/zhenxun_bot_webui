@@ -70,7 +70,7 @@
       </div>
 
       <div v-show="section === 'simple' && !noSearchResults">
-        <div v-if="menuAvailable('/plugin')" class="config-callout" role="note">
+        <div v-if="!selectedOrphanGroup && menuAvailable('/plugin')" class="config-callout" role="note">
           <i class="el-icon-info config-callout-icon" aria-hidden="true"></i>
           <div><strong>插件配置在「已安装插件」中修改</strong></div>
           <el-button size="small" type="primary" plain @click="$router.push('/plugin', () => {}, (error) => $message.error(error.message))">打开已安装插件</el-button>
@@ -86,7 +86,17 @@
             </div>
           </section>
           <section v-else-if="selectedOrphanGroup" class="current-config-group orphan-config-panel">
-            <header class="group-heading"><div><h3>{{ selectedOrphanGroup.name }}</h3><p>{{ selectedOrphanGroup.module }}</p></div><div><el-button size="small" icon="el-icon-document" @click="selectDirectory('raw')">查看配置原文</el-button><el-button v-if="cleanable(selectedOrphanGroup)" size="small" type="danger" plain icon="el-icon-delete" :loading="saving === 'cleanup'" :disabled="Boolean(saving)" @click="cleanupGroups([selectedOrphanGroup])">清理</el-button></div></header>
+            <header class="group-heading">
+              <div>
+                <h3>{{ selectedOrphanGroup.name }}</h3>
+                <p v-if="selectedOrphanGroup.module !== selectedOrphanGroup.name">{{ selectedOrphanGroup.module }}</p>
+              </div>
+              <div class="orphan-actions">
+                <el-button size="small" icon="el-icon-document" @click="selectDirectory('raw')">查看配置原文</el-button>
+                <el-button v-if="cleanable(selectedOrphanGroup)" size="small" type="danger" plain icon="el-icon-delete"
+                  :loading="saving === 'cleanup'" :disabled="Boolean(saving)" @click="cleanupGroups([selectedOrphanGroup])">清理</el-button>
+              </div>
+            </header>
             <el-alert :title="selectedOrphanGroup.readonly_reason || '未加载对应插件，仅保留原文，不写入运行配置。'" type="warning" :closable="false" show-icon />
             <pre class="orphan-preview">{{ JSON.stringify(selectedOrphanGroup.raw_value || Object.fromEntries(selectedOrphanGroup.fields.map(field => [field.key, field.value])), null, 2) }}</pre>
           </section>
@@ -558,6 +568,9 @@ export default {
 .custom-env-list { display:flex; flex-direction:column; gap:10px; }.custom-env-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; align-items:center; gap:9px; padding:14px 0; }.custom-env-row.deleted { opacity:.58; }.custom-env-row .el-tag { display:none; }.custom-env-empty { padding:20px 0; color:var(--text-color-secondary); font-size:12px; }.inline-error { margin:8px 0; color:var(--danger-color); font-size:12px; }.tls-picker { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-top:10px; }.tls-picker span { min-width:0; color:var(--text-color-secondary); font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
 .config-callout { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:4px 0 18px; color:var(--text-color); }.config-callout-icon { flex:none; color:var(--primary-color); font-size:18px; }.config-callout > div { flex:1; min-width:0; }.config-callout strong { font-size:13px; }.config-callout p { margin:3px 0 0; color:var(--text-color-secondary); font-size:12px; line-height:1.6; }.current-config-group { min-width:0; }.current-config-group pre { max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; }.orphan-preview { padding:14px; border:1px solid var(--border-color-light); border-radius:6px; background:var(--bg-color); color:var(--text-color); }
 .raw-switch { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:14px 0 10px; }.raw-editor ::v-deep textarea { height:clamp(240px,100cqb - 305px,1080px); font:14px/1.6 var(--font-mono,monospace); }.validation-issues { padding:10px 14px 10px 34px; border:1px solid var(--danger-color); border-radius:6px; color:var(--danger-color); font-size:12px; line-height:1.6; }.validation-issues code { margin-right:8px; }
+.group-heading > .orphan-actions { display:flex; flex:0 1 auto; flex-wrap:wrap; gap:8px; }
+.orphan-actions .el-button + .el-button { margin:0; }
+.orphan-config-panel .orphan-preview { margin-top:14px; }
 @container workspace (max-width:850px) {
   #app .system-page .configuration-workspace { grid-template-columns:minmax(0,1fr); }
   .configuration-directory { position:static; max-height:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px; border-radius:var(--palette-radius) var(--palette-radius) 0 0; }
@@ -567,6 +580,10 @@ export default {
 }
 @container workspace (max-width:550px) {
   .configuration-directory,.custom-env-row { grid-template-columns:minmax(0,1fr); }
+  .orphan-config-panel .group-heading { display:grid; grid-template-columns:minmax(0,1fr); padding-top:2px; border:none; margin-bottom:0; }
+  .orphan-actions .el-button { flex:auto; }
+  .config-callout > div { flex-basis:calc(100% - 32px); }
+  .config-callout .el-button { width:100%; }
   .action-bar .save-description,.action-bar > span { flex-basis:100%; }
   .action-bar .el-button { padding-inline:10px; }
   .configuration-connection .el-button { margin:0; }
