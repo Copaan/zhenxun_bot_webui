@@ -21,15 +21,33 @@
       </div>
       <slot :transport="draft.transport" :dirty="dirty" />
       <button v-if="sdkSummary" type="button" class="advanced-toggle sdk-summary" :aria-expanded="String(advanced)" @click="advanced = !advanced">
-        <i class="el-icon-setting" /><span>模型与高级设置</span>
+        <i class="el-icon-setting" /><span>SDK 更新与模型设置</span>
         <small :title="sdkSummary">{{ sdkSummary }}</small>
         <i :class="advanced ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" />
       </button>
       <div v-if="draft.transport === 'sdk'" class="sdk-settings">
         <div :class="['sdk-install', 'is-' + installTone]" aria-live="polite">
           <span class="install-icon"><i :class="installIcon" /></span>
-          <div class="install-body"><div class="install-title"><strong>{{ installLabel }}</strong><el-tag v-if="sdkInfo && sdkInfo.version" size="mini" effect="plain">v{{ sdkInfo.version }}</el-tag></div><p>{{ sdkInfo && sdkInfo.message || '正在读取安装状态…' }}</p></div>
-          <div class="install-actions"><el-button v-if="sdkInfo && sdkInfo.installed && draft.sdk_bin !== sdkInfo.path" type="text" @click="useManaged">使用已安装版本</el-button><el-button v-if="sdkInfo && sdkInfo.active" :loading="sdkBusy" @click="cancelInstall">取消安装</el-button><el-button v-else :type="sdkInfo && !sdkInfo.installed ? 'primary' : 'default'" :plain="Boolean(sdkInfo && !sdkInfo.installed)" :loading="sdkBusy || sdkLoading" :disabled="!sdkInfo || !sdkInfo.can_install || installUncertain" @click="install">{{ sdkInfo && sdkInfo.installed ? '修复安装' : '安装 SDK' }}</el-button></div>
+          <div class="install-body">
+            <div class="install-title">
+              <strong>{{ installLabel }}</strong>
+              <el-tag v-if="sdkInfo && sdkInfo.version" size="mini" effect="plain">v{{ sdkInfo.version }}</el-tag>
+            </div>
+            <p>{{ sdkInfo && sdkInfo.message || '正在读取安装状态…' }}</p>
+            <p v-if="sdkInfo && sdkInfo.installed && !managedSdk">当前选择的是自定义程序或 PATH，更新托管 SDK 不会覆盖它。</p>
+            <p v-if="sdkChecked && sdkInfo && sdkInfo.installed && !sdkInfo.active && !sdkInfo.update_available">已检查，暂无适用的更新。</p>
+          </div>
+          <div class="install-actions">
+            <el-button v-if="sdkInfo && sdkInfo.active" :loading="sdkBusy" @click="cancelInstall">取消安装</el-button>
+            <template v-else-if="sdkInfo">
+              <el-button v-if="sdkInfo.installed && !managedSdk" type="text" @click="useManaged">使用托管版</el-button>
+              <el-button v-if="sdkInfo.installed && sdkInfo.update_available !== undefined" :loading="sdkLoading" :disabled="sdkBusy || installUncertain" @click="loadSDK(true)">检查更新</el-button>
+              <el-button v-if="sdkInfo.installed" :disabled="!canInstall" @click="install(true)">修复安装</el-button>
+              <el-button v-if="!sdkInfo.installed || sdkInfo.update_available" type="primary" :disabled="!canInstall" @click="install(false)">
+                {{ sdkInfo.installed ? '更新至' : '安装 SDK' }} v{{ sdkInfo.target_version }}
+              </el-button>
+            </template>
+          </div>
           <el-steps v-if="installStep >= 0" :active="installStep" finish-status="success" process-status="finish" simple class="install-steps"><el-step title="检查" /><el-step title="准备环境" /><el-step title="安装" /><el-step title="验证" /></el-steps>
         </div>
         <el-collapse v-if="sdkInfo && (sdkInfo.detail || sdkInfo.cleanup_pending || sdkInfo.retained_environments)" class="install-details"><el-collapse-item title="安装详情"><p v-if="sdkInfo.cleanup_pending">{{ sdkInfo.cleanup_detail || '临时文件或安装进程清理尚未完成，请核对后再操作。' }}</p><p v-if="sdkInfo.retained_environments">保留了 {{ sdkInfo.retained_environments }} 个仍被引用或无法安全删除的旧环境，下次修复安装时会重新核对。</p><pre v-if="sdkInfo.detail" class="install-detail">{{ sdkInfo.detail }}</pre></el-collapse-item></el-collapse>
@@ -46,7 +64,7 @@
       <div v-show="advanced" class="connection-advanced">
         <div v-if="draft.transport === 'desktop'" class="connection-fields"><el-form-item label="桌面地址"><el-input v-model.trim="draft.desktop_url" placeholder="留空自动发现" clearable /><small>仅支持 Bot 所在机器上的本机回环地址。</small></el-form-item><el-form-item label="桌面数据目录"><el-input v-model.trim="draft.home" placeholder="留空跟随运行中的桌面" clearable /><small>是桌面实际使用的 DSH home，不是安装目录或 profiles/desktop。</small></el-form-item></div>
         <template v-else>
-          <el-form-item label="SDK 程序位置"><el-switch v-model="customSdk" active-text="使用自定义 SDK" @change="customChanged" /><el-input v-if="customSdk" v-model.trim="draft.sdk_bin" placeholder="程序完整路径，或 PATH 中的 dsh" /><code v-else class="path-value">{{ draft.sdk_bin || (sdkInfo && sdkInfo.path || '安装完成后自动填写') }}</code></el-form-item>
+          <el-form-item label="SDK 程序位置"><el-switch v-model="customSdk" active-text="使用自定义 SDK" @change="customChanged" /><el-input v-if="customSdk" v-model.trim="draft.sdk_bin" placeholder="程序完整路径，或 PATH 中的 dsh" /><code v-else class="path-value">{{ managedSdk ? sdkInfo.path : draft.sdk_bin || '安装完成后自动填写' }}</code></el-form-item>
           <div class="connection-fields"><el-form-item label="SDK 数据目录"><el-input v-model.trim="draft.sdk_home" placeholder="留空使用真寻专用目录" clearable /><small>不要与桌面端共用。</small></el-form-item><el-form-item label="新会话思考等级"><el-input v-model.trim="draft.sdk_thinking" placeholder="留空使用 SDK 默认值" clearable /></el-form-item></div>
         </template>
         <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">{{ draft.transport === 'desktop' ? '命令直接以 DSH 桌面进程的系统权限运行，且不再请求批准。' : '命令直接以 Bot 进程的系统权限运行，且不再请求批准。' }}</small><small>真寻创建的 Agent 会话在下一轮开始前同步为此权限；接入的已有远端会话保持原权限。</small></el-form-item><div class="connection-fields"><el-form-item v-if="draft.transport === 'desktop'" label="需要时自动重启桌面"><el-switch v-model="draft.auto_restart" /><small>仅在桌面空闲时重启，10 分钟内最多一次。</small></el-form-item></div>
@@ -91,10 +109,14 @@ export default {
     loaded: false, loading: false, saving: false, disposed: false, seq: 0, available: false, ownerToken: '',
     revision: '', baseline: '', draft: {}, serverSnapshot: null, advanced: false, compact: false,
     error: '', notice: '', noticeWarning: false, uncertain: false,
-    customSdk: false, sdkInfo: null, sdkLoading: false, sdkBusy: false, sdkError: '', sdkSeq: 0, installUncertain: false,
+    customSdk: false, sdkInfo: null, sdkLoading: false, sdkBusy: false, sdkError: '', sdkSeq: 0, installUncertain: false, sdkChecked: false,
   }),
   computed: {
     activeExecutor() { return this.runner === 'dsh' ? this.runningTransport : this.runner },
+    managedSdk() {
+      return this.sdkInfo?.installed && this.isManaged(this.draft.sdk_bin)
+    },
+    canInstall() { return this.sdkInfo?.can_install && !this.sdkLoading && !this.sdkBusy && !this.installUncertain },
     executorLabel() { return this.uncertain ? "待确认" : replyName({ executor: this.runner, transport: this.activeExecutor }) },
     executors() { return [{ value: 'local', label: '内置 Agent' }, ...this.transports.map(item => ({ ...item, label: 'DSH ' + item.label }))] },
     connectDisabled() { return this.formDisabled || this.sdkBusy || this.sdkLoading || this.uncertain || Boolean(this.serverSnapshot) },
@@ -130,7 +152,7 @@ export default {
     selectedProvider() { return this.providers.find(item => item.name === this.draft.sdk_provider) || (!this.draft.sdk_provider && this.providers.length === 1 ? this.providers[0] : null) },
     models() { return this.selectedProvider?.models || [] },
     sdkSummary() {
-      if (this.draft.transport !== 'sdk' || this.installTone !== 'success' || this.sdkBusy || this.sdkError || this.sdkInfo.cleanup_pending ||
+      if (this.draft.transport !== 'sdk' || this.installTone !== 'success' || this.sdkBusy || this.sdkError || this.sdkInfo.cleanup_pending || this.sdkInfo.update_available ||
           !this.draft.sdk_bin || !this.models.length || (this.draft.sdk_model && !this.models.includes(this.draft.sdk_model))) return ''
       return this.selectedProvider.name + ' / ' + (this.draft.sdk_model || '默认模型')
     },
@@ -262,31 +284,40 @@ export default {
     sdkGuard() { const seq = ++this.sdkSeq, epoch = businessNetworkEpoch(), token = getAuthToken(); return () => this.readable() && seq === this.sdkSeq && epoch === businessNetworkEpoch() && token === getAuthToken() },
     applyConfig(snapshot) {
       this.draft = copy(snapshot.draft); this.baseline = JSON.stringify(this.draft); this.revision = snapshot.revision; this.ownerToken = getAuthToken(); this.loaded = true; this.uncertain = false; this.serverSnapshot = null
-      this.customSdk = Boolean(this.draft.sdk_bin && this.draft.sdk_bin !== 'dsh' && this.draft.sdk_bin !== this.sdkInfo?.path); clearDirtyState('dsh-connection')
+      this.customSdk = Boolean(this.draft.sdk_bin && this.draft.sdk_bin !== 'dsh' && !this.isManaged(this.draft.sdk_bin)); clearDirtyState('dsh-connection')
     },
+    isManaged(path) { return Boolean(path && (path === this.sdkInfo?.path || path === this.sdkInfo?.managed_reference)) },
     acceptServer() { if (!this.readable() || this.saving || !this.serverSnapshot) return; this.applyConfig(this.serverSnapshot); this.error = ''; this.notice = '已采用服务器配置。' },
-    async loadSDK() {
+    async loadSDK(checkUpdate = false) {
       if (!this.readable() || this.sdkLoading || this.sdkBusy || this.draft.transport !== 'sdk') return
       this.stopPoll(); const current = this.sdkGuard(); this.sdkLoading = true
       try {
         const installing = Boolean(this.sdkInfo?.active)
-        const response = await this.getRequest(this.$root.prefix + '/ai/dsh/sdk', null, QUIET)
+        const previousPath = this.sdkInfo?.path
+        const response = await this.getRequest(this.$root.prefix + '/ai/dsh/sdk', checkUpdate ? { check_update: true } : null, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
         this.sdkInfo = response.data; this.sdkError = ''; this.installUncertain = false
-        if (this.draft.sdk_bin === this.sdkInfo.path) this.customSdk = false
-        if (this.sdkInfo.installed && !this.customSdk && (!this.draft.sdk_bin || (installing && !this.sdkInfo.active && this.draft.sdk_bin === 'dsh'))) this.useManaged()
+        this.sdkChecked = checkUpdate
+        if (this.managedSdk) this.customSdk = false
+        if (previousPath && previousPath !== this.sdkInfo.path && this.sdkInfo.installed) {
+          if (this.draft.sdk_bin === previousPath && !this.managedSdk) this.useManaged()
+          this.$emit('sdk-updated')
+        }
+        if (this.sdkInfo.installed && !this.customSdk && (!this.draft.sdk_bin || (installing && !previousPath && this.sdkInfo.phase === 'ready' && this.draft.sdk_bin === 'dsh'))) this.useManaged()
         if (this.sdkInfo.active) this.sdkTimer = setTimeout(() => this.loadSDK(), 2500)
-      } catch (error) { if (current()) this.sdkError = apiErrorDetail(error, '安装结果暂不可确认，请刷新；不会重复安装。') }
+      } catch (error) { if (current()) { this.sdkChecked = false; this.sdkError = apiErrorDetail(error, checkUpdate ? '检查更新失败，请稍后重试。' : '安装结果暂不可确认，请刷新；不会重复安装。') } }
       finally { if (current()) this.sdkLoading = false }
     },
     useManaged() { if (!this.readable() || !this.loaded || !this.sdkInfo?.installed) return; this.customSdk = false; this.draft.sdk_bin = this.sdkInfo.path },
     customChanged(value) { if (!value) this.useManaged() },
     providerChanged() { if (!this.models.includes(this.draft.sdk_model)) this.draft.sdk_model = '' },
-    async install() {
-      if (!this.readable() || this.disabled || this.saving || this.sdkBusy || this.installUncertain || !this.sdkInfo?.can_install) return
+    async install(repair) {
+      if (!this.readable() || this.formDisabled || !this.canInstall) return
       const bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes); const id = Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
-      await this.installAction('install', { operation_id: id, expected_operation: this.sdkInfo.operation_id || null })
+      const payload = { operation_id: id, expected_operation: this.sdkInfo.operation_id || null }
+      if (this.sdkInfo.update_available !== undefined) payload.target_version = repair ? this.sdkInfo.version : this.sdkInfo.target_version
+      await this.installAction('install', payload)
     },
     async cancelInstall() { if (!this.readable() || this.sdkBusy || !this.sdkInfo?.active) return; await this.installAction('cancel', { operation_id: this.sdkInfo.operation_id }) },
     async installAction(action, payload) {
@@ -402,6 +433,12 @@ export default {
 .field-foot .el-button { flex: none; padding: 0; }
 .install-actions, .connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .install-actions .el-button, .connection-actions .el-button { margin: 0; }
+.install-actions { justify-content:flex-end; max-width:380px; }
+.install-actions .el-button { min-height:44px; }
+@container wire (max-width:760px) {
+  .sdk-install { grid-template-columns:auto minmax(0,1fr); }
+  .install-actions { grid-column:1 / -1; max-width:none; }
+}
 .muted, small { color: var(--text-color-secondary); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 small { display: block; margin-top: 5px; }
 .field-warning { color: var(--warning-color); }
@@ -416,8 +453,7 @@ small { display: block; margin-top: 5px; }
 .loading-text { padding: 12px 0; }
 @container wire (max-width: 490px) {
   .connection-fields { grid-template-columns: minmax(0, 1fr); }
-  .sdk-install { grid-template-columns: auto minmax(0, 1fr); padding: 12px; }
-  .install-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .sdk-install { padding: 12px; }
   .field-foot { flex-direction: column; gap: 4px; }
   .connection-actions .el-button { flex: 1 1 auto; }
   .draft-label { width: 100%; }

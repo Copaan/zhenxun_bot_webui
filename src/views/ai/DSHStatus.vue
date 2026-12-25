@@ -4,7 +4,7 @@
       <h1>DSH 执行器</h1>
       <el-button size="small" icon="el-icon-refresh" aria-label="刷新连接状态" :loading="loading" :disabled="configSaving || Boolean(busy) || choice.busy" @click="refreshAll"><span>刷新</span></el-button>
     </header>
-    <DSHConnection ref="connection" :disabled="Boolean(busy) || choice.busy" @configure="$emit('configure')" @executor="runner = $event" @saving="configurationBusy" @saved="configurationSaved">
+    <DSHConnection ref="connection" :disabled="Boolean(busy) || choice.busy" @configure="$emit('configure')" @executor="runner = $event" @saving="configurationBusy" @saved="configurationSaved" @sdk-updated="load">
       <template #default="{ transport, dirty }">
         <div :class="['dsh-overview', 'is-' + tone]" aria-live="polite">
           <div class="overview-main">

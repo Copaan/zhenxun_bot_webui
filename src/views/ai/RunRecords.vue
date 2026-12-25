@@ -35,7 +35,7 @@
           <el-tag size="small" :type="statusTypes[item.status]">{{ runStatusLabel(item) }}</el-tag>
           <strong class="ellipsis">{{ item.input || '无文本输入' }}</strong>
           <span class="model ellipsis">{{ item.model || '—' }}</span>
-          <span class="elapsed">{{ elapsed(item) }}</span><span class="tokens">{{ item.tokens == null ? "—" : item.tokens.toLocaleString() }}</span>
+          <span class="elapsed">{{ elapsed(item) }}</span><span class="tokens" :title="item.tokens == null ? '' : item.tokens.toLocaleString()">{{ item.tokens == null ? "—" : item.tokens.toLocaleString() }}</span>
         </button>
       </div>
       <aside v-if="selectedId" :key="selectedId" class="call-detail" aria-label="运行详情" @keydown.esc.stop="closeRun()">
@@ -505,12 +505,13 @@ footer .el-button { margin:0; }
 footer .el-button--text { margin-right:auto; }
 .run-split { display:flex; flex:1; position:relative; min-height:0; gap:18px; }
 .run-list { flex:1; min-width:0; container:records / inline-size; overflow:auto; overscroll-behavior:contain; scroll-padding-top:44px; }
-.run-row { display:grid; width:100%; align-items:center; gap:16px; grid-template-columns:minmax(148px,.76fr) minmax(112px,.7fr) 96px minmax(225px,2fr) minmax(96px,.76fr) 70px 78px; text-align:left; border-top:1px solid var(--border-color-light); padding:14px 12px; font-size:clamp(14px,1.03cqi,18px); overflow-wrap:anywhere; }
+.run-row { display:grid; width:100%; align-items:center; gap:16px; grid-template-columns:minmax(148px,.76fr) minmax(112px,.7fr) 96px minmax(0,2fr) minmax(96px,.76fr) 8ch 13ch; text-align:left; border-top:1px solid var(--border-color-light); padding:14px 12px; font-size:clamp(14px,1.03cqi,18px); overflow-wrap:anywhere; }
 .run-row strong { font-weight:550; }
 .ellipsis,.source { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .run-meta { display:contents; }
 .run-row time,.headings,.model,.muted,.identifiers { color:var(--text-color-secondary); }
-.elapsed,.tokens { text-align:right; font-variant-numeric:tabular-nums; }
+.elapsed,.tokens { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.tokens { overflow:hidden; text-overflow:ellipsis; }
 .run-row .el-tag { justify-self:start; height:auto; white-space:normal; }
 .run-row[aria-pressed=true],button.run-row:hover { background:var(--ai-paper); }
 .run-row[aria-pressed=true] { box-shadow:inset 4px 0 var(--palette-violet-ink); background:var(--ai-selection); }
@@ -536,12 +537,12 @@ footer .el-button--text { margin-right:auto; }
 .identifiers summary { cursor:pointer; }
 @keyframes slide-in { from { transform:translateX(18px); opacity:0; } }
 @container records (max-width:999px) {
-  .run-row {grid-template-columns:145px 116px 96px minmax(0,1fr) 70px; gap:10px; padding-inline:10px;}
-  .model,.tokens {display:none;}
+  .run-row {grid-template-columns:145px 116px 76px minmax(0,1fr) 8ch 13ch; gap:10px; padding-inline:10px;}
+  .model {display:none;}
 }
 @container records (max-width:680px) {
   .run-row {grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; padding:12px 6px;}
-  .headings,.elapsed {display:none;}
+  .headings,.elapsed,.tokens {display:none;}
   .run-row strong {grid-row:1;grid-column:1;}
   .run-meta { grid-row:2; grid-column:1; display:flex; flex-wrap:wrap; gap:2px 10px; font-size:12px; color:var(--text-color-secondary); }
   .run-meta .source { order:-1; }
