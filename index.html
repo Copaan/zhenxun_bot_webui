@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64"><link rel="icon" href="/palette/mahiro-mark.svg" type="image/svg+xml" sizes="any"><meta name="color-scheme" content="light dark"><script>// 在加载样式前确定首屏配色；未手动选择时不写入偏好。
+      let scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      try {
+        const saved = localStorage.getItem('app-theme')
+        if (saved === 'light') scheme = 'light'
+        if (saved === 'dark' || saved === 'one-dark') scheme = 'dark'
+      } catch { /* 存储不可用时跟随系统 */ }
+      document.documentElement.dataset.theme = scheme
+      document.querySelector('meta[name="color-scheme"]').content = scheme</script><style>html { background:#f7f7fc } html[data-theme=dark] { background:#191824 }</style><title>真寻 Bot · 管理面板</title><script defer="defer" src="/js/chunk-vendors.d04481b3.js"></script><script defer="defer" src="/js/app.ed3bf949.js"></script><link href="/css/chunk-vendors.f8454300.css" rel="stylesheet"><link href="/css/app.758480d2.css" rel="stylesheet"></head><body><noscript><strong>页面加载失败了捏</strong></noscript><div id="app"></div></body></html>

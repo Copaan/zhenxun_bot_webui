@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <path id="hair" d="M30 17C32 7 43 1 51 6q5 3 4 7l-6 3c0-7-9-7-12 2Z"/>
+    <path id="head" d="M8 42C4 24 14 15 24 15l5-4 6 4c15 0 24 10 21 27l3 11-9-2c-4 6-10 8-18 8s-14-2-18-8l-9 2Z"/>
+    <linearGradient id="peach" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#fae8df"/><stop offset=".45" stop-color="#f8e0d7"/><stop offset=".86" stop-color="#ff97ab"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="white" fill="white" stroke-width="8">
+      <use href="#hair"/><use href="#head"/>
+    </g>
+    <g stroke="#382d44" stroke-width="3.1" fill="#fae3d9">
+      <use href="#hair"/>
+      <use href="#head" fill="url(#peach)"/>
+      <path d="M13 43q4-5 6-12l4 4 2-9q4 8 11 10l-1-9 5 5 5-2q1 6 6 13 0 16-19 16T13 43Z" fill="#fff4ea" stroke-width="2.4"/>
+    </g>
+    <path fill="none" stroke="#fffbea" stroke-width="3.2" d="m15 28 2-3m27-2 3 2"/>
+    <path fill="none" stroke="#ff9baf" stroke-width="3.4" d="M18 48h3m22 0h3"/>
+    <path fill="none" stroke="#633848" stroke-width="4.5" d="M23 40v4m18-4v4"/>
+    <path fill="none" stroke="#382d44" stroke-width="2.6" d="M29 48q3 4 6 0"/>
+  </g>
+</svg>
