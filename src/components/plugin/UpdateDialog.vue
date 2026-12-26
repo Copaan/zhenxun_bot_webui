@@ -67,9 +67,17 @@
                   <i class="el-icon-user"></i>
                 </div>
                 <div class="setting-content">
-                  <div class="setting-label" title="开启后超级用户同样受全局、群聊和私聊开关限制；关闭时只受账号禁用限制">限制超级用户</div>
+                  <label
+                    class="setting-label"
+                    for="plugin-superuser-only"
+                    title="开启后只有超级用户可以调用，群主和群管理员也不例外。关闭后按插件原有权限判断。"
+                  >仅限超级用户</label>
                   <div class="setting-control">
-                    <el-switch v-model="updateData.limit_superuser" />
+                    <el-switch
+                      id="plugin-superuser-only"
+                      v-model="updateData.limit_superuser"
+                      aria-label="仅限超级用户"
+                    />
                   </div>
                 </div>
               </div>
@@ -634,6 +642,7 @@ export default {
 .setting-content { flex:1; min-width:0; }
 .setting-icon { display:grid; place-items:center; width:32px; height:32px; color:var(--primary-color); background:var(--palette-tint); border-radius:11px; }
 .setting-label { color:var(--text-color); margin-bottom:5px; font-weight:600; }
+label.setting-label { display:block; cursor:pointer; }
 .setting-control ::v-deep .el-form-item { margin-bottom:0; }
 .setting-control ::v-deep .el-form-item__error { position:static; }
 .setting-control ::v-deep .el-select { width:100%; }
