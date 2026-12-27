@@ -302,7 +302,7 @@
     >
       <div class="startup-report">
         <div class="startup-report-summary">
-          <strong>{{ startupSummary.label }}</strong>
+          <strong role="status">{{ startupSummary.label }}</strong>
           <i v-if="startupReportLoading" class="el-icon-loading" aria-label="正在读取启动报告" />
           <span v-else-if="startupReport.elapsed_ms != null">启动耗时 {{ startupElapsed }}</span>
         </div>
@@ -412,7 +412,7 @@
             <code>{{ reason.code }}</code>
             <template v-if="diagnosticFor(reason)">
               <p>
-                <strong>{{ diagnosticFor(reason).error_type }}</strong>
+                <strong v-if="!reason.summary">{{ diagnosticFor(reason).error_type }}</strong>
                 {{ diagnosticFor(reason).summary }}
               </p>
               <small v-if="diagnosticDetail(diagnosticFor(reason))">
@@ -430,6 +430,21 @@
             </div>
           </article>
         </section>
+        <details v-if="resolvedDiagnostics.length" class="startup-report-section startup-resolved">
+          <summary>本次启动已恢复 · {{ resolvedDiagnostics.length }} 项</summary>
+          <article v-for="item in resolvedDiagnostics" :key="item.diagnostic_id" class="startup-diagnostic">
+            <div class="startup-diagnostic-heading">
+              <strong>{{ degradedReasonLabel(item) }}</strong>
+              <time :datetime="item.resolved_at">{{ formatDiagnosticTime(item.resolved_at) }} 恢复</time>
+            </div>
+            <p>当时原因：{{ item.summary }}</p>
+            <small>{{ formatDiagnosticTime(item.occurred_at) }} · {{ item.code }}</small>
+            <div class="startup-diagnostic-id">
+              <span>{{ item.diagnostic_id }}</span>
+              <el-button type="text" size="mini" @click="copyDiagnosticId(item.diagnostic_id)">复制诊断ID</el-button>
+            </div>
+          </article>
+        </details>
         <section class="startup-report-section">
           <h3>慢事务</h3>
           <div v-if="!startupSlowOperations.length" class="startup-empty">暂无慢事务</div>
@@ -619,6 +634,7 @@ export default {
         const reason = (this.startupStatus.degraded_reasons || [])[0]
         const source = reason?.display_name || reason?.source_id
         const stage = this.startupStageLabel(reason?.stage)
+        if (reason?.summary) return { status: "warning", label: "部分降级", detail: `${stage}：${reason.summary}` }
         return { status: "warning", label: "部分降级", detail: source ? `${stage}：${source} (${reason.code})` : `启动完成，但有 ${this.startupStatus.errors?.length || 1} 项能力降级` }
       }
       if (state === "failed") return { status: "danger", label: "启动异常", detail: "Bot运行时初始化失败，管理功能仍可用于诊断" }
@@ -650,6 +666,9 @@ export default {
     },
     startupDegradedReasons() {
       return this.startupReport.degraded_reasons || this.startupStatus.degraded_reasons || []
+    },
+    resolvedDiagnostics() {
+      return (this.startupReport.diagnostics || []).filter(item => item.resolved_at).reverse()
     },
     startupDiagnosticMap() {
       return (this.startupReport.diagnostics || []).reduce((result, diagnostic) => {
@@ -792,7 +811,7 @@ export default {
       return { management: "管理阶段", runtime: "运行时", warmup: "预热阶段" }[stage] || "启动阶段"
     },
     degradedReasonLabel(reason) {
-      const source = reason.display_name || reason.source_id || "未知来源"
+      const source = this.operationLabel({ name: reason.display_name || reason.source_id || "未知来源" })
       return `${this.startupStageLabel(reason.stage)} · ${source}`
     },
     diagnosticFor(reason) {
@@ -828,6 +847,9 @@ export default {
     },
     pauseStatusReads() {
       this._startupRead?.controller.abort()
+      this._reportRead = null
+      if (this.startupReportLoading) this.startupReportError = true
+      this.startupReportLoading = false
       this._startupRead = null
       window.clearTimeout(this.startupPollTimer)
       this.startupPollTimer = null
@@ -860,7 +882,11 @@ export default {
           this.startupStatus = response.data
           if (this.ext.state === 'starting' && response.data.accepts_bot_events === true &&
               !this._catalog && this.pluginRoute(this.$route.path)) this.loadExtensions(true)
-          if (this.startupDrawerVisible) this.startupReport = { ...this.startupReport, ...response.data }
+          if (this.startupDrawerVisible) {
+            const changed = this.reportKey(this.startupReport) !== this.reportKey(response.data)
+            if (changed || this.startupReportError) this.loadStartupReport()
+            else this.startupReport = { ...this.startupReport, ...response.data }
+          }
         } else this.startupStatus = { ...this.startupStatus, state: "unknown", errors: [{ code: "status_unavailable" }] }
       } catch (error) {
         if (!current()) return
@@ -872,9 +898,15 @@ export default {
       const settled = ["warmup_ready", "degraded", "failed", "unknown"].includes(this.startupStatus.state) && (this.restartStatusUnknown || !this.restartSnapshot.reconciliation_pending)
       this.startupPollTimer = window.setTimeout(this.loadStartupStatus, settled ? (this.isMobile ? 30000 : 10000) : 1200)
     },
-    async openStartupReport() {
+    reportKey(status) {
+      return JSON.stringify([status.boot_id, status.state, (status.degraded_reasons || []).map(r => r.diagnostic_id || r.code)])
+    },
+    openStartupReport() {
       this.startupDrawerVisible = true
-      if (this.startupReportLoading) return
+      return this.loadStartupReport()
+    },
+    async loadStartupReport() {
+      const read = this._reportRead = {}
       this.startupReportLoading = true
       this.startupReportError = false
       this.startupReport = { ...this.startupStatus }
@@ -892,15 +924,18 @@ export default {
             { suppressErrorToast: true }
           ),
         ])
-        if (response?.suc && response.data) this.startupReport = response.data
-        else this.startupReportError = true
+        if (this._reportRead !== read) return
+        if (response?.suc && response.data) {
+          this.startupReport = response.data
+          if (this.reportKey(response.data) !== this.reportKey(this.startupStatus)) this.loadStartupStatus()
+        } else this.startupReportError = true
         if (lifecycleResponse?.suc && lifecycleResponse.data) {
           this.lifecycleStatus = lifecycleResponse.data
         } else this.startupReportError = true
       } catch {
-        this.startupReportError = true
+        if (this._reportRead === read) this.startupReportError = true
       } finally {
-        this.startupReportLoading = false
+        if (this._reportRead === read) this.startupReportLoading = false
       }
     },
     operationLabel(operation) {
@@ -1572,6 +1607,17 @@ export default {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.startup-resolved > summary {
+  cursor: pointer;
+  color: var(--text-color-secondary);
+  font-size: 13px;
+  padding: 8px 0;
+}
+
+.startup-resolved .startup-diagnostic {
+  border-color: var(--border-color-light);
 }
 
 .startup-diagnostic-heading strong,

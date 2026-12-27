@@ -62,7 +62,8 @@
             <el-option label="开发版 main" value="main" />
             <el-option label="正式版 Release" value="release" />
           </el-select>
-          <el-popover placement="bottom-end" width="300" popper-class="ops-update-popover" trigger="click">
+          <el-popover placement="bottom-end" width="300" popper-class="ops-update-popover" trigger="click" @show="loadResourcePolicy"
+            :visible-arrow="false" :popper-options="{ gpuAcceleration: false, boundariesPadding: 8, modifiers: ['shift', 'offset', 'preventOverflow', 'applyStyle'] }">
             <div class="advanced-options">
               <label>更新方式</label>
               <el-radio-group v-model="options.method" size="mini">
@@ -79,6 +80,17 @@
               <p>更新前会先自动备份，再覆盖未提交代码。</p>
               <el-checkbox v-model="options.skip_dependency_sync">关闭依赖同步</el-checkbox>
               <p>更新本体时不执行依赖同步，若新增依赖需自行同步。</p>
+              <el-checkbox
+                name="disable-resource-updates"
+                v-model="resourcePolicyDraft"
+                :disabled="resourceUpdatesDisabled === null || savingResourcePolicy"
+                @change="saveResourcePolicy"
+              >关闭资源更新</el-checkbox>
+              <p role="status">
+                <template v-if="savingResourcePolicy">正在保存资源设置…</template>
+                <template v-else-if="resourceUpdatesDisabled === null">{{ checking ? "正在读取设置…" : "未能读取设置，请检查本体版本或重试。" }}</template>
+                <template v-else>使用第三方资源时勾选。设置在服务端立即生效，停止自动和手动资源更新，兼容性需自行维护。</template>
+              </p>
             </div>
             <el-button slot="reference" size="small" icon="el-icon-setting">高级设置</el-button>
           </el-popover>
@@ -100,7 +112,7 @@
             <div><dt>当前版本</dt><dd :title="component.currentVersion">{{ component.currentVersion }}</dd></div>
             <div><dt>远端版本</dt><dd :title="component.latestVersion">{{ component.latestVersion }}</dd></div>
           </dl>
-          <div v-if="jobFor(component.key)" class="job-progress">
+          <div v-if="jobFor(component.key) && (!component.disabled || jobFor(component.key).state === 'recovery_required')" class="job-progress">
             <el-progress :percentage="jobFor(component.key).progress || 0" :status="jobProgressStatus(jobFor(component.key))" />
             <span>{{ jobStateLabel(jobFor(component.key)) }}</span>
             <span>{{ jobSourceLabel(jobFor(component.key)) }}</span>
@@ -110,7 +122,10 @@
             <span v-if="jobFor(component.key).backup_path" style="overflow-wrap:anywhere">恢复备份：{{ jobFor(component.key).backup_path }}</span>
             <el-button v-if="canDismissJob(jobFor(component.key))" type="text" size="small" @click="$delete(jobs, component.key)">收起结果</el-button>
           </div>
-          <div v-if="component.blocked" class="compatibility-note blocked-note">
+          <div v-if="component.disabled" class="compatibility-note">
+            保留本地资源。如需更新，请在高级设置中取消勾选“关闭资源更新”。
+          </div>
+          <div v-else-if="component.blocked" class="compatibility-note blocked-note">
             {{ component.blockReason || "该版本存在已知兼容性问题，已禁止更新。" }}
           </div>
           <div v-else-if="component.known && component.key === 'webui' && !component.manifestAvailable" class="compatibility-note">
@@ -120,8 +135,9 @@
             远端 WebUI 与当前真寻 API 版本不兼容，已阻止更新。
           </div>
           <div class="version-actions">
-            <span>{{ component.ref ? `来源 ${component.ref}` : "官方仓库" }}</span>
-            <span v-if="isPendingUpdate(component.key)" class="pending-actions">
+            <span>{{ component.disabled ? "本地管理" : component.ref ? `来源 ${component.ref}` : "官方仓库" }}</span>
+            <el-button v-if="component.disabled" size="small" disabled>资源更新已关闭</el-button>
+            <span v-else-if="isPendingUpdate(component.key)" class="pending-actions">
               <el-button size="small" :loading="cancellingJobId === jobFor(component.key).job_id" :disabled="Boolean(applyingJobId || cancellingJobId)" @click="cancelUpdate(jobFor(component.key))">取消</el-button>
               <el-button type="primary" size="small" icon="el-icon-refresh-right" :loading="applyingJobId === jobFor(component.key).job_id" :disabled="Boolean(cancellingJobId || (applyingJobId && applyingJobId !== jobFor(component.key).job_id))" @click="applyUpdate(jobFor(component.key))">
                 重启并应用
@@ -329,6 +345,7 @@ export default {
     return {
       backupOnly: this.$route.query.section === "backup", checking: false, updateInfo: null, updateError: "", startingKey: "",
       options: { ...loadUpdateOptions(), force: false, skip_dependency_sync: false },
+      resourceUpdatesDisabled: null, resourcePolicyDraft: false, savingResourcePolicy: false,
       jobs: {}, updateReadSequence: 0, updateController: null, pollController: null, pollTimer: null, pollSequence: 0, restarting: false, applyingJobId: "", cancellingJobId: "", destroyed: false, statusStale: false, statusLoadedAt: 0, unsubscribeNetwork: null,
     }
   },
@@ -349,7 +366,8 @@ export default {
       return ["bot", "resource", "webui"].map((key) => {
         const item = components[key] || {}
         const currentVersion = versionText(item.current_version)
-        const latestVersion = versionText(item.latest_version)
+        const disabled = key === "resource" && this.resourceUpdatesDisabled === true
+        const latestVersion = disabled ? "不检查" : versionText(item.latest_version)
         const known = !this.updateError && typeof item.comparable === "boolean" && typeof item.update_available === "boolean"
         // WebUI 允许后端用发布修订或提交号比较，不用展示版本号自行推断更新。
         const pair = (a, b) => versionText(a) !== "未知" && versionText(b) !== "未知"
@@ -357,7 +375,7 @@ export default {
           (pair(item.current_revision, item.latest_revision) || pair(item.current_commit, item.latest_commit))))
         return {
           key, ...COMPONENT_META[key], currentVersion, latestVersion, known, comparable,
-          updateAvailable: comparable && item.update_available, blocked: item.blocked === true,
+          disabled, updateAvailable: !disabled && comparable && item.update_available, blocked: item.blocked === true,
           blockReason: item.block_reason, manifestAvailable: item.manifest_available === true,
           compatible: item.compatible === true, ref: item.ref,
         }
@@ -390,6 +408,8 @@ export default {
     this.onAuthExpired = () => {
       this.pauseUpdateReads()
       this.updateInfo = null
+      this.resourceUpdatesDisabled = null
+      this.resourcePolicyDraft = false
       this.statusLoadedAt = 0
       this.$store.dispatch("restartStatus/invalidate")
     }
@@ -441,6 +461,45 @@ export default {
       if (source === "aliyun") this.options.method = "git"
       this.checkUpdates(false)
     },
+    setResourcePolicy(disabled) {
+      this.resourceUpdatesDisabled = typeof disabled === "boolean" ? disabled : null
+      this.resourcePolicyDraft = disabled === true
+    },
+    async loadResourcePolicy() {
+      if (this.resourceUpdatesDisabled !== null || this.savingResourcePolicy) return
+      const token = getAuthToken()
+      try {
+        const response = await this.getRequest(`${this.$root.prefix}/system/update/resource-policy`, {}, { suppressErrorToast: true })
+        if (response?.suc && !this.destroyed && token === getAuthToken() && this.resourceUpdatesDisabled === null) {
+          this.setResourcePolicy(response.data?.resource_updates_disabled)
+        }
+      } catch { /* 版本检查也会带回设置；两者都失败时保持禁用。 */ }
+    },
+    async saveResourcePolicy(disabled) {
+      if (this.savingResourcePolicy) return
+      const token = getAuthToken()
+      const current = () => !this.destroyed && token === getAuthToken() && !isBusinessNetworkFrozen()
+      this.savingResourcePolicy = true
+      try {
+        if (!disabled) {
+          await this.$confirm("下次启动时，若本地资源缺失或不符合本体要求，真寻会自动下载官方资源并覆盖同名文件。请先备份第三方资源。", "恢复资源更新？", { type: "warning", confirmButtonText: "恢复更新", cancelButtonText: "保持关闭" })
+        }
+        if (!current()) return
+        const response = await this.postRequest(`${this.$root.prefix}/system/update/resource-policy`, { disabled }, { suppressErrorToast: true })
+        if (!current()) return
+        if (!response?.suc || response.data?.resource_updates_disabled !== disabled) throw new Error(response?.info || "资源设置保存失败。")
+        this.setResourcePolicy(disabled)
+        if (disabled && this.jobs.resource?.startup_resource && this.jobs.resource.state !== "recovery_required") this.$delete(this.jobs, "resource")
+        this.$message.success(disabled ? "已关闭资源更新，保留本地资源。" : "已恢复资源更新，下次启动时自动检查。")
+        this.checkUpdates(false)
+      } catch (error) {
+        if (!current()) return
+        this.resourcePolicyDraft = this.resourceUpdatesDisabled === true
+        if (error === "cancel" || error === "close") return
+        this.$message.error(error.response?.data?.detail || error.message || "资源设置保存失败，请重新检查。")
+        this.checkUpdates(false)
+      } finally { this.savingResourcePolicy = false }
+    },
     async checkUpdates(refresh) {
       if (this.destroyed || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
       this.updateController?.abort()
@@ -464,6 +523,7 @@ export default {
         const { channel, source } = response.data
         if ((channel && channel !== query.channel) || (source && source !== query.source)) throw new Error("更新源或通道已变化，请重新检查。")
         this.updateInfo = response.data
+        if (!this.savingResourcePolicy) this.setResourcePolicy(response.data.resource_updates_disabled)
         this.statusLoadedAt = Date.now()
         if (response.data.errors && response.data.errors.length) this.updateError = "官方版本服务暂时不可用，请稍后重试。"
         const pendingId = response.data.pending_job?.job_id
@@ -476,7 +536,7 @@ export default {
         const currentResource = this.jobs.resource
         const activeJobId = sessionStorage.getItem("zhenxun_update_job_id")
         if (this.statusStale && activeJobId && !response.data.pending_job) this.pollJob(activeJobId, true)
-        if (automatic && !this.destroyed && (!currentResource || !currentResource.created_at || currentResource.created_at <= automatic.created_at)) {
+        if (automatic && (!this.resourceUpdatesDisabled || automatic.state === "recovery_required") && !this.destroyed && (!currentResource || !currentResource.created_at || currentResource.created_at <= automatic.created_at)) {
           this.$set(this.jobs, "resource", automatic)
           if (!response.data.pending_job && (!activeJobId || activeJobId === automatic.job_id || (currentResource?.startup_resource && activeJobId === currentResource.job_id)) && (automatic.next_retry_at || !["completed", "failed", "cancelled", "recovery_required"].includes(automatic.state) || (automatic.state === "completed" && !automatic.runtime_ready))) {
             sessionStorage.setItem("zhenxun_update_job_id", automatic.job_id)
@@ -491,6 +551,7 @@ export default {
       return job.state === "failed" && !job.next_retry_at && job.apply_mode !== "recovery_required"
     },
     versionTagType(component) {
+      if (component.disabled) return "info"
       if (this.isPendingUpdate(component.key)) return "warning"
       if (this.updateError) return "danger"
       if (component.blocked) return "danger"
@@ -498,6 +559,7 @@ export default {
       return component.comparable ? "success" : "info"
     },
     versionTagLabel(component) {
+      if (component.disabled) return "已关闭"
       if (this.isPendingUpdate(component.key)) return "待重启"
       if (this.checking) return "检查中"
       if (this.updateError) return "检查失败"
@@ -511,6 +573,7 @@ export default {
     isUpdating(component) { const job = this.jobFor(component); return Boolean(job && !["completed", "failed", "cancelled", "recovery_required"].includes(job.state)) },
     updateButtonLabel(component) { if (!component.updateAvailable) return "重新安装"; return component.key === "resource" ? "更新资源" : component.key === "webui" ? "更新并刷新" : "下载更新" },
     canUpdate(component) {
+      if (component.disabled || (component.key === "resource" && this.savingResourcePolicy)) return false
       if (!component.known || this.checking || this.startingKey || this.statusStale || component.latestVersion === "未知") return false
       if (this.jobFor(component.key)?.state === "recovery_required" || component.blocked || this.isUpdating(component.key)) return false
       return component.key !== "webui" || (component.manifestAvailable && component.compatible)
@@ -646,6 +709,11 @@ export default {
           const job = response.data
           if (!current()) return
           this.statusStale = false
+          if (job.retry_paused) {
+            sessionStorage.removeItem("zhenxun_update_job_id")
+            this.$delete(this.jobs, "resource")
+            return
+          }
           if (job.retry_job_id) {
             sessionStorage.setItem("zhenxun_update_job_id", job.retry_job_id)
             this.pollJob(job.retry_job_id)
@@ -718,6 +786,7 @@ h1 { margin:0; }
 .update-options { display:flex; gap:8px; align-items:center; }
 .update-options .el-select { width:160px; }
 .advanced-options { display: flex; flex-direction: column; gap: 10px; }.advanced-options label { color: var(--text-color-secondary); font-size: 12px; }.advanced-options p { margin: 0; color: var(--text-color-secondary); font-size: 12px; line-height: 1.5; }
+.advanced-options .el-checkbox { display:flex; align-items:center; min-height:44px; margin:-6px 0; }
 .inline-alert { margin-top:14px; padding:12px; border-radius:12px; font-size:14px; overflow-wrap:anywhere; }
 .inline-alert.error { color:var(--danger-color); background:color-mix(in srgb,var(--danger-color) 8%,var(--palette-paper)); }
 .inline-alert.warning { color:var(--warning-color); background:color-mix(in srgb,var(--gold) 15%,var(--palette-paper)); }

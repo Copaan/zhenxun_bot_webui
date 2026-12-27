@@ -27,9 +27,24 @@
       </el-form>
       <div class="history-actions">
         <el-button type="primary" size="small" :disabled="busy || !canQuery" icon="el-icon-search" @click="browse()">查询记录</el-button>
-        <el-button size="small" :disabled="busy" :aria-expanded="String(panel === 'manual')" @click="toggle('manual')">手动清理 <i class="el-icon-arrow-down" /></el-button>
+        <el-button size="small" :disabled="busy || cleanupBlocked" :aria-expanded="String(panel === 'manual')" @click="toggle('manual')">手动清理 <i class="el-icon-arrow-down" /></el-button>
         <el-button size="small" :disabled="busy" :aria-expanded="String(panel === 'policy')" @click="toggle('policy')">保留策略 <i class="el-icon-arrow-down" /></el-button>
+        <el-button v-if="state.sqlite" size="small" icon="el-icon-first-aid-kit" :loading="checking" :disabled="busy || cleaning" @click="checkIntegrity">
+          {{ checking ? "正在检查 SQLite" : "检查数据库完整性" }}
+        </el-button>
       </div>
+      <div v-if="state.sqlite" class="integrity">
+        <p role="status" :class="{ warning: state.sqlite.damaged || state.sqlite.state === 'inconclusive' }">
+          SQLite {{ state.sqlite.version }} · {{ integrityNote }}
+          <span v-if="state.sqlite.updated">（{{ timestamp(state.sqlite.updated) }}）</span>
+        </p>
+        <p v-if="state.sqlite.damaged" role="alert" class="damage">已暂停清理。请停机保留数据库及配套日志文件，核对可靠备份。修复后重新检查，通过才恢复维护。</p>
+        <details v-if="state.sqlite.wal_risk">
+          <summary>当前 SQLite 版本有 WAL 并发风险</summary>
+          <p>多连接同时写入或执行检查点时，极少数情况下可能损坏数据库。这不是损坏诊断。建议将 Python 使用的 SQLite 更新至 3.51.3 或含官方修复的版本。</p>
+        </details>
+      </div>
+      <el-alert v-if="progressNote" :title="progressNote" type="warning" :closable="false" />
       <el-alert v-if="error && errorArea === 'browse'" :title="error" type="error" :closable="false" />
       <section v-if="panel === 'manual'" class="cleanup-zone">
         <h3>手动清理</h3>
@@ -39,11 +54,11 @@
         </el-radio-group>
         <p v-if="form.action === 'segments'">清除图片等结构化内容，保留正文。</p>
         <p v-else class="cleanup-warning">删除整行会减少发言排行和累计数，插件无法再读取相应正文，且不会立即释放磁盘空间。</p>
-        <el-button :disabled="busy || !canQuery" @click="preview">预览影响</el-button>
+        <el-button :disabled="busy || !canQuery || cleanupBlocked" @click="preview">预览影响</el-button>
         <el-alert v-if="error && errorArea === 'cleanup'" :title="error" type="error" :closable="false" />
         <div v-if="ticket" class="confirmation">
           <strong>{{ summary }}</strong>
-          <el-button type="danger" :disabled="busy || !ticket.matched" @click="execute">{{ cleanupLabel }}</el-button>
+          <el-button type="danger" :disabled="busy || !ticket.matched || cleanupBlocked" @click="execute">{{ cleanupLabel }}</el-button>
         </div>
       </section>
       <section v-else-if="panel === 'policy'" class="history-policy">
@@ -61,7 +76,7 @@
         <h3>最近维护</h3>
         <div v-for="job in state.jobs" :key="job.slot" class="job-row">
           <strong>{{ job.slot === "auto" ? "定时" : "手动" }} · {{ job.operator }}</strong>
-          <span>{{ labels[job.status] || job.status }}</span>
+          <span role="status" :class="{ damage: ['failed', 'sqlite_corrupt', 'unconfirmed'].includes(job.status) }">{{ labels[job.status] || job.status }}</span>
           <span>候选 {{ job.scanned }} · 已清段 {{ job.cleared }} · 已删行 {{ job.deleted }}</span>
           <span>最近更新 {{ timestamp(job.updated) }} · 最近成功 {{ timestamp(job.last_success) }}</span>
           <el-button v-if="job.slot === 'manual' && job.status === 'running'" :disabled="busy" type="text" @click="stop(job.run_id)">停止后续批次</el-button>
@@ -97,17 +112,41 @@
 <script>
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 import { paletteAsset } from "@/utils/workspaces"
+const retryDelays = [2000, 4000, 8000, 16000, 30000]
 export default {
   name: "HistoryMaintenance",
   data: () => ({
-    recordsIcon: paletteAsset("records.svg"), panel: "", cursors: [],
+    recordsIcon: paletteAsset("records.svg"), panel: "", cursors: [], pollFailures: 0,
     policyNote: "", errorArea: "", state: null, busy: false, error: "", ticket: null, rows: [], more: false, searched: false,
     policy: { rows: 0, segments: 30 },
     form: { scope: "all", legacy: false, bot: "", platform: "", target: "", sender: "all", range: "before", before: null, period: [], action: "segments" },
     scopes: { all: "全库", bot: "单 Bot", groups: "该 Bot 全部群聊", privates: "该 Bot 全部私聊", group: "单群", private: "单私聊" },
-    labels: { running: "运行中", interrupted: "已中断", completed: "已完成", failed: "失败", budget: "达到时间预算，仍需检查", db_pressure: "数据库繁忙，已暂停" }
+    labels: {
+      running: "运行中", interrupted: "已中断", completed: "已完成",
+      failed: "失败，请查看本体日志", sqlite_corrupt: "因 SQLite 完整性异常中止",
+      locked: "数据库锁等待失败，请稍后重试", unconfirmed: "状态写入失败，请核对已提交数量",
+      budget: "达到时间预算，仍需检查", db_pressure: "数据库繁忙，已暂停"
+    }
   }),
   computed: {
+    checking() { return this.state?.sqlite?.state === "checking" },
+    cleaning() { return this.state?.jobs.some(job => job.status === "running") },
+    cleanupBlocked() { return this.checking || this.cleaning || this.state?.sqlite?.damaged || this.pollFailures > 0 },
+    progressNote() {
+      if (!this.pollFailures) return ""
+      const reason = this.state.jobs_error || "进度暂不可读，任务可能仍在运行。"
+      const next = this.pollFailures <= retryDelays.length ? "正在自动重试。" : "请手动刷新确认。"
+      return reason + (this.state.jobs.length ? "下方为上次读取的记录。" : "") + next
+    },
+    integrityNote() {
+      const notes = {
+        checking: "正在只读检查整个数据库，可离开后返回",
+        ok: "上次完整性检查通过",
+        corrupt: "文件或索引疑似损坏",
+        inconclusive: "未能确认完整性，请在数据库空闲时重试"
+      }
+      return notes[this.state.sqlite.state] || "按需只读检查整个数据库，大库建议在空闲时执行"
+    },
     policyDirty() {
       return Boolean(this.state) && (this.policy.rows !== this.state.policy.rows || this.policy.segments !== this.state.policy.segments)
     },
@@ -136,7 +175,7 @@ export default {
       return [this.scopes[s.scope], s.legacy_platform ? "仅旧版未标记平台" : s.platform, s.bot, s.target, { all: "所有发送方", bot: "Bot 发言", user: "成员发言" }[s.sender], s.before ? s.before + " 之前（不含）" : s.start + " 至 " + s.end, this.ticket.timezone, (s.action === "rows" ? "删除整行：" : "清除消息段：") + (this.ticket.at_least ? "至少 " : "") + this.ticket.matched + " 条"].filter(Boolean).join(" · ")
     }
   },
-  beforeDestroy() { clearDirtyState("history-policy") },
+  beforeDestroy() { clearTimeout(this.pollTimer); clearDirtyState("history-policy") },
   watch: {
     policyDirty(dirty) {
       setDirtyState("history-policy", dirty)
@@ -159,19 +198,62 @@ export default {
     async run(fn, area = "") {
       if (this.busy) return
       this.busy = true; this.error = ""; this.errorArea = area
-      try { await fn() } catch (e) { this.error = e.response?.data?.detail?.message || (typeof e.response?.data?.detail === "string" && e.response.data.detail) || e.message || "操作未确认，请刷新" } finally { this.busy = false }
+      try { await fn() } catch (e) {
+        const detail = e.response?.data?.detail
+        this.error = detail?.message || (typeof detail === "string" && detail) || e.message || "操作未确认，请刷新"
+        if (area && [409, 503].includes(e.response?.status)) {
+          this.ticket = null
+          try { await this.load() } catch (_) { /* 保留本次操作的失败原因 */ }
+        }
+      } finally { this.busy = false }
     },
     timestamp(value) { return value ? String(value).replace("T", " ").replace(/\.\d+(?=Z|[+-]|$)/, "") : "—" },
     toggle(panel) {
       this.panel = this.panel === panel ? "" : panel
       this.ticket = null
     },
-    async load() {
-      const state = await this.api("get", "status")
-      if (!this.policyDirty) this.policy = { ...state.policy }
-      this.state = state
+    retryStatus() {
+      this.ticket = null
+      const delay = retryDelays[this.pollFailures++]
+      if (delay) this.pollTimer = setTimeout(this.pollStatus, delay)
     },
-    refresh() { return this.run(this.load) },
+    async load() {
+      clearTimeout(this.pollTimer)
+      const request = this.latestStatus = {}
+      let state
+      try {
+        state = await this.api("get", "status")
+      } catch (e) {
+        if (this._isDestroyed || this.latestStatus !== request) return
+        if (!this.state || [401, 403].includes(e.response?.status)) throw e
+        return this.retryStatus()
+      }
+      if (this._isDestroyed || this.latestStatus !== request) return
+      if (!this.policyDirty) this.policy = { ...state.policy }
+      if (state.jobs_error) state.jobs = this.state?.jobs || []
+      this.state = state
+      if (state.jobs_error) return this.retryStatus()
+      this.pollFailures = 0
+      if (this.cleanupBlocked) this.ticket = null
+      if (this.checking || this.cleaning) this.pollTimer = setTimeout(this.pollStatus, 2000)
+    },
+    async pollStatus() {
+      if (this._isDestroyed) return
+      if (this.busy) {
+        this.pollTimer = setTimeout(this.pollStatus, 2000)
+        return
+      }
+      try { await this.load() } catch (_) {
+        this.errorArea = ""
+        this.error = "进度更新失败，任务可能仍在运行，请刷新确认"
+      }
+    },
+    checkIntegrity() { return this.run(async () => {
+      this.ticket = null
+      await this.api("post", "integrity", {})
+      await this.load()
+    }) },
+    refresh() { return this.run(async () => { this.pollFailures = 0; await this.load() }) },
     save() { return this.run(async () => {
       this.policyNote = ""
       const saved = await this.api("put", "policy", { ...this.policy })
@@ -224,7 +306,7 @@ export default {
       this.ticket = null
       await this.api("post","execute",{token:t.token,confirm_all:t.selection.scope === "all" && t.selection.action === "rows"})
       this.resetRows()
-      this.$message.success("已接纳清理任务，可刷新查看进度")
+      this.$message.info("已接纳清理任务，进度见最近维护")
       await this.load()
     }, "cleanup") },
     stop(id) { return this.run(async () => { await this.api("post","stop/"+id,{}); await this.load() }) }
@@ -243,6 +325,11 @@ export default {
 .history-actions [aria-expanded="true"] { background:var(--ops-selected); color:var(--info-color); border-color:currentColor; }
 .history-actions [aria-expanded="true"] i { transform:rotate(180deg); }
 .history .el-alert { margin-top:8px; }
+.integrity { margin-top:10px; overflow-wrap:anywhere; }
+.integrity p { margin:4px 0; }
+.integrity summary { cursor:pointer; font-size:13px; padding-block:6px; }
+.integrity summary,.integrity .warning { color:var(--warning-color); }
+.history .damage { color:var(--danger-color); font-weight:600; }
 .history-filters { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:10px 12px; margin:12px 0 16px; }
 .history-filters .date-field,.history-filters .range-mode { grid-column:span 2; }
 .history-filters ::v-deep .el-form-item { margin:0; min-width:0; }
@@ -300,6 +387,9 @@ export default {
   .history-actions { gap:5px; }
   .history-actions .el-button,.history-results nav .el-button { padding-inline:6px; }
 }
-@media(pointer:coarse),(max-width:699px) { .cleanup-zone .el-radio { min-height:44px; } }
+@media(pointer:coarse),(max-width:699px) {
+  .cleanup-zone .el-radio,.history-actions .el-button { min-height:44px; }
+  .integrity summary { line-height:24px; padding-block:10px; }
+}
 @media(max-height:440px) { .history-results header { position:static; } }
 </style>
