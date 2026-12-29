@@ -60,14 +60,17 @@
             <span>{{ runSource(row) }} {{ proactiveSources[row.source] }} · {{ row.user_id }} {{ row.persona }}</span>
             <b v-if="row.model">{{ row.model }}</b>
           </div>
+          <template v-if="feedback.length || row.error">
+            <strong>运行说明</strong>
+            <p v-for="line in feedback" :key="line">{{ line }}</p>
+            <pre v-if="technicalError(row)" class="error-text">{{ technicalError(row) }}</pre>
+          </template>
           <strong>输入</strong><pre>{{ row.input || "无文本输入" }}</pre>
           <strong>输出</strong><pre>{{ row.output || "无" }}</pre>
-          <template v-if="row.error"><strong>运行说明</strong><pre class="error-text">{{ row.error }}</pre></template>
           <strong v-if="row.details.delivery">回复与投递</strong>
           <template v-if="row.details && row.details.delivery">
             <p v-if="row.details.delivery.reply_kind">回复：{{ row.details.delivery.reply_issue === 'silent_marker' ? '模型选择沉默' : replyKinds[row.details.delivery.reply_kind] || row.details.delivery.reply_kind }}</p>
-            <p v-if="['unknown', 'desktop_continues'].includes(row.details.external_stop_guarantee)" class="error-text">外部执行器是否已停止尚未确认；真寻已结束本地等待，但远端任务可能仍在运行。</p>
-            <p>投递：{{ deliveryLabel(row.details.delivery) }}<span v-if="row.details.delivery.uncertain">（结果未知，不自动补发）</span></p>
+            <p>投递：{{ deliveryDescription(row.details.delivery) }}</p>
             <pre v-if="row.details.delivery.text">确认送达内容：{{ row.details.delivery.text }}</pre>
             <p v-for="(line, index) in receiptLines(row.details.delivery)" :key="'receipt-' + index" :class="{ 'error-text': line.problem }">{{ line.text }}</p>
             <template v-if="stickerReport">
@@ -78,7 +81,6 @@
             <p v-if="row.details.delivery.deduplicated">已避免重复发送 {{ row.details.delivery.deduplicated }} 个片段。</p>
             <p v-if="row.details.delivery.reused_operations">复用了 {{ row.details.delivery.reused_operations }} 次已完成操作，没有再次执行。</p>
             <p v-if="row.details.delivery.permission_reason" class="error-text">权限检查：{{ row.details.delivery.permission_reason }}</p>
-            <p v-if="row.details.delivery.operation_uncertain" class="error-text">外部操作结果待核查，不自动重试。</p>
             <p v-if="row.details.delivery.tool_conflicts && row.details.delivery.tool_conflicts.length" class="error-text">同名工具冲突：{{ row.details.delivery.tool_conflicts.join('、') }}</p>
             <p v-if="hasReceipts(row.details.delivery)" class="muted">平台确认仅表示请求已被接受，不表示对方已阅读。</p>
           </template>
@@ -86,7 +88,6 @@
             <p v-if="row.details.dsh.compaction">原生压缩：{{ compactionLabel(row.details.dsh.compaction) }}</p>
             <p v-if="row.details.dsh.pruned_results">原生工具结果裁剪：已替换 {{ row.details.dsh.pruned_results }} 条</p>
             <p v-if="row.details.dsh.pressure" class="muted">会话开始前的记录：<span v-if="row.details.dsh.pressure.pressureTokens != null">上次输入 {{ row.details.dsh.pressure.pressureTokens }} tokens；</span><span v-if="row.details.dsh.pressure.projectedTokens != null">预计输入 {{ row.details.dsh.pressure.projectedTokens }} tokens；</span><span v-if="row.details.dsh.pressure.contextWindow">窗口 {{ row.details.dsh.pressure.contextWindow }} tokens</span></p>
-            <p v-if="row.details.dsh.recovered === 'context_overflow'">上一轮上下文已满，本次已自动换用新的远端会话。</p>
           </template>
           <p v-if="row.details.dsh && row.details.dsh.model_error" class="error-text">模型请求失败：{{ row.details.dsh.model_error.code || '原因未报告' }}<span v-if="row.details.dsh.model_error.window"> · 上下文窗口 {{ row.details.dsh.model_error.window }}</span><span v-if="row.details.dsh.model_error.input"> · 单次输入 {{ row.details.dsh.model_error.input }}</span><span v-if="row.details.dsh.model_error.output"> · 预留输出 {{ row.details.dsh.model_error.output }}</span></p>
           <details class="preparation">
@@ -130,6 +131,7 @@
 <script>
 import { apiErrorDetail } from "@/utils/api-error"
 import { callReference, historyCalls, toolStatus } from "@/utils/tool-status"
+import { deliveryDescription, deliveryLabel, runFeedback } from "@/utils/run-feedback"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 
@@ -145,7 +147,6 @@ export default {
       selectedId: null, row: null, detailLoading: false, detailError: "", copied: false,
       listSeq: 0, detailSeq: 0, polling: false,
       decisionNames: { local: "本地工具", bridge: "DSH 桥接", auto: "自动放行", approved: "已批准", rejected: "已拒绝", timeout: "超时", dsh: "DSH 执行" }, decisionTypes: { local: "info", bridge: "info", auto: "info", approved: "success", rejected: "danger", timeout: "warning", dsh: "info" },
-      deliveryNames: { sent: "全部送达", partial: "部分送达", failed: "未送达", unknown: "结果未知", skipped: "已跳过发送", pending: "尚未结算" },
       replyKinds: { answer: "生成了回答", tool_reply: "工具已代答", silent: "主动未发言", failure: "没有有效回答", skipped: "已跳过" },
       statusNames: { completed: "执行完成", queued: "排队中", running: "执行中", delivering: "投递中", settling: "收尾中", stopping: "停止中", interrupted: "已中断", cancelled: "已取消", timeout: "已超时", exhausted: "预算耗尽", skipped: "已跳过", ok: "完成", silent: "未发言", partial: "部分送达", failed: "未完成", unknown: "结果待核验", error: "出错", stopped: "已停止" },
       statusTypes: { completed: "success", queued: "info", running: "info", delivering: "info", settling: "info", stopping: "info", interrupted: "warning", cancelled: "info", timeout: "warning", exhausted: "warning", skipped: "info", ok: "success", silent: "info", partial: "warning", failed: "danger", unknown: "warning", error: "danger", stopped: "info" },
@@ -154,6 +155,7 @@ export default {
     }
   },
   computed: {
+    feedback() { return this.row ? runFeedback(this.row) : [] },
     toolCalls() { return historyCalls(this.row) },
     stickerReport() { return this.row?.details?.delivery?.stickers },
     deliveryError() {
@@ -252,15 +254,9 @@ export default {
       }
       return lines
     },
-    deliveryLabel(delivery) {
-      if (delivery.status === "failed") {
-        if (delivery.uncertain) return this.deliveryNames.unknown
-        if (delivery.attempted === true) return "发送失败"
-        if (delivery.operation_uncertain) return "结果待核验"
-        if (delivery.attempted === false) return "未尝试发送"
-      }
-      return this.deliveryNames[delivery.status] || delivery.status
-    },
+    deliveryLabel,
+    deliveryDescription,
+    technicalError(row) { return /^CancelledError:?\s*$/.test(row.error) ? "" : row.error },
     runStatusLabel(row) {
       const delivery = row.details?.delivery
       if (row.status === "error" && delivery?.reply_issue === "silent_marker") return "模型未作答"
@@ -388,14 +384,16 @@ export default {
       if (row.model) lines.push(`模型：${row.model}`)
       lines.push("", "【输入】", row.input || "无")
       lines.push("", "【输出】", row.output || "无")
-      if (row.error) lines.push("", "【运行说明】", row.error)
+      const feedback = runFeedback(row)
+      if (this.technicalError(row)) feedback.push(row.error)
+      if (feedback.length) lines.push("", "【运行说明】", ...feedback)
       if (details.delivery) {
         const delivery = details.delivery
         const dLines = []
         if (delivery.reply_kind) {
           dLines.push(`回复：${delivery.reply_issue === "silent_marker" ? "模型选择沉默" : this.replyKinds[delivery.reply_kind] || delivery.reply_kind}`)
         }
-        dLines.push(`投递：${this.deliveryLabel(delivery)}${delivery.uncertain ? "（结果未知，不自动补发）" : ""}`)
+        dLines.push(`投递：${deliveryDescription(delivery)}`)
         if (delivery.text) dLines.push(`确认送达内容：\n${delivery.text}`)
         dLines.push(...this.receiptLines(delivery).map(line => line.text))
         if (this.deliveryError) dLines.push(`投递错误：${this.deliveryError}`)

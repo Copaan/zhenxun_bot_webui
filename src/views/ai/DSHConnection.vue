@@ -19,7 +19,7 @@
           </button>
         </div>
       </div>
-      <slot :transport="draft.transport" :dirty="dirty" />
+      <slot :transport="draft.transport" :dirty="dirty" :installed="sdkInfo && sdkInfo.version" />
       <button v-if="sdkSummary" type="button" class="advanced-toggle sdk-summary" :aria-expanded="String(advanced)" @click="advanced = !advanced">
         <i class="el-icon-setting" /><span>SDK 更新与模型设置</span>
         <small :title="sdkSummary">{{ sdkSummary }}</small>
@@ -43,8 +43,9 @@
               <el-button v-if="sdkInfo.installed && !managedSdk" type="text" @click="useManaged">使用托管版</el-button>
               <el-button v-if="sdkInfo.installed && sdkInfo.update_available !== undefined" :loading="sdkLoading" :disabled="sdkBusy || installUncertain" @click="loadSDK(true)">检查更新</el-button>
               <el-button v-if="sdkInfo.installed" :disabled="!canInstall" @click="install(true)">修复安装</el-button>
+              <el-button v-if="sdkInfo.previous_version" :disabled="!canInstall" @click="install(false, true)">切回 v{{ sdkInfo.previous_version }}</el-button>
               <el-button v-if="!sdkInfo.installed || sdkInfo.update_available" type="primary" :disabled="!canInstall" @click="install(false)">
-                {{ sdkInfo.installed ? '更新至' : '安装 SDK' }} v{{ sdkInfo.target_version }}
+                {{ !sdkInfo.installed ? '安装 SDK' : sdkInfo.previous_version === sdkInfo.target_version ? '重新下载' : '更新至' }} v{{ sdkInfo.target_version }}
               </el-button>
             </template>
           </div>
@@ -288,7 +289,7 @@ export default {
     },
     isManaged(path) { return Boolean(path && (path === this.sdkInfo?.path || path === this.sdkInfo?.managed_reference)) },
     acceptServer() { if (!this.readable() || this.saving || !this.serverSnapshot) return; this.applyConfig(this.serverSnapshot); this.error = ''; this.notice = '已采用服务器配置。' },
-    async loadSDK(checkUpdate = false) {
+    async loadSDK(checkUpdate = false, attemptedId = null, failure = '') {
       if (!this.readable() || this.sdkLoading || this.sdkBusy || this.draft.transport !== 'sdk') return
       this.stopPoll(); const current = this.sdkGuard(); this.sdkLoading = true
       try {
@@ -297,7 +298,8 @@ export default {
         const response = await this.getRequest(this.$root.prefix + '/ai/dsh/sdk', checkUpdate ? { check_update: true } : null, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
-        this.sdkInfo = response.data; this.sdkError = ''; this.installUncertain = false
+        this.sdkInfo = response.data; this.installUncertain = false
+        this.sdkError = attemptedId && attemptedId !== this.sdkInfo.operation_id ? failure : ''
         this.sdkChecked = checkUpdate
         if (this.managedSdk) this.customSdk = false
         if (previousPath && previousPath !== this.sdkInfo.path && this.sdkInfo.installed) {
@@ -312,23 +314,42 @@ export default {
     useManaged() { if (!this.readable() || !this.loaded || !this.sdkInfo?.installed) return; this.customSdk = false; this.draft.sdk_bin = this.sdkInfo.path },
     customChanged(value) { if (!value) this.useManaged() },
     providerChanged() { if (!this.models.includes(this.draft.sdk_model)) this.draft.sdk_model = '' },
-    async install(repair) {
+    async install(repair, rollback = false) {
       if (!this.readable() || this.formDisabled || !this.canInstall) return
       const bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes); const id = Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
       const payload = { operation_id: id, expected_operation: this.sdkInfo.operation_id || null }
-      if (this.sdkInfo.update_available !== undefined) payload.target_version = repair ? this.sdkInfo.version : this.sdkInfo.target_version
+      if (rollback) {
+        const version = this.sdkInfo.previous_version
+        if (!version) return
+        const current = this.sdkGuard()
+        try {
+          await this.$confirm(
+            '将重新验证保留的环境，空闲后下次连接生效。若版本不兼容，会保留原会话并暂停该会话的执行。自定义程序不受影响。',
+            '切回托管 SDK v' + version + '？',
+            { type: 'warning', confirmButtonText: '确认切回', cancelButtonText: '取消', closeOnClickModal: false }
+          )
+        } catch (_) { return }
+        if (!current() || this.formDisabled || !this.canInstall) return
+        payload.rollback = true
+        payload.target_version = version
+      } else if (this.sdkInfo.update_available !== undefined) payload.target_version = repair ? this.sdkInfo.version : this.sdkInfo.target_version
       await this.installAction('install', payload)
     },
     async cancelInstall() { if (!this.readable() || this.sdkBusy || !this.sdkInfo?.active) return; await this.installAction('cancel', { operation_id: this.sdkInfo.operation_id }) },
     async installAction(action, payload) {
       const current = this.sdkGuard(); this.stopPoll(); this.sdkBusy = true; this.sdkError = ''; this.installUncertain = true
+      let failure = ''
       try {
         const response = await this.postRequest(this.$root.prefix + '/ai/dsh/sdk/' + action, payload, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
         this.sdkInfo = { ...this.sdkInfo, ...response.data }; this.installUncertain = false
-      } catch (error) { if (current()) this.sdkError = apiErrorDetail(error, '安装结果暂不可确认，请刷新后查询。') }
-      finally { this.sdkBusy = false; if (current()) await this.loadSDK() }
+      } catch (error) {
+        failure = apiErrorDetail(error, '安装结果暂不可确认，请刷新后查询。')
+      } finally {
+        this.sdkBusy = false
+        if (current()) await this.loadSDK(false, payload.operation_id, failure)
+      }
     },
     validate() {
       if (!['desktop', 'sdk'].includes(this.draft.transport)) throw new Error('请选择桌面端或 SDK。')

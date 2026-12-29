@@ -59,7 +59,10 @@
           <small v-if="!run.done" class="run-footer muted"><i class="el-icon-loading"></i> {{ run.question ? (run.question.kind === 'approval' ? '等待你的批准' : '等待你的回答') : run.retry ? (run.retry.state === 'waiting' ? '等待 ' + run.retry.delay_seconds + ' 秒后尝试 ' : '正在尝试 ') + (run.retry.scope === 'run' ? '本轮第 ' + run.retry.retry + '/' + run.retry.max_retries + ' 次重试' : run.retry.attempt + '/5') : '生成中' }}</small>
           <small v-else class="run-footer" :class="{ error: run.done.error }">{{ footerText(run.done) }}</small>
           <p v-if="run.done && run.done.agent_requested && run.done.agent_available === false" class="muted">Agent 工具未启用：{{ run.done.agent_unavailable_reason || "当前授权或人设没有可用工具" }}</p>
-          <p v-if="run.done && run.done.diagnostics && run.done.diagnostics.operation_uncertain" class="error">部分外部操作结果待核查，系统没有自动重试。</p>
+          <template v-if="run.done && (run.done.details || run.done.diagnostics)">
+            <p v-for="line in runFeedback(run.done)" :key="line">{{ line }}</p>
+            <p v-if="run.done.details && run.done.details.delivery && run.done.details.delivery.status && run.done.details.delivery.status !== 'sent'">投递：{{ deliveryDescription(run.done.details.delivery) }}</p>
+          </template>
           <p v-if="run.done && run.done.details && run.done.details.preparation && run.done.details.preparation.status === 'unknown'" class="error">准备阶段未确认结束，请查看运行记录；不会自动重新执行。</p>
           <p v-if="run.done && run.done.diagnostics && run.done.diagnostics.tool_conflicts && run.done.diagnostics.tool_conflicts.length" class="error">已排除同名冲突工具：{{ run.done.diagnostics.tool_conflicts.join('、') }}</p>
         </div>
@@ -130,6 +133,7 @@ import { getAuthToken, hasValidAuthToken, decodeJwtPayload } from "@/utils/auth-
 import { cyclePanelFocus } from "@/utils/panel-focus"
 import { replyName } from "@/utils/reply-status"
 import { callReference, closePendingTools, mergeToolEvent, toolStatus } from "@/utils/tool-status"
+import { deliveryDescription, finishConsoleStream, runFeedback } from "@/utils/run-feedback"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
 
 const QUIET = { suppressErrorToast: true }
@@ -232,6 +236,8 @@ export default {
     this.removeNetworkListener?.()
   },
   methods: {
+    deliveryDescription,
+    runFeedback,
     callReference,
     toolStatus,
     keepComposerFocus(event) {
@@ -424,8 +430,9 @@ export default {
         }
         if (current() && !run.done) run.done = { error: "连接已断开，本地等待已结束；外部操作结果请查看运行记录。", outcome: "interrupted" }
       } catch (error) {
-        if (current() && error.name !== "AbortError") run.done = { error: error.message || "对话失败。" }
+        if (current() && !run.done && error.name !== "AbortError") run.done = { error: error.message || "对话失败。" }
       } finally {
+        finishConsoleStream(run)
         closePendingTools(run.blocks)
         if (seq === this.requestSeq) {
           this.running = false; this.controller = null
@@ -502,6 +509,7 @@ export default {
       this._refreshAfterRun = false
       this.controller?.abort(); this.controller = null; this.running = false
       const run = this.runs[this.runs.length - 1]
+      finishConsoleStream(run)
       if (run && !run.done) {
         closePendingTools(run.blocks)
         run.done = { error: "连接已结束，本地等待已停止，不会自动续跑。", outcome: "interrupted" }
@@ -516,7 +524,11 @@ export default {
       finally { this.stoppingChildren = this.stoppingChildren.filter((id) => id !== runId) }
     },
     footerText(done) {
+      if (done.phase === "unconfirmed") return "结算结果未确认，请查看运行记录。"
       if (done.phase && done.phase !== "finished") return "正在收尾"
+      if (done.details && ["cancelled", "interrupted", "timeout"].includes(done.outcome)) {
+        return done.error || `${(done.duration / 1000).toFixed(1)} 秒 · ${done.tokens} tokens`
+      }
       const states = { interrupted: "已中断", cancelled: "已取消", failed: "失败", timeout: "已超时", exhausted: "预算耗尽", unknown: "结果待核验", skipped: "已跳过" }
       if (done.error) return `${states[done.outcome] || "出错"}：${done.error}`
       if (states[done.outcome]) return states[done.outcome]

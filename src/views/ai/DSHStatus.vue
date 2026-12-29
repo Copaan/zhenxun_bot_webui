@@ -5,7 +5,7 @@
       <el-button size="small" icon="el-icon-refresh" aria-label="刷新连接状态" :loading="loading" :disabled="configSaving || Boolean(busy) || choice.busy" @click="refreshAll"><span>刷新</span></el-button>
     </header>
     <DSHConnection ref="connection" :disabled="Boolean(busy) || choice.busy" @configure="$emit('configure')" @executor="runner = $event" @saving="configurationBusy" @saved="configurationSaved" @sdk-updated="load">
-      <template #default="{ transport, dirty }">
+      <template #default="{ transport, dirty, installed }">
         <div :class="['dsh-overview', 'is-' + tone]" aria-live="polite">
           <div class="overview-main">
             <span class="overview-dot" />
@@ -17,6 +17,10 @@
             <span class="ready-chip" :class="{ 'is-ready': nativeReady }"><i :class="nativeReady ? 'el-icon-check' : 'el-icon-minus'" />共享 Agent · {{ capability(reply.agent) }}</span>
             <span v-if="sdk" class="ready-chip extra" :class="{ 'is-ready': status.permission === 'full' ? fullReady : sandboxReady }"><i :class="status.permission === 'full' ? 'el-icon-unlock' : 'el-icon-lock'" />{{ permissionLabel }}</span>
           </div>
+          <p v-if="sdk && !statusStale" class="overview-note">
+            <template v-if="installed">托管已安装 v{{ installed }} · </template>
+            {{ runtimeSummary }}
+          </p>
           <p v-if="status && transport && transport !== status.transport" class="draft-tip">以上是{{ transportLabel }}状态；{{ dirty ? '编辑中的连接尚未验证。' : '所选配置与运行状态不一致。' }}</p>
           <p v-else-if="dirty && status" class="draft-tip">状态来自已保存的配置，草稿尚未验证。</p>
           <p v-if="!statusStale && status && (!status.connected || status.mapping_trusted === false)" class="overview-note">{{ status.reason }}</p>
@@ -130,6 +134,14 @@ export default {
     },
     profile() { return this.status?.desktop_profile },
     sdk() { return this.status?.transport === "sdk" },
+    runtimeSummary() {
+      if (!this.status?.connected) return '运行版本待确认'
+      const versions = this.status.running_versions
+      if (!versions) return '运行版本未知'
+      return Object.entries(versions).map(([mode, version]) =>
+        (mode === 'chat' ? '普通聊天' : '共享 Agent') + (version ? ' 运行中 v' + version : ' 运行中（版本未知）')
+      ).join(' · ') || '执行端尚未启动'
+    },
     transportLabel() { return replyName({ executor: "dsh", transport: this.status?.transport }) },
     reply() { return this.statusStale ? {} : dshReply(this.status) },
     nativeReady() { return this.reply.agent === "ready" },
