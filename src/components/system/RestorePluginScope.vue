@@ -1,5 +1,12 @@
 <template>
-  <section v-if="scope.pending.length || scope.exclusion" class="plugin-scope" aria-label="插件数据检查">
+  <section v-if="scope.pending.length || scope.deferred.length || scope.exclusion" class="plugin-scope" aria-label="插件数据检查">
+    <details v-if="scope.deferred.length">
+      <summary>{{ scope.deferred.length }} 个本地插件的模型待启动核验</summary>
+      <p>本机有源码，但当前未注册以下模型。切换后会在写入数据库前再次检查，仍缺失则中止，不会静默跳过。</p>
+      <div v-for="group in scope.deferred" :key="group.plugin" class="plugin-line">
+        <b>{{ group.plugin }}</b> · {{ group.tables.join("、") }}
+      </div>
+    </details>
     <div role="status">
       <strong v-if="scope.pending.length">本机缺少 {{ scope.pending.length }} 个插件，涉及 {{ scope.impact }}</strong>
       <p v-if="scope.exclusion">{{ scope.exclusion }} 可在数据表列表中重新选择。</p>

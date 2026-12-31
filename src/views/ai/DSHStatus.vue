@@ -104,7 +104,7 @@
         </div>
         <p>{{ row.shared ? '共享 Agent' : '普通聊天' }}<template v-if="row.name"> · {{ row.name }}</template><template v-if="sdk && row.shared"> · {{ permission(row) }}</template></p>
         <p class="muted">远端：<code v-if="row.created">{{ row.remote_id }}</code><template v-else>首次运行时建立</template></p>
-        <p v-if="row.continuity && !statusStale && !row.inflight && !['previous_unknown', 'missing', 'filtered'].includes(row.reason_code)" class="muted">{{ row.continuity }}</p>
+        <p v-if="row.continuity && !statusStale && !row.inflight && !['previous_unknown', 'missing', 'filtered', 'yielded'].includes(row.reason_code)" class="muted">{{ row.continuity }}</p>
         <div class="run-state" :class="{ 'is-running': row.local_running }">
           <span>{{ statusStale ? '状态待确认' : row.stop_state_label || '状态待确认' }}</span>
           <el-button v-if="allows(row, 'recover')" size="mini" type="primary" plain :disabled="statusStale || Boolean(busy) || configSaving || loading" @click="sessionAction(row, 'recover')">从可见历史恢复</el-button>
@@ -273,7 +273,8 @@ export default {
       try {
         const recover = action === 'recover'
         if (recover) {
-          try { await this.$confirm('保留本地对话和旧远端存档。下次提问将新建远端，仅补入可恢复的可见消息，不迁移原生待办或重发上次请求。', '从可见历史恢复', { type: 'warning', confirmButtonText: '确认恢复', cancelButtonText: '取消' }) } catch (_) { return }
+          const reason = row.reason_code === 'yielded' ? '上轮插话已让位，草稿不会补发。' : ''
+          try { await this.$confirm(reason + '保留本地对话和旧远端存档。下次提问将新建远端，仅补入可恢复的可见消息，不迁移原生待办或重发上次请求。', '从可见历史恢复', { type: 'warning', confirmButtonText: '确认恢复', cancelButtonText: '取消' }) } catch (_) { return }
           if (!current() || this.configSaving) return
         }
         const payload = recover ? { remote_id: row.remote_id, expected_revision: row.recovery_revision } : { remote_id: row.remote_id, expected_revision: row.revision, run_id: row.inflight.run_id }

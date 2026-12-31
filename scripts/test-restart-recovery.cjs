@@ -36,13 +36,16 @@ function harness(origin = "https://localhost:8443", extraMocks = {}) {
     history: { replaceState() {} },
   }
   const modules = {}
-  const context = { window, URL, AbortController, console,
+  const context = { window, document: { hidden: false }, sessionStorage: window.sessionStorage,
+    setTimeout: (...args) => window.setTimeout(...args), clearTimeout: id => window.clearTimeout(id),
+    URL, AbortController, console, Date: extraMocks.Date || Date,
     CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail } },
     fetch: async () => { calls.fetch++; return { ok: true, json: async () => ({ suc: true, data: { boot_id: "new" } }) } },
   }
   const mocks = {
+    "@/components/system/RestoreProgress.vue": {},
     ...extraMocks,
-    "@/utils/auth-session": { clearAuthenticationState: () => {
+    "@/utils/auth-session": { isAuthenticationExpired: () => false, clearAuthenticationState: () => {
       calls.authCleared++
       storage.delete("authToken")
     } },
@@ -53,9 +56,10 @@ function harness(origin = "https://localhost:8443", extraMocks = {}) {
   function load(relative) {
     if (modules[relative]) return modules[relative]
     const module = { exports: {} }
-    const requireModule = name => mocks[name] || load(name.startsWith("@/")
-      ? `src/${name.slice(2)}.js`
-      : path.posix.join(path.posix.dirname(relative), `${name}.js`))
+    const requireModule = name => {
+      const file = name.startsWith("@/") ? `src/${name.slice(2)}` : path.posix.join(path.posix.dirname(relative), name)
+      return mocks[name] || load(path.posix.extname(file) ? file : `${file}.js`)
+    }
     vm.runInNewContext(loadSource(relative), { ...context, module, exports: module.exports, require: requireModule })
     modules[relative] = module.exports
     return module.exports
@@ -218,18 +222,23 @@ test("restart reply targets supersede saved addresses, including an empty target
     const flow = h.load("src/utils/restart-flow.js")
     await flow.requestRestartWithRecovery({ $loading: () => ({ close() {} }) }, {
       request: async () => ({ suc: true, data: { boot_id: "old", access_urls: targets } }),
-      recovery: { accessUrls: ["https://localhost:8443"], accessTargets: [{ url: "https://localhost:8443" }], preferredUrl: "https://localhost:8443" },
+      recovery: { accessUrls: ["https://localhost:9443"], accessTargets: [{ url: "https://localhost:9443" }], preferredUrl: "https://localhost:9443" },
     })
-    assert.deepEqual(Array.from(h.recovery.restartRecoveryState().accessUrls), targets)
+    const state = h.recovery.restartRecoveryState()
+    // preserve 保留反代入口；服务端返回空列表也不能重新引入旧候选。
+    assert.deepEqual(Array.from(state.accessUrls), [h.window.location.origin, ...targets])
+    assert.deepEqual(Array.from(h.recovery.recoveryProbeTargets(state)), targets.length ? [] : [h.window.location.origin])
   }
 })
 
 test("target_access fields are authoritative and recovery options are optional", async () => {
   const h = harness()
   await h.load("src/utils/restart-flow.js").requestRestartWithRecovery({ $loading: () => ({ close() {} }) }, {
-    request: async () => ({ suc: true, data: { boot_id: "old", target_access_urls: ["http://localhost:8080"], access_urls: ["https://localhost:8443"] } }),
+    request: async () => ({ suc: true, data: { boot_id: "old", target_access_urls: ["http://localhost:8080"], access_urls: ["https://localhost:9443"] } }),
   })
-  assert.deepEqual(Array.from(h.recovery.restartRecoveryState().accessUrls), ["http://localhost:8080"])
+  const state = h.recovery.restartRecoveryState()
+  assert.deepEqual(Array.from(state.accessUrls), [h.window.location.origin, "http://localhost:8080"])
+  assert.deepEqual(Array.from(h.recovery.recoveryProbeTargets(state)), [h.window.location.origin])
 })
 
 test("startup timeout keeps the installation but warns on the runtime step", () => {
@@ -309,10 +318,12 @@ test("superseded sessions cannot consume probe results", () => {
 
 test("status correlation rejects old workers, failures and pending verification", () => {
   const h = harness()
-  const state = start(h, { launcherBootId: "launcher", restartId: "restart" })
-  const data = { boot_id: "new", launcher_boot_id: "launcher", restart_id: "restart" }
+  const state = start(h)
+  const data = { boot_id: "new", transaction_verification_known: true, transaction_verification_pending: false }
   assert.equal(h.recovery.recoveryStatusMatches(state, { suc: true, data }), true)
-  for (const change of [{ boot_id: "old" }, { launcher_boot_id: "other" }, { restart_id: "other" }, { transaction_verification_pending: true }]) {
+  assert.equal(h.recovery.recoveryStatusMatches(state, { data: { boot_id: "new" } }), false)
+  for (const change of [{ boot_id: "old" }, { boot_id: "" }, { transaction_verification_known: false },
+    { transaction_verification_known: undefined }, { transaction_verification_pending: true }, { transaction_verification_pending: undefined }]) {
     assert.equal(h.recovery.recoveryStatusMatches(state, { data: { ...data, ...change } }), false)
   }
   assert.equal(h.recovery.recoveryStatusMatches(state, { suc: false, data }), false)
@@ -374,7 +385,7 @@ test("manual HTTP recovery cannot dismiss or resume the old HTTPS network", () =
     assert.equal(h.load("src/utils/restart-network.js").isBusinessNetworkFrozen(), true)
     assert.equal(h.recovery.restartRecoveryState().sessionId, state.sessionId)
     assert.equal(h.calls.fetch, 0)
-    overlay.finish(state.accessUrls[0], true)
+    overlay.finish(overlay.httpTargets[0], true)
     assert.equal(h.recovery.restartRecoveryState(), null)
     assert.equal(h.calls.authCleared, 1)
     assert.match(h.calls.replaced[0], /^http:\/\/localhost:8443\/.*reauth=1/)
@@ -473,46 +484,78 @@ test("HTTP diagnostics retain labels and unknown error codes", () => {
   assert.equal(labels.httpErrorLabel("future_error"), "future_error")
 })
 
-for (const [relative, method] of [
-  ["src/views/Home.vue", "restartWorker"],
-  ["src/components/store/NoneBotStore.vue", "repairEnvironment"],
-]) {
-  test(`${method} propagates correlation and authoritative targets`, async () => {
-    const mocks = {
-      "@/utils/dirty-state": { hasDirtyState: () => false },
-      "@/utils/apply-result": { notifyRestartStatusChanged() {} },
-    }
-    for (const name of [
-      "components/account/AccountSecurityDialog", "components/system/NetworkStatus",
-      "components/common/BotRequiredState", "components/store/PluginOperationDialog",
-      "assets/image/logo.png", "utils/event-bus", "utils/api", "utils/utils",
-      "utils/http-diagnostics",
-    ]) mocks[`@/${name}`] = {}
-    const h = harness("https://localhost:8443", mocks)
-    const component = h.load(relative).default
-    const data = {
-      boot_id: "old", launcher_boot_id: "launcher", restart_id: "restart",
-      target_access_urls: ["http://localhost:8443"],
-      target_access_targets: [{ url: "http://localhost:8443" }],
-      access_urls: ["https://localhost:8443"],
-      access_targets: [{ url: "https://localhost:8443" }],
-    }
-    const instance = {
-      restartAvailable: true, restartLoading: false, repairing: false,
-      environment: { repairable: true, fingerprint: "fixture" },
-      $root: { prefix: "/zhenxun/api" }, $route: { path: "/dashboard" },
-      $confirm: async () => true, $cuteConfirm: async () => true,
-      $message: { error: message => assert.fail(message) },
-      postRequest: async () => ({ suc: true, data }),
-    }
-    await component.methods[method].call(instance)
-    const state = h.recovery.restartRecoveryState()
-    assert.equal(state.launcherBootId, "launcher")
-    assert.equal(state.restartId, "restart")
-    assert.deepEqual(Array.from(state.accessUrls), ["http://localhost:8443"])
-    assert.equal(h.recovery.recoveryStatusMatches(state, { data: { boot_id: "new" } }), false)
+test("restartWorker tracks the replying boot and keeps superseded listeners out of probes", async () => {
+  const h = harness(undefined, {
+    "@/utils/dirty-state": { hasDirtyState: () => false },
+    "@/components/account/AccountSecurityDialog": {}, "@/components/system/NetworkStatus": {},
+    "@/components/common/BotRequiredState": {}, "@/assets/image/logo.png": {},
+    "@/components/store/PluginOperationDialog": {},
+    "@/utils/event-bus": {}, "@/utils/api": {}, "@/utils/utils": {}, "@/utils/http-diagnostics": {},
   })
-}
+  const component = h.load("src/views/Home.vue").default
+  const old = "https://localhost:9443", target = "http://localhost:8443"
+  const data = {
+    boot_id: "old", target_access_urls: [target], target_access_targets: [{ url: target }],
+    access_urls: [old], access_targets: [{ url: old }],
+  }
+  const instance = {
+    restartAvailable: true, restartLoading: false, $loading: () => ({ close() {} }),
+    $root: { prefix: "/zhenxun/api" }, $route: { fullPath: "/dashboard" },
+    $confirm: async () => true, $message: { error: message => assert.fail(message) },
+    postRequest: async url => {
+      assert.equal(url, "/zhenxun/api/system/restart")
+      return { suc: true, data }
+    },
+  }
+  await component.methods.restartWorker.call(instance)
+  const state = h.recovery.restartRecoveryState()
+  assert.equal(state.bootId, "old")
+  assert.equal(state.returnRoute, "/dashboard")
+  assert.deepEqual(Array.from(state.accessUrls), [h.window.location.origin, target])
+  assert.deepEqual(Array.from(h.recovery.recoveryProbeTargets(state)), [])
+  assert.equal(h.recovery.recoveryStatusMatches(state, { data: { boot_id: "new" } }), false)
+})
+
+test("environment repair previews first and links one confirmed operation to pending restart", async () => {
+  const h = harness(undefined, {
+    "@/utils/apply-result": { notifyRestartStatusChanged() {} },
+    "@/components/store/PluginOperationDialog": {}, "@/utils/api": {}, "@/utils/utils": {},
+  })
+  h.window.crypto.getRandomValues = bytes => bytes.fill(1)
+  const { methods } = h.load("src/components/store/NoneBotStore.vue").default
+  const requests = [], mutations = []
+  const instance = {
+    readControllers: new Set(), repairEpoch: 0, environment: { repairable: true },
+    $root: { prefix: "/api" }, $message: { success() {} },
+    $store: { state: { pluginOperation: {} }, commit: (name, payload) => mutations.push([name, payload]) },
+    postRequest: async (url, payload) => {
+      requests.push([url, payload])
+      if (url.endsWith("/preview")) return { suc: true, data: {
+        fingerprint: "fixture", preview_id: "plan", groups: [{ id: "safe", status: "repairable" }, { id: "blocked", status: "blocked" }],
+      } }
+      return { suc: true, data: { apply_mode: "restart_pending", restart_available: true } }
+    },
+  }
+  await methods.repairEnvironment.call(instance)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0][0], "/api/store/nonebot/environment/repair/preview")
+  assert.equal(mutations.length, 0)
+  assert.equal(instance.readControllers.size, 0)
+  await Promise.all([methods.applyEnvironmentRepair.call(instance), methods.applyEnvironmentRepair.call(instance)])
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1][0], "/api/store/nonebot/environment/repair")
+  const payload = requests[1][1]
+  assert.equal(payload.confirmed, true)
+  assert.equal(payload.preview_id, "plan")
+  assert.equal(payload.expected_fingerprint, "fixture")
+  assert.deepEqual(Array.from(payload.group_ids), ["safe"])
+  assert.match(payload.operation_id, /^[a-f0-9]{32}$/)
+  assert.deepEqual(mutations.map(([name]) => name), ["START_PLUGIN_OPERATION", "FINISH_PLUGIN_OPERATION"])
+  for (const [, result] of mutations) assert.equal(result.operationId, payload.operation_id)
+  assert.equal(mutations[1][1].applyMode, "restart_pending")
+  assert.equal(mutations[1][1].restartAvailable, true)
+  assert.equal(h.recovery.restartRecoveryState(), null)
+})
 
 test("affected Vue templates compile", () => {
   for (const relative of ["src/components/system/RestartRecoveryOverlay.vue", "src/components/system/NetworkStatus.vue", "src/views/Home.vue", "src/components/store/NoneBotStore.vue"]) {
@@ -520,4 +563,210 @@ test("affected Vue templates compile", () => {
     const result = compiler.compile(parsed.template.content)
     assert.deepEqual(result.errors, [], relative)
   }
+})
+
+test("migration progress accepts zero, omits unknown totals and rejects stale stages", () => {
+  const m = harness().load("src/utils/migrationRestore.js")
+  const task = { operation_id: "fixture", kind: "switch", state: "importing" }
+  assert.equal(m.migrationName(task), "数据库切换")
+  assert.equal(m.migrationMetric(task), null)
+  assert.equal(m.canCancelRestore(task), false)
+  task.progress = { stage: "snapshot", unit: "rows", index: 0, item: "private/rows" }
+  assert.equal(m.migrationMetric(task), null)
+  task.progress.stage = "importing"
+  assert.equal(m.migrationMetric(task).count, "0 行")
+  assert.equal(m.migrationMetric(task).item, "rows")
+  assert.equal(m.migrationMetric(task).total, null)
+  task.progress.item = "db://fixture@localhost/db"
+  assert.equal(m.migrationMetric(task).item, "")
+  task.can_cancel = true
+  task.progress.protected = false
+  assert.equal(m.canCancelRestore(task), true)
+  task.progress.committing = true
+  assert.equal(m.canCancelRestore(task), false)
+  assert.equal(m.migrationMetric({ state: "preparing", preparation: { phase: "database" },
+    progress: { stage: "database", unit: "tables", index: 2, total: 7 } }).count, "2 张表 / 7 张表")
+  assert.equal(m.migrationDuration("2026-01-01T00:00Z", "2026-01-01T01:02:03Z"), "1 小时 2 分 3 秒")
+})
+
+test("migration lookup never substitutes a previous result after an uncertain submission", async () => {
+  const { readRestoreTask } = harness().load("src/utils/migrationRestore.js")
+  const queries = []
+  const page = {
+    $root: { prefix: "/api" },
+    getRequest: async (url, query) => {
+      queries.push([url, query?.operation_id])
+      return { suc: true, data: query ? { state: "idle" } : { state: "done", operation_id: "older" } }
+    },
+  }
+  const task = await readRestoreTask(page, true, "original")
+  assert.equal(task.unconfirmed, true)
+  assert.equal(task.operation_id, "original")
+  assert.equal(task.state, "idle")
+  assert.deepEqual(queries, [["/api/configure/backup/restore", "original"], ["/api/configure/backup/restore", undefined]])
+})
+
+function restorePage(setup) {
+  const h = harness(undefined, {
+    axios: {}, "@/utils/api": {}, "@/utils/api-error": { apiErrorDetail: (_, hint) => hint }, "@/utils/chunk-upload": {},
+    "@/utils/plugin-operation": {}, "@/utils/utils": { formatBytes: String }, "@/utils/restart-flow": {},
+    "@/utils/workspaces": { paletteAsset: () => "" }, "@/utils/auth-token": { getAuthToken: () => "" },
+    "@/components/system/RestorePluginScope.vue": {}, "@/components/system/DisplayAddress.vue": {},
+    "@/components/system/DatabaseFields.vue": {}, "./RestoreRecovery.vue": {},
+    "./BackupRestoreDialog.vue": {}, "./BackupSwitchDialog.vue": {},
+  })
+  const component = h.load(setup ? "src/components/configure/SettingForm.vue" : "src/views/about/BackupPanel.vue").default
+  const page = Object.assign(component.data(), { claimed: true, requestGeneration: 0, readSequence: 0, $root: { prefix: "/api" } })
+  for (const [key, fn] of Object.entries(component.methods)) page[key] = fn.bind(page)
+  for (const [key, fn] of Object.entries(component.computed)) Object.defineProperty(page, key, { get: fn.bind(page) })
+  const storageKey = "zhenxun_restore_operation"
+  h.storage.set(storageKey, "original")
+  return { h, page, storageKey }
+}
+
+for (const setup of [false, true]) {
+  const context = setup ? "setup" : "admin"
+  test("migration lookup rejects stale responses after operation changes: " + context, async () => {
+    const { h, page, storageKey } = restorePage(setup)
+    let finish
+    page.getRequest = () => new Promise(resolve => { finish = resolve })
+    const request = setup ? page.resumeRestore() : page.refresh()
+    h.storage.set(storageKey, "newer")
+    finish({ suc: true, data: { state: "done", operation_id: "original" } })
+    await request
+    assert.equal(h.storage.get(storageKey), "newer")
+    assert.notEqual((setup ? page.restoreTask : page.restore).state, "done")
+    assert.ok(!page.restoreTimer)
+  })
+
+  test("migration lookup stops on authorization failure: " + context, async () => {
+    for (const status of [401, 403]) {
+      const { h, page, storageKey } = restorePage(setup)
+      let reads = 0, scheduled = 0
+      h.window.setTimeout = () => { scheduled++; return 1 }
+      page.onExpired = () => { page.claimed = false }
+      page.getRequest = async () => { reads++; throw { response: { status } } }
+      await (setup ? page.resumeRestore() : page.refresh())
+      assert.equal(reads, 1)
+      assert.equal(scheduled, 0)
+      assert.equal(h.storage.get(storageKey), "original")
+      assert.equal(setup ? page.restoreParametersLocked : page.restoring, true)
+      if (setup) assert.equal(page.claimed, false)
+      else assert.equal(page.restoreLookup.paused, true)
+    }
+  })
+
+  test("migration lookup pauses without replay, then resumes original task: " + context, async () => {
+    const { h, page, storageKey } = restorePage(setup)
+    let next, reads = 0, writes = 0, state = "idle"
+    h.window.setTimeout = fn => { next = fn; return 1 }
+    h.window.clearTimeout = id => { if (id === 1) next = null }
+    page.postRequest = page.deleteRequest = () => { writes++ }
+    page.getRequest = async (url, query) => {
+      if (!url.endsWith("/restore")) return { suc: true, data: [] }
+      if (!query) return { suc: true, data: { state: "done", operation_id: "other" } }
+      assert.equal(query.operation_id, "original")
+      if (++reads === 1) throw new Error("offline")
+      return { suc: true, data: { state, operation_id: "original" } }
+    }
+    const locked = () => setup ? page.restoreParametersLocked : page.restoring
+    const request = setup ? page.resumeRestore() : page.refresh()
+    assert.equal(locked(), true)
+    await request
+    for (let i = 0; i < 3; i++) await next()
+    assert.equal(reads, 4)
+    assert.equal(locked(), true)
+    assert.equal(page.restoreLookup.paused, true)
+    assert.equal(next, null)
+    assert.equal(h.storage.get(storageKey), "original")
+    state = "preparing"
+    await page.retryLookup()
+    assert.equal(locked(), true)
+    assert.equal(page.restoreOffline, false)
+    assert.equal(page.restoreLookup.paused, false)
+    state = "done"
+    await next()
+    assert.equal(locked(), false)
+    assert.equal((setup ? page.restoreTask : page.restore).operation_id, "original")
+    assert.equal(writes, 0)
+  })
+}
+
+test("migration waits for the exact operation and ignores out-of-order results after boot", async () => {
+  const h = harness()
+  const o = h.overlay()
+  start(h, { operationId: "original", migrationKind: "switch" })
+  o.state = h.recovery.restartRecoveryState()
+  const responses = [
+    { state: "done", operation_id: "other" },
+    { state: "importing", revision: 3 },
+    { state: "done", revision: 2 },
+    { state: "verifying", revision: 4 },
+    { state: "rolled_back", revision: 5 },
+  ]
+  const ids = []
+  o.waitForPoll = async () => {}
+  o.readStatus = async (base, id) => {
+    if (!id) return { data: { boot_id: "new", transaction_verification_known: true, transaction_verification_pending: false } }
+    ids.push(id)
+    if (!responses.length) return o.stopPolling()
+    return { suc: true, data: { operation_id: id, ...responses.shift() } }
+  }
+  await o.poll(o.runId)
+  assert.deepEqual(ids, Array(5).fill("original"))
+  assert.equal(o.task.state, "rolled_back")
+  assert.equal(h.calls.reload, 1)
+})
+
+test("migration returns to actionable recovery even without a new worker", async () => {
+  for (const task of [{ state: "recovery_required" }, { state: "preparing", preparation: { retryable: true, phase: "blocked" } }]) {
+    const h = harness()
+    const o = h.overlay()
+    o.state = start(h, { operationId: "original" })
+    o.waitForPoll = async () => {}
+    let count = 0
+    o.readStatus = async (base, id) => {
+      if (++count > 2) return o.stopPolling()
+      return id ? { suc: true, data: { ...task, operation_id: id } } : { data: { boot_id: "old" } }
+    }
+    await o.poll(o.runId)
+    assert.equal(h.calls.reload, 1)
+  }
+})
+
+test("migration timeout pauses probes, retry is read-only and cannot extend session age", async () => {
+  let now = Date.now()
+  const h = harness(undefined, { Date: class extends Date { static now() { return now } } })
+  const o = h.overlay()
+  h.storage.set("zhenxun_restore_operation", "original")
+  o.state = start(h, { operationId: "original" })
+  o.waitForPoll = async () => { now += 5 * 60000 }
+  let probes = 0
+  o.readStatus = async () => { probes++; throw new Error("offline") }
+  await o.poll(o.runId)
+  assert.equal(o.timedOut, true)
+  assert.equal(o.offline, true)
+  assert.equal(h.calls.reload, 0)
+  const before = probes
+  const saved = h.storage.get("zhenxunRestartRecovery")
+  let resumed
+  const poll = o.poll
+  o.poll = (...args) => (resumed = poll(...args))
+  o.retry()
+  assert.equal(h.storage.get("zhenxunRestartRecovery"), saved)
+  await resumed
+  assert.ok(probes > before)
+  assert.equal(o.stale, true)
+  assert.equal(h.storage.has("zhenxunRestartRecovery"), false)
+  assert.equal(h.storage.get("zhenxun_restore_operation"), "original")
+  assert.equal(h.calls.authCleared, 0)
+})
+
+test("migration cannot send credentials to an alternate origin", async () => {
+  const h = harness()
+  const o = h.overlay()
+  const target = "https://localhost:9999"
+  o.state = start(h, { operationId: "original", accessUrls: [target], policy: "local", preferredUrl: target })
+  assert.equal(await o.readStatus(target, "original"), null)
+  assert.equal(h.calls.fetch, 0)
 })

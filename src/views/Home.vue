@@ -307,6 +307,8 @@
           <span v-else-if="startupReport.elapsed_ms != null">启动耗时 {{ startupElapsed }}</span>
         </div>
         <p v-if="startupSummary.status !== 'ok'" class="startup-diagnostic">{{ startupSummary.detail }}</p>
+        <el-button v-if="migrationInterrupted && menuAvailable('/about')" type="primary" plain
+          @click="startupDrawerVisible = false; navigateTo('/about?section=backup')">前往备份与迁移检查回滚</el-button>
         <p v-if="startupReportError" class="startup-failures" role="status">部分详情暂不可用，关闭后重新打开可重试。</p>
         <div class="startup-report-row">
           <span>WebUI 实时通道</span>
@@ -624,8 +626,13 @@ export default {
       }
       return { status: "warning", label: "通道连接中", detail: "正在建立WebUI状态通道" }
     },
+    migrationInterrupted() {
+      return this.startupStatus.stages?.runtime?.error_code === "migration_recovery_required" ||
+        this.startupStatus.degraded_reasons?.some(reason => reason.code === "migration_recovery_required")
+    },
     startupSummary() {
       const state = this.startupStatus.state || "starting"
+      if (this.migrationInterrupted) return { status: "danger", label: "迁移待处理", detail: "上次迁移未能完成回滚。请在备份与迁移中核验，普通重启不会自动覆盖冲突文件。" }
       if (state === "unknown") return { status: "unknown", label: "启动状态待确认", detail: "启动状态接口请求失败，无法确认当前启动状态，稍后会自动重试" }
       if (this.startupStatus.operating_mode === "setup_only") return { status: "warning", label: "等待配置", detail: "首次配置尚未完成，Bot运行时和数据库暂未启动" }
       if (state === "warmup_ready") return { status: "ok", label: "启动正常", detail: "服务启动正常" }

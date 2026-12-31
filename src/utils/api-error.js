@@ -1,4 +1,8 @@
 export const apiErrorDetail = (error, fallback) => {
+  const response = error?.response
+  if (response?.status === 409 && response.data?.message === "startup_in_progress") {
+    return response.data.info || "启动尚未完成，暂不能执行此操作。请查看运行状态与迁移任务。"
+  }
   const detail = error?.response?.data?.detail
   if (Array.isArray(detail)) {
     return detail.map(issue => {

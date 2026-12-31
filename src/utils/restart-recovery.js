@@ -114,6 +114,8 @@ export const startRestartRecovery = ({
   returnRoute = "/dashboard",
   message = "配置将在新进程中生效。",
   restoring = false,
+  operationId = "",
+  migrationKind = "",
   setup = false,
 }) => {
   const sourceOrigin = normalizeBaseUrl(window.location.origin)
@@ -152,6 +154,8 @@ export const startRestartRecovery = ({
     returnRoute: returnRoute.startsWith("/") ? returnRoute : `/${returnRoute}`,
     message,
     restoring,
+    operationId,
+    migrationKind,
     setup,
     startedAt: Date.now(),
     expiresAt: Date.now() + RECOVERY_MAX_AGE,
@@ -180,7 +184,6 @@ export const recoveryStatusMatches = (state, payload) => {
 }
 
 export const recoveryProbeTargets = (state, sourceOrigin = window.location.origin) => {
-  if (state.policy === "preserve") return state.accessUrls.includes(sourceOrigin) ? [sourceOrigin] : []
   let candidates = uniqueTargets([state.preferredOrigin, ...(state.fallbackUrls || [])])
     .filter(url => state.accessUrls.includes(url))
   if (new URL(sourceOrigin).protocol === "https:") {
@@ -194,6 +197,11 @@ export const recoveryProbeTargets = (state, sourceOrigin = window.location.origi
       return target.protocol === "https:" &&
         !httpListeners.has(`${target.hostname}:${target.port || "443"}`)
     })
+  }
+  if (state.policy === "preserve") {
+    if (candidates.includes(sourceOrigin)) return [sourceOrigin]
+    // 同一监听地址已切到 HTTP 时，不再向它发送 HTTPS 探测或登录凭据。
+    return candidates.filter(url => new URL(url).hostname === new URL(sourceOrigin).hostname)
   }
   return candidates
 }

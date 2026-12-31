@@ -142,6 +142,21 @@ test("local route, last attempt and delivery are independent", async () => {
   assert.deepEqual(runFeedback({ model: "old" }), [])
 })
 
+test("DSH distinguishes configured models, unsent interjections and system notices", async () => {
+  const { deliveryDescription, runFeedback } = await helpers
+  const dsh = { transport: "sdk", submission: "not_submitted", session_action: "paused",
+    configured_provider: "next", configured_model: "new", model: { model: "earlier" } }
+  const note = runFeedback({ details: { dsh } }).join(" ")
+  assert.match(note, /next.*new.*未提交给模型/)
+  assert.doesNotMatch(note, /新会话|earlier|实际线路/)
+  const delivery = { status: "partial", text: "notice", reply_kind: "failure", effective_reply: false }
+  assert.match(deliveryDescription(delivery, dsh), /仅送达系统提示/)
+  assert.equal(deliveryDescription(delivery), "部分送达")
+  const yielded = { status: "skipped", attempted: false, interjection: { yield_reason: "answered" } }
+  assert.match(runFeedback({ details: { delivery: yielded } }).join(" "), /让位.*未发送/)
+  assert.match(runFeedback({ details: { dsh: { key_reselected: true } } }).join(" "), /下轮.*密钥/)
+})
+
 test("resumed, paused and pending recovery do not imply a new conversation", async () => {
   const { runFeedback } = await helpers
   const dsh = { transport: "sdk", configured_provider: "ds", session_action: "resume" }

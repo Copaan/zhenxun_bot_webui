@@ -58,7 +58,7 @@
           <div class="run-context">
             <time>{{ formatTime(row.created_at) }}</time>
             <span>{{ runSource(row) }} {{ proactiveSources[row.source] }} · {{ row.user_id }} {{ row.persona }}</span>
-            <b v-if="row.model && !row.details.configured_model && !row.details.dsh?.model">记录模型：{{ row.model }}</b>
+            <b v-if="row.model && !row.details.configured_model && !row.details.dsh?.model && row.details.dsh?.submission !== 'not_submitted'">记录模型：{{ row.model }}</b>
           </div>
           <template v-if="feedback.length || row.error">
             <strong>运行说明</strong>
@@ -70,7 +70,7 @@
           <strong v-if="row.details.delivery">回复与投递</strong>
           <template v-if="row.details && row.details.delivery">
             <p v-if="row.details.delivery.reply_kind">回复：{{ row.details.delivery.reply_issue === 'silent_marker' ? '模型选择沉默' : replyKinds[row.details.delivery.reply_kind] || row.details.delivery.reply_kind }}</p>
-            <p>投递：{{ deliveryDescription(row.details.delivery) }}</p>
+            <p>投递：{{ deliveryDescription(row.details.delivery, row.details.dsh) }}</p>
             <pre v-if="row.details.delivery.text">确认送达内容：{{ row.details.delivery.text }}</pre>
             <p v-for="(line, index) in receiptLines(row.details.delivery)" :key="'receipt-' + index" :class="{ 'error-text': line.problem }">{{ line.text }}</p>
             <template v-if="stickerReport">
@@ -239,6 +239,8 @@ export default {
           if (missing.length) lines.push(`未确认注册：${list(missing)}`)
           const search = { native: "执行端原生（仅摘要）", api: "真寻搜索服务", off: "未启用" }[dsh.search_source]
           lines.push(`联网搜索：${search || "未记录"}`)
+        } else if (dsh.submission === "not_submitted") {
+          lines.push("本轮未提交，未调用模型工具。")
         } else if (dsh.bridge_offered || injections) {
           lines.push("真寻工具：未收到注册确认")
           lines.push(`拟提供工具：${list(dsh.bridge_offered || injections.tools)}`)
@@ -384,7 +386,7 @@ export default {
       lines.push(`状态：${this.runStatusLabel(row)} | 耗时：${this.elapsed(row)} | 用量：${row.tokens ?? "—"} tokens | 工具：${row.tools ?? "—"} 次`, this.cacheSummary(details))
       const meta = [this.formatTime(row.created_at), this.runSource(row), [row.user_id, row.persona].filter(Boolean).join(" ")].filter(Boolean)
       if (meta.length) lines.push(meta.join(" · "))
-      if (row.model && !details.configured_model && !details.dsh?.model) lines.push(`记录模型：${row.model}`)
+      if (row.model && !details.configured_model && !details.dsh?.model && details.dsh?.submission !== "not_submitted") lines.push(`记录模型：${row.model}`)
       lines.push("", "【输入】", row.input || "无")
       lines.push("", "【输出】", row.output || "无")
       const feedback = runFeedback(row)
@@ -397,7 +399,7 @@ export default {
         if (delivery.reply_kind) {
           dLines.push(`回复：${delivery.reply_issue === "silent_marker" ? "模型选择沉默" : this.replyKinds[delivery.reply_kind] || delivery.reply_kind}`)
         }
-        dLines.push(`投递：${deliveryDescription(delivery)}`)
+        dLines.push(`投递：${deliveryDescription(delivery, details.dsh)}`)
         if (delivery.text) dLines.push(`确认送达内容：\n${delivery.text}`)
         dLines.push(...this.receiptLines(delivery).map(line => line.text))
         if (this.deliveryError) dLines.push(`投递错误：${this.deliveryError}`)

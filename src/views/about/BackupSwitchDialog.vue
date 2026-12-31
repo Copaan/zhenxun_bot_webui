@@ -1,5 +1,5 @@
 <template>
-  <el-dialog title="切换数据库" :visible="visible" custom-class="backup-dialog" append-to-body width="min(560px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
+  <el-dialog title="切换数据库" :visible="visible" custom-class="backup-dialog" append-to-body width="min(560px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" @close="$emit('close')">
     <p class="backup-hint">仅复制已加载插件的数据表；原数据库保持不变，失败自动切回。</p>
     <el-form label-position="top" size="small" @submit.native.prevent>
       <el-form-item label="数据库类型">
@@ -14,7 +14,7 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <p class="backup-warning">目标数据库必须为空；预检通过后自动停写并重启切换，无需手动重启。</p>
     <span slot="footer">
-      <el-button @click="$emit('close')">取消</el-button>
+      <el-button :disabled="submitting" @click="$emit('close')">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="submit">复制数据并切换</el-button>
     </span>
   </el-dialog>
@@ -22,6 +22,7 @@
 
 <script>
 import { isAuthenticationExpired } from "@/utils/auth-session"
+import { uncertainSubmission } from "@/utils/migrationRestore"
 import { newOperationId } from "@/utils/plugin-operation"
 import DatabaseFields from "@/components/system/DatabaseFields.vue"
 
@@ -53,11 +54,18 @@ export default {
       sessionStorage.setItem("zhenxun_restore_operation", this.operationId)
       this.submitting = true; this.error = ""
       try {
-        const response = await this.postRequest(`${this.$root.prefix}/backup/switch`, { ...this.database, operation_id: this.operationId }, { timeout: 0 })
+        const response = await this.postRequest(`${this.$root.prefix}/backup/switch`, { ...this.database, operation_id: this.operationId }, { timeout: 30000, suppressErrorToast: true })
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
         if (!response?.suc) throw new Error(response?.info)
         this.$emit("submitted", response.data)
-      } catch (error) { if (!this.disposed && generation === this.requestGeneration) this.error = error.message || "切换失败" }
+      } catch (error) {
+        if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
+        if (uncertainSubmission(error)) this.$emit("uncertain", this.operationId)
+        else {
+          sessionStorage.removeItem("zhenxun_restore_operation")
+          this.error = error.message || "切换失败"
+        }
+      }
       finally { if (!this.disposed && generation === this.requestGeneration) this.submitting = false }
     },
   },

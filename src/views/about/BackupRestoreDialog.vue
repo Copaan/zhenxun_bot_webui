@@ -1,5 +1,5 @@
 <template>
-  <el-dialog title="从备份恢复" :visible="visible" custom-class="backup-dialog" append-to-body width="min(600px, 94vw)" :close-on-click-modal="false" @close="$emit('close')">
+  <el-dialog title="从备份恢复" :visible="visible" custom-class="backup-dialog" append-to-body width="min(600px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" @close="$emit('close')">
     <p v-if="item" class="backup-source">备份文件：<strong>{{ item.name }}</strong></p>
     <template v-if="item && item.encrypted && !summary">
       <p class="backup-hint">请输入该备份的加密密码。</p>
@@ -66,7 +66,7 @@
       <p class="backup-warning">将先在线校验并准备依赖（不影响运行），通过后自动短暂停机切换并导入。</p>
     </template>
     <span slot="footer">
-      <el-button @click="$emit('close')">取消</el-button>
+      <el-button :disabled="submitting" @click="$emit('close')">取消</el-button>
       <el-button v-if="!summary" type="primary" :loading="loading" :disabled="item && item.encrypted && !password" @click="load">读取备份</el-button>
       <el-button v-else type="danger" :loading="submitting" :disabled="confirming || !pluginScope.ready" @click="submit">开始恢复</el-button>
     </span>
@@ -78,7 +78,7 @@ import { apiErrorDetail } from "@/utils/api-error"
 import { isAuthenticationExpired } from "@/utils/auth-session"
 import { newOperationId } from "@/utils/plugin-operation"
 import { formatBytes } from "@/utils/utils"
-import { restoreModes, restoreModeHint, restoreOptions, nativeRecoveryHint, restorePluginScope } from "@/utils/migrationRestore"
+import { uncertainSubmission, restoreModes, restoreModeHint, restoreOptions, nativeRecoveryHint, restorePluginScope } from "@/utils/migrationRestore"
 import RestorePluginScope from "@/components/system/RestorePluginScope.vue"
 export default {
   name: "BackupRestoreDialog",
@@ -156,11 +156,18 @@ export default {
         const response = await this.postRequest(this.api("/restore"), {
           ...options, operation_id: this.operationId, name: this.item.name, password: this.password || null,
           categories: this.categories, skip_failed: this.skipFailed, batch_preflight: true,
-        }, { timeout: 0, suppressErrorToast: true })
+        }, { timeout: 30000, suppressErrorToast: true })
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
         if (!response?.suc) throw new Error(response?.info)
         this.$emit("submitted", response.data)
-      } catch (error) { if (!this.disposed && generation === this.requestGeneration) this.error = apiErrorDetail(error, "恢复失败") }
+      } catch (error) {
+        if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
+        if (uncertainSubmission(error)) this.$emit("uncertain", this.operationId)
+        else {
+          sessionStorage.removeItem("zhenxun_restore_operation")
+          this.error = apiErrorDetail(error, "恢复失败")
+        }
+      }
       finally { if (!this.disposed && generation === this.requestGeneration) this.submitting = false }
     },
   },

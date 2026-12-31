@@ -66,13 +66,17 @@
       <template v-else-if="mode === 'restore'">
         <div class="step-body">
           <section class="step-section">
+            <div v-if="restoreOffline" role="status">
+              <el-alert :title="restoreLookup.hint" type="warning" :closable="false" show-icon />
+              <el-button v-if="restoreLookup.paused" size="small" icon="el-icon-refresh" @click="retryLookup">重新查询原任务</el-button>
+            </div>
             <section v-if="restoreTask.state && restoreTask.state !== 'idle'" class="restore-progress" :class="{ 'needs-attention': restoreNeedsAttention }" aria-label="恢复任务进度">
               <div role="status" aria-live="polite" aria-atomic="true">
                 <h2>{{ restoreProgressTitle }}</h2>
                 <p class="restore-progress-step">当前阶段：{{ restoreProgressStep }}</p>
                 <p>{{ restoreTaskMessage }}</p>
               </div>
-              <restore-progress :task="restoreTask" :busy="retryingRestore" @resume="retryPreparation" @cancel="cancelPreparation" />
+              <restore-progress :task="restoreTask" :busy="retryingRestore || restoreOffline" :offline="restoreOffline" @resume="retryPreparation" @cancel="cancelPreparation" />
             </section>
             <div class="step-intro">
               <span class="section-number">从备份恢复</span>
@@ -442,7 +446,8 @@ import { newOperationId } from "@/utils/plugin-operation"
 import { formatBytes } from "@/utils/utils"
 import RestoreProgress from "@/components/system/RestoreProgress.vue"
 import RestorePluginScope from "@/components/system/RestorePluginScope.vue"
-import { restoreRetryPayload, restoreModes, restoreModeHint, restoreOptions, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase, nativeRecoveryHint, restorePluginScope } from "@/utils/migrationRestore"
+import { isBusinessNetworkFrozen } from "@/utils/restart-network"
+import { canCancelRestore, migrationPhase, needsRestoreHandoff, restoreLookupStatus, readRestoreTask, restoreRunningStates, uncertainSubmission, restoreRetryPayload, restoreModes, restoreModeHint, restoreOptions, restoreStateLabels, restoreDatabasePhase, nativeRecoveryHint, restorePluginScope } from "@/utils/migrationRestore"
 import { getAuthToken } from "@/utils/auth-token"
 import { uploadBackupInChunks } from "@/utils/chunk-upload"
 import { reasonLabels } from "@/utils/plugin-operation"
@@ -489,8 +494,6 @@ const ProbeResult = {
   },
 }
 
-const restoreRunningStates = ["preparing", "pending", "snapshot_ready", "applying", "awaiting_orm", "importing", "verifying", "committing", "failed_import", "rollback_import", "rollback_target", "rollback_verifying", "recovery_required"]
-
 export default {
   name: "SettingForm",
   components: { RestoreProgress, RestorePluginScope, DisplayAddress, DatabaseFields, ProbeResult },
@@ -530,7 +533,7 @@ export default {
       restoreOperationId: "",
       restoreTask: {},
       retryingRestore: false,
-      restoreHandoff: "",
+      restoreOffline: false, restoreMisses: 0,
       restoreConfirming: false,
       backupName: "",
       backupPassword: "",
@@ -557,6 +560,7 @@ export default {
     }
   },
   computed: {
+    restoreLookup() { return restoreLookupStatus(this.restoreMisses) },
     currentStep() { return this.setupSteps[this.step] || this.setupSteps[0] },
     isLastStep() { return this.step === this.setupSteps.length - 1 },
     restoreModeDescription() { return restoreModeHint(this.restoreMode) },
@@ -618,7 +622,7 @@ export default {
       return restoreRunningStates.includes(this.restoreTask.state)
     },
     restoreParametersLocked() {
-      return this.restoreConfirming || this.restoring || this.retryingRestore || this.restoreTaskRunning
+      return this.restoreOffline || this.restoreConfirming || this.restoring || this.retryingRestore || this.restoreTaskRunning
     },
     restoreNeedsAttention() {
       if (["awaiting_orm", "recovery_required"].includes(this.restoreTask.state)) return true
@@ -634,11 +638,7 @@ export default {
       return restoreStateLabels[this.restoreTask.state] || "恢复任务"
     },
     restoreProgressStep() {
-      if (this.restoreTask.state === "preparing") {
-        if (this.restoreTask.cancel_requested && !this.restoreNeedsAttention) return "等待准备任务退出并清理临时内容"
-        return restorePreparationLabels[this.restoreTask.preparation?.phase] || "检查恢复条件"
-      }
-      return restoreDatabasePhase(this.restoreTask) || restoreStateLabels[this.restoreTask.state] || "等待任务状态"
+      return migrationPhase(this.restoreTask)
     },
     restoreActionLabel() {
       if (this.restoring) return "正在提交…"
@@ -649,6 +649,9 @@ export default {
       return "开始恢复"
     },
     restoreTaskMessage() {
+      if (this.restoreTask.state === "recovery_required") {
+        return this.restoreTask.recovery_pending ? "已提交回滚，等待重启核验。" : "迁移回滚中断。请保留原备份，用管理员账号登录后进入「备份与迁移」检查，或停机后执行 uv run zx recover-restore 只读核验。"
+      }
       const databasePhase = restoreDatabasePhase(this.restoreTask)
       if (databasePhase) return databasePhase + "，请等待当前阶段完成，不要重复提交。"
       if (this.restoreTask.state === "preparing") {
@@ -659,7 +662,7 @@ export default {
         if (preparation.error) return preparation.error
         if (preparation.confirmation_required) return "请查看下方影响变化，确认后继续，或取消本次恢复。"
         if (this.restoreNeedsAttention) return "准备暂未完成，请处理当前问题后继续原任务，或取消本次恢复。"
-        return "准备通过后将自动切换并导入。当前仍可取消本次恢复，请勿重复提交。"
+        return "准备通过后将自动切换并导入，请勿重复提交。"
       }
       const names = { target_database: "目标数据库", original_instance: "原实例启动", dependencies: "依赖层", files: "文件", orm: "插件 ORM" }
       const states = { confirmed: "已确认", pending: "等待核验", unconfirmed: "结果未确认", not_applicable: "无需回退" }
@@ -681,6 +684,7 @@ export default {
   mounted() { document.addEventListener("visibilitychange", this.restoreVisibilityChanged); this.loadStatus() },
   beforeDestroy() { this.disposed = true; document.removeEventListener("visibilitychange", this.restoreVisibilityChanged); window.removeEventListener("zhenxun-auth-expired", this.onExpired); this.cancelReads(); for (const controller of this.requestControllers) controller.abort(); this.requestControllers.clear() },
   methods: {
+    retryLookup() { this.restoreMisses = 0; return this.resumeRestore() },
     formatBytes,
     cancelReads() { this.readSequence++; clearTimeout(this.restoreTimer); this.statusController?.abort(); this.initializing = false },
     restoreVisibilityChanged() {
@@ -688,29 +692,49 @@ export default {
       if (!document.hidden && !this.disposed && this.claimed) this.loadStatus(false)
     },
     async resumeRestore() {
+      if (!this.claimed || document.hidden || this.disposed || isBusinessNetworkFrozen()) return
       const operationId = sessionStorage.getItem("zhenxun_restore_operation")
-      if (!this.claimed || document.hidden || this.disposed) return
       const sequence = this.readSequence
       clearTimeout(this.restoreTimer)
+      if (operationId && operationId !== this.restoreTask.operation_id) {
+        this.restoreOffline = true
+        this.restoreTask = { state: "idle", operation_id: operationId }
+      }
+      const current = () => sequence === this.readSequence && this.claimed && !this.disposed && !document.hidden &&
+        !isBusinessNetworkFrozen() && operationId === sessionStorage.getItem("zhenxun_restore_operation")
       try {
-        const response = await this.getRequest(`${this.$root.prefix}/configure/backup/restore`, null, { ...this.setupHeaders, suppressErrorToast: true })
-        if (sequence !== this.readSequence || !this.claimed || this.disposed) return
-        if (response?.suc && response.data?.operation_id && (operationId === response.data.operation_id || restoreRunningStates.includes(response.data.state))) {
-          const id = response.data.operation_id
-          if (this.restoreTask.operation_id === id && this.restoreTask.revision > response.data.revision) return
-          sessionStorage.setItem("zhenxun_restore_operation", id)
-          this.restoreTask = response.data
-          if (this.restoreTaskRunning && response.data.state !== "recovery_required" && response.data.restart_info?.boot_id && (response.data.state !== "preparing" || response.data.preparation?.phase === "switching") && this.restoreHandoff !== id) {
-            this.restoreHandoff = id
-            this.restoreRestart(response.data.restart_info)
-          }
+        const task = await readRestoreTask(this, true, operationId)
+        if (!current()) return
+        const id = task.operation_id
+        this.restoreOffline = Boolean(task.unconfirmed)
+        if (task.unconfirmed) {
+          this.mode = "restore"
+          this.restoreMisses++
+        } else this.restoreMisses = 0
+        const stale = id && this.restoreTask.operation_id === id && this.restoreTask.revision > task.revision
+        if (!task.unconfirmed && !stale && (task.state === "recovery_required" || (id && (operationId === id || restoreRunningStates.includes(task.state))))) {
+          if (id) sessionStorage.setItem("zhenxun_restore_operation", id)
+          this.restoreTask = task
           this.restoreOperationId = id
           this.mode = "restore"
+          if (needsRestoreHandoff(task) && sessionStorage.getItem("zhenxun_restore_handoff") !== id) {
+            this.restoreRestart(task.restart_info)
+            return
+          }
         }
-      } catch {
-        if (sequence === this.readSequence && this.claimed) this.restoreError = "原任务状态暂不可确认，请稍后重试，不要重复提交。"
+      } catch (error) {
+        if (!current() || !operationId) return
+        if ([401, 403].includes(error.response?.status)) {
+          this.onExpired()
+          return
+        }
+        this.restoreOffline = true
+        if (this.restoreMisses || !this.restoreTaskRunning) this.restoreMisses++
+        this.mode = "restore"
       }
-      if (sequence === this.readSequence && this.claimed && !this.disposed && !document.hidden && this.restoreTaskRunning) this.restoreTimer = setTimeout(() => this.resumeRestore(), 2000)
+      if (!this.restoreLookup.paused && (this.restoreTaskRunning || this.restoreOffline)) {
+        this.restoreTimer = setTimeout(() => this.resumeRestore(), this.restoreOffline && !this.restoreMisses ? 5000 : 2000)
+      }
     },
     async loadStatus(loadDraft = true) {
       const sequence = ++this.readSequence
@@ -727,6 +751,11 @@ export default {
           return
         }
         if (this.serverState === "restart_pending") {
+          if (this.setupToken && sessionStorage.getItem("zhenxun_restore_operation")) {
+            this.claimed = true
+            await this.resumeRestore()
+            if (this.mode === "restore") return
+          }
           const receipt = window.sessionStorage.getItem(RESTART_RECEIPT_KEY)
           if (this.setupToken && receipt) {
             try { this.restartUrls = JSON.parse(window.sessionStorage.getItem(RESTART_TARGETS_KEY) || "[]") } catch (error) { this.restartUrls = [] }
@@ -946,7 +975,7 @@ export default {
     async openRestore() {
       this.mode = "restore"
       await this.resumeRestore()
-      if (this.restoreTaskRunning) return
+      if (this.restoreOffline || this.restoreTaskRunning) return
       this.lastRestoreError = ""
       try {
         const response = await this.getRequest(`${this.$root.prefix}/configure/backup/restore`, null, { ...this.setupHeaders, suppressErrorToast: true })
@@ -1001,7 +1030,7 @@ export default {
       } finally { if (generation === this.readSequence && !this.disposed) this.inspecting = false }
     },
     async cancelPreparation() {
-      if (this.retryingRestore || !this.claimed || !this.restoreTaskRunning || (this.restoreTask.cancel_requested && this.restoreTask.preparation?.phase !== "cleanup_pending")) return
+      if (this.restoreOffline || !canCancelRestore(this.restoreTask) || this.retryingRestore || !this.claimed || !this.restoreTaskRunning || (this.restoreTask.cancel_requested && this.restoreTask.preparation?.phase !== "cleanup_pending")) return
       this.retryingRestore = true
       const sequence = this.readSequence
       try {
@@ -1014,7 +1043,7 @@ export default {
       } finally { this.retryingRestore = false }
     },
     async retryPreparation(decision, indices) {
-      if (this.retryingRestore || !this.claimed || this.restoreTask.cancel_requested || !this.restoreTask.preparation?.retryable) return
+      if (this.restoreOffline || this.retryingRestore || !this.claimed || this.restoreTask.cancel_requested || !this.restoreTask.preparation?.retryable) return
       this.retryingRestore = true
       const sequence = this.readSequence
       try {
@@ -1032,14 +1061,20 @@ export default {
         }, { ...this.setupHeaders, suppressErrorToast: true })
         if (sequence !== this.readSequence || !this.claimed || this.disposed) return
         if (!response?.suc) throw new Error(response?.info || "无法继续准备")
+        sessionStorage.removeItem("zhenxun_restore_handoff")
         await this.resumeRestore()
       } catch (error) {
-        if (sequence === this.readSequence && this.claimed) this.restoreError = this.requestError(error, "重试失败")
+        if (sequence !== this.readSequence || !this.claimed) return
+        if (uncertainSubmission(error)) await this.resumeRestore()
+        else this.restoreError = this.requestError(error, "重试失败")
       } finally { this.retryingRestore = false }
     },
     restoreRestart(data) {
       this.serverState = "restart_pending"
+      clearTimeout(this.restoreTimer)
+      sessionStorage.setItem("zhenxun_restore_handoff", this.restoreOperationId)
       startRestartRecovery({
+        operationId: this.restoreOperationId, migrationKind: "restore",
         bootId: data.boot_id, accessUrls: data.access_urls, accessTargets: data.access_targets,
         preferredUrl: data.preferred_url, returnRoute: "/about?section=backup", setup: true, restoring: true,
         message: "候选已准备，正在自动切换。完成后请使用目标端管理员登录并查看恢复结果。",
@@ -1084,18 +1119,14 @@ export default {
           await this.resumeRestore()
           return
         }
-        this.serverState = "restart_pending"
-        startRestartRecovery({
-          bootId: data.boot_id,
-          accessUrls: data.access_urls,
-          accessTargets: data.access_targets,
-          preferredUrl: data.preferred_url,
-          returnRoute: "/about?section=backup", restoring: true,
-          message: `正在从备份恢复，完成后请使用目标端管理员账号 ${this.account.username} 登录，并在 更新与维护 → 备份与恢复 中查看恢复结果。`,
-          setup: true,
-        })
+        this.restoreRestart(data)
       } catch (error) {
-        if (generation === this.readSequence && this.claimed) this.restoreError = this.requestError(error, "恢复失败")
+        if (generation !== this.readSequence || !this.claimed) return
+        if (uncertainSubmission(error)) await this.resumeRestore()
+        else {
+          sessionStorage.removeItem("zhenxun_restore_operation")
+          this.restoreError = this.requestError(error, "恢复失败")
+        }
       } finally { if (generation === this.readSequence) this.restoring = false }
     },
     requestError(error, fallback) {

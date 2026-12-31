@@ -13,6 +13,7 @@ const remoteStates = {
 const recoveryReasons = {
   provider_changed: "服务商或接口地址已变更，或旧会话来源未知",
   output_filtered: "输出过滤后手动恢复可见历史",
+  interjection_yielded: "上轮主动插话让位后手动恢复可见历史",
   missing: "找不到原会话历史", unreadable: "原会话历史不可读", partial_create: "原会话未完整创建",
   preset_changed: "执行预设已变更", workspace_changed: "工作目录已变更",
   context_overflow: "原会话上下文已满", context_overflow_effect_unknown: "原会话上下文已满，操作结果未确认",
@@ -28,7 +29,11 @@ export function deliveryLabel(delivery) {
   return { sent: "全部送达", failed: "未送达", unknown: "结果未知", skipped: "已跳过发送", pending: "尚未结算" }[status] || status || "未记录"
 }
 
-export function deliveryDescription(delivery) {
+export function deliveryDescription(delivery, dsh) {
+  if (dsh?.submission === "not_submitted" && delivery.reply_kind === "failure" &&
+      delivery.status === "partial" && delivery.text && !delivery.uncertain && !delivery.effective_reply) {
+    return "仅送达系统提示，未发送模型回答"
+  }
   const label = deliveryLabel(delivery)
   if (!delivery.uncertain) return label
   return label + (delivery.status === "partial" ? "（其余结果未知，不自动补发）" : "（不自动补发）")
@@ -99,7 +104,7 @@ export function runFeedback(row) {
   const actual = details.actual_model || diagnostics.actual_model
   const request = details.model_request || diagnostics.model_request
   if (dsh.transport === "sdk") {
-    lines.push(`SDK 配置：${dsh.configured_provider || "自动选择"} / ${dsh.configured_model || "服务商默认"}（新会话）`)
+    lines.push(`SDK 配置：${dsh.configured_provider || "自动选择"} / ${dsh.configured_model || "服务商默认"}（默认模型）`)
   } else if (!Object.keys(dsh).length && (configured || actual || request)) {
     if (configured) lines.push("配置目标：" + configured)
     if (request?.target) {
@@ -109,13 +114,15 @@ export function runFeedback(row) {
     if (actual && actual !== request?.target) lines.push("最近成功线路：" + actual)
   }
   if (dsh.session_action === "paused") {
-    lines.push("会话已暂停：未完成启动或续接。请核对 DSH 连接、存档和上轮状态，再决定是否继续。")
+    lines.push(dsh.submission === "not_submitted"
+      ? "会话已暂停：本轮未提交给模型。请在 DSH 设置 → 会话绑定中核对状态。"
+      : "会话已暂停：未完成启动或续接。请核对 DSH 连接、存档和上轮状态，再决定是否继续。")
   } else if (!dsh.recovered && dsh.session_action === "resume") {
     lines.push("会话：已续接原绑定，未新建。")
   } else if (!dsh.recovered && dsh.session_action === "new") {
     lines.push(dsh.submission === "accepted" ? "会话：已启用新绑定。" : "会话：新绑定尚未确认首条输入。")
   }
-  if (!dsh.route && dsh.model?.model) {
+  if (!dsh.route && dsh.model?.model && dsh.submission !== "not_submitted") {
     lines.push("执行端选定模型：" + [dsh.model.provider, dsh.model.model].filter(Boolean).join(" / "))
   }
   if (dsh.route) {
@@ -124,12 +131,13 @@ export function runFeedback(row) {
     const result = { completed: "模型请求完成", error: "模型请求失败", cancelled: "已取消" }[dsh.result]
     if (dsh.retries_used) parts.push(`本轮重试 ${dsh.retries_used} 次` + (dsh.retry_code ? `（${dsh.retry_code}）` : ""))
     if (result) parts.push(result)
-    lines.push((dsh.session_action === "paused" ? "执行端线路：" : "实际线路：") + parts.filter(Boolean).join(" · "))
+    lines.push((dsh.session_action === "paused" || dsh.submission === "not_submitted" ? "执行端线路：" : "实际线路：") + parts.filter(Boolean).join(" · "))
     if (dsh.route_change && dsh.recovered !== "provider_changed") {
       lines.push(dsh.route_change === "source_unknown" ? "旧会话未记录原服务商。" : "服务商或接口地址已变更。")
     }
     if (dsh.model_changed) lines.push("恢复会话时，实际模型已与原记录不同。")
   }
+  if (dsh.key_reselected) lines.push("已调整密钥优先级，下轮优先使用同一服务商的其他可用密钥。")
   const outcome = details.outcome || row.outcome || row.status
   const reason = stopReasons[details.stop_reason || diagnostics.stop_reason] || interruptions[details.interruption]
   const cancelled = /^CancelledError\b/.test(row.error || "")
@@ -154,6 +162,10 @@ export function runFeedback(row) {
     lines.push(`工具：已确认完成 ${completed} 次调用，停止不会撤销已完成的操作。`)
   }
   const evidence = details.delivery || diagnostics
+  const yielded = evidence.interjection?.yield_reason
+  if (yielded && evidence.status === "skipped" && evidence.attempted === false) {
+    lines.push(yielded === "answered" ? "主动插话已让位给定向对话，未发送，不补发。" : "主动插话已让位，未发送，不补发。")
+  }
   const unknownTool = evidence.tool_uncertain ?? (evidence.operation_uncertain && !incomplete)
   if (unknownTool || tools.some(tool => tool.status === "unknown")) {
     lines.push("外部操作：结果待核验，不自动重试。请先核对执行记录，避免重复操作。")

@@ -135,6 +135,8 @@ axios.interceptors.response.use(
       }
     } else if (suppressToast) {
       return Promise.reject(error)
+    } else if (status === 409 && data?.message === "startup_in_progress") {
+      showErrorOnce(data.info || "启动尚未完成，请查看运行状态与迁移任务。")
     } else if (status === 403) {
       showErrorOnce(detail || "当前来源或账户无权执行此操作。")
     } else if (status === 404) {

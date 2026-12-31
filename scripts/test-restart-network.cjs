@@ -22,10 +22,11 @@ function harness() {
   const timers = new Map()
   const intervals = new Map()
   let timerId = 0
-  const calls = { requests: [], fetches: [], sockets: [], messages: [], tokens: [], expired: 0, reloads: 0 }
+  const calls = { exp: Math.floor(Date.now() / 1000) + 300, requests: [], fetches: [], sockets: [], messages: [], tokens: [], expired: 0, reloads: 0 }
   const storageApi = { getItem: key => storage.get(key) || null,
     setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }
   const window = {
+    matchMedia: () => ({ matches: false }),
     location: { origin: "https://localhost:8443", protocol: "https:", hash: "", reload: () => calls.reloads++ },
     sessionStorage: storageApi,
     setTimeout: fn => { timers.set(++timerId, fn); return timerId },
@@ -56,17 +57,17 @@ function harness() {
   messageApi.closeAll = () => {}
   const mocks = {
     axios, "element-ui": { Message: messageApi, Notification: messageApi },
-    "@/utils/auth-token": { getAuthToken: () => "Bearer fixture", setAuthToken: token => calls.tokens.push(token), clearAuthToken() {} },
-    "@/utils/auth-session": { handleAuthenticationExpired: () => calls.expired++, isLocalAuthRecoveryRequest: () => false },
+    "@/utils/auth-token": { getAuthToken: () => "Bearer fixture", hasValidAuthToken: () => true, decodeJwtPayload: () => ({ exp: calls.exp }), setAuthToken: token => calls.tokens.push(token), clearAuthToken() {} },
+    "@/utils/auth-session": { isAuthenticationExpired: () => false, handleAuthenticationExpired: () => calls.expired++, isLocalAuthRecoveryRequest: () => false },
     "@/utils/dirty-state": { clearAllDirtyStates() {}, hasDirtyState: () => false },
     "@/main": { $store: { state: {} } },
   }
   for (const name of ["components/account/AccountSecurityDialog", "components/system/NetworkStatus",
     "components/common/BotRequiredState", "components/store/PluginOperationDialog", "assets/image/logo.png",
     "utils/event-bus", "utils/utils"]) mocks[`@/${name}`] = {}
-  const context = { window, localStorage: storageApi, sessionStorage: storageApi, URL, AbortController, WebSocket,
+  const context = { window, localStorage: storageApi, sessionStorage: storageApi, URL, URLSearchParams, AbortController, WebSocket,
     console: { log() {}, debug() {} }, process: { env: { VUE_APP_WEBUI_REVISION: "fixture" } },
-    document: { getElementsByClassName: () => [] },
+    document: { hidden: false, addEventListener: window.addEventListener, removeEventListener: window.removeEventListener, getElementsByClassName: () => [] },
     CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail } },
     setTimeout: window.setTimeout, clearTimeout: window.clearTimeout, setInterval: window.setInterval, clearInterval: window.clearInterval,
     fetch: (url, options) => { const pending = deferred(); calls.fetches.push({ url, options, ...pending }); return pending.promise },
@@ -188,22 +189,25 @@ test("completed Axios requests are released from freeze tracking", async () => {
   assert.equal(request.config.signal.aborted, false)
 })
 
-test("activity trailing renewal is cleared and recovery clicks cannot renew", async () => {
+test("activity cannot renew credentials and expiry remains active during recovery", async () => {
   const h = harness()
   h.load("src/utils/api.js")
   h.load("src/utils/session-activity.js").startSessionActivity()
   h.window.dispatchEvent({ type: "pointerdown" })
   await flush()
-  assert.equal(h.calls.requests.length, 1)
+  assert.equal(h.calls.requests.length, 0)
   assert.equal(h.timers.size, 1)
+  const expiry = [...h.timers.keys()]
   h.gate.freezeBusinessNetwork()
-  assert.equal(h.timers.size, 0)
   for (const type of ["pointerdown", "touchstart", "keydown"]) h.window.dispatchEvent({ type })
+  assert.deepEqual([...h.timers.keys()], expiry)
+  assert.equal(h.calls.expired, 0)
+  h.calls.exp = 1
   h.runTimers()
   await flush()
-  assert.equal(h.calls.requests.length, 1)
+  assert.equal(h.calls.requests.length, 0)
   assert.equal(h.calls.tokens.length, 0)
-  assert.equal(h.calls.expired, 0)
+  assert.equal(h.calls.expired, 1)
 })
 
 test("revision polling aborts on freeze and stale manifests cannot reload", async () => {
@@ -273,11 +277,12 @@ test("Home cancels its scheduled poll and cannot reschedule a stale in-flight po
   await instance.loadRestartStatus()
   assert.equal(requests, 0)
   h.gate.resumeBusinessNetwork()
-  assert.equal(requests, 2)
+  assert.equal(requests, 1) // restart status is read only after startup returns
   h.gate.freezeBusinessNetwork()
   pending.resolve({ suc: true, data: { state: "failed", launcher_managed: true } })
   await flush()
   assert.equal(h.timers.size, 0)
+  assert.equal(requests, 1)
   assert.equal(instance.startupStatus.state, "warmup_ready")
   stop()
 })
@@ -298,5 +303,7 @@ test("persisted recovery freezes business startup before mounted hooks", async (
   for (const channel of ["status", "log", "chat"]) h.load(`src/utils/websocket/${channel}-websocket.js`).default.initWebSocket(() => {})
   await assert.rejects(api.getRequest("/startup"), h.axios.isCancel)
   assert.equal(h.calls.requests.length + h.calls.fetches.length + h.calls.sockets.length, 0)
+  assert.equal(h.timers.size, 1)
+  h.load("src/utils/session-activity.js").stopSessionActivity()
   assert.equal(h.timers.size + h.intervals.size, 0)
 })

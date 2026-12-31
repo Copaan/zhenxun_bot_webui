@@ -7,14 +7,19 @@
         <span>{{ index < current ? '✓' : index + 1 }}</span>{{ step.label }}
       </li>
     </ol>
-    <div v-if="progress" class="item-progress">
-      {{ progress.item }}
-      <span v-if="progress.stage === 'importing'"> · {{ progress.rows }} 行</span>
-      <template v-if="progress.total">
-        <span>{{ progress.index }} / {{ progress.total }}</span>
-        <progress :max="progress.total" :value="progress.index" aria-label="当前阶段处理进度" />
-      </template>
+    <div v-if="active || elapsed" class="item-progress">
+      <div v-if="progress && (progress.item || progress.count)" class="work-line">
+        <strong>{{ progress.item }}</strong><span>{{ progress.count }}</span>
+      </div>
+      <progress v-if="progress && progress.total" :max="progress.total" :value="progress.value" aria-label="当前项目处理进度" />
+      <div class="work-line timing">
+        <span v-if="elapsed">{{ offline ? "上次查询时耗时" : "总耗时" }} {{ elapsed }}</span>
+        <span v-if="active && recent && !offline">最近进展 {{ recent }}前</span>
+      </div>
+      <p v-if="notice" role="status" class="notice">{{ notice }}</p>
+      <p v-for="warning in (prep.checks || {}).warnings || []" :key="warning" class="notice">{{ warning }}</p>
     </div>
+    <template v-if="!readonly">
     <div v-if="issue" class="issue" role="status">
       <strong>{{ kinds[issue.kind] }} · {{ issue.name }}</strong>
       <p>{{ issue.reason }}</p>
@@ -78,26 +83,40 @@
         {{ cleanup ? '重试候选清理' : task.cancel_requested ? '等待安全中止' : task.kind === 'switch' ? '中止切换' : '中止恢复' }}
       </el-button>
     </div>
+    </template>
   </div>
 </template>
 
 <script>
+import { canCancelRestore, migrationDuration, migrationMetric, restoreRunningStates } from "@/utils/migrationRestore"
+
 const kinds = { resources: "资源文件", data: "插件数据文件", plugin: "商店插件", requirement: "依赖项" }
 const pageSize = 30
-const steps = [
+const snapshotStep = { label: "停写快照", states: ["switching", "pending", "snapshot_ready"] }
+const finalSteps = [
+  { label: "导入数据", states: ["importing", "awaiting_orm"] },
+  { label: "启动验证", states: ["verifying", "committing"] },
+]
+const switchSteps = [
+  { label: "检查数据库", states: ["checking", "files", "database", "rechecking"] },
+  snapshotStep,
+  { label: "切换配置", states: ["applying"] },
+  ...finalSteps,
+]
+const restoreSteps = [
   { label: "校验解压", states: ["checking", "waiting_credentials", "extracting", "validating"] },
   { label: "检查文件", states: ["files"] },
   { label: "准备依赖", states: ["dependencies", "building"] },
   { label: "切换复核", states: ["database", "orm_check", "waiting_confirmation", "rechecking"] },
-  { label: "应用文件", states: ["switching", "pending", "snapshot_ready", "applying"] },
-  { label: "导入数据", states: ["importing", "awaiting_orm"] },
-  { label: "启动验证", states: ["verifying", "committing"] },
+  snapshotStep,
+  { label: "应用文件", states: ["applying"] },
+  ...finalSteps,
 ]
 
 export default {
   name: "RestoreProgress",
-  props: { task: { type: Object, required: true }, busy: Boolean, allowSupplement: Boolean },
-  data: () => ({ kinds, steps, selected: [], page: 0 }),
+  props: { task: { type: Object, required: true }, busy: Boolean, allowSupplement: Boolean, readonly: Boolean, offline: Boolean },
+  data: () => ({ kinds, selected: [], page: 0 }),
   watch: {
     selectionKey() { this.selected = []; this.page = 0 },
   },
@@ -129,19 +148,27 @@ export default {
     pageItems() { return this.items.slice(this.offset, this.offset + pageSize) },
     finished() { return ["done", "done_partial"].includes(this.task.state) },
     supplementTables() { return (this.task.included_tables || []).filter(name => !this.task.excluded_tables?.includes(name)) },
+    steps() { return this.task.kind === "switch" ? switchSteps : restoreSteps },
     current() {
-      if (this.task.kind === "switch") return -1
-      if (this.finished) return steps.length
+      if (this.finished) return this.steps.length
       const phase = this.prep.step || this.prep.phase || this.task.state
-      return steps.findIndex(step => step.states.includes(phase))
+      return this.steps.findIndex(step => step.states.includes(phase))
     },
-    progress() {
-      const p = this.task.progress
-      return p?.item && [this.task.state, this.prep.phase].includes(p.stage) ? p : null
+    active() { return restoreRunningStates.includes(this.task.state) && this.task.state !== "recovery_required" },
+    progress() { return migrationMetric(this.task) },
+    elapsed() { return migrationDuration(this.task.created_at, this.active ? this.task.observed_at : this.task.updated_at) },
+    recent() { return migrationDuration(this.task.last_progress_at, this.task.observed_at) },
+    notice() {
+      if (!this.active || this.offline || this.prep.retryable) return ""
+      if (this.task.cancel_requested) return "已请求中止，等待当前操作安全结束。"
+      if (!this.task.idle_level) return ""
+      const label = this.task.idle_level >= 2 ? "疑似停滞" : "暂未收到新进展"
+      const protectedStep = this.task.state === "committing" || this.task.progress?.protected
+      return label + (protectedStep ? "，等待安全结束。请勿强制关闭。" : "，仍在核对任务状态，请勿重复提交。")
     },
     cleanup() { return this.prep.phase === "cleanup_pending" },
     canRetry() { return this.prep.retryable },
-    canCancel() { return ["preparing", "pending", "snapshot_ready", "applying", "awaiting_orm", "importing", "verifying"].includes(this.task.state) && !this.task.commit_decision },
+    canCancel() { return canCancelRestore(this.task) },
     locked() { return this.busy || this.task.cancel_requested },
     summary() {
       const files = Object.values(this.task.file_counts || {}).reduce((a, b) => a + b, 0)
@@ -183,6 +210,12 @@ export default {
 .stages [aria-current] { color:var(--primary-color); font-weight:600; }
 .stages [aria-current] span { border-color:currentColor; }
 .item-progress,.issue,.summary { margin-top:12px; }
+.item-progress { line-height:1.65; padding:12px 16px; background:var(--bg-color-hover); border-radius:var(--radius-control); }
+.work-line { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; }
+.work-line > * { min-width:0; }
+.timing { color:var(--text-color-secondary); font-size:.8125rem; }
+.work-line + .timing, progress + .timing { margin-top:6px; }
+.notice { color:var(--warning-color); margin:6px 0 0; }
 .item-progress span { font-variant-numeric:tabular-nums; }
 progress { display:block; width:100%; height:10px; margin-top:4px; accent-color:var(--primary-color); }
 .issue { padding:12px; border-radius:var(--radius-control); background:var(--palette-paper); }

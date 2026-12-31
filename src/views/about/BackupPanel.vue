@@ -7,13 +7,17 @@
       </div>
       <div class="backup-heading-actions">
         <el-button icon="el-icon-refresh" size="small" :loading="loading" @click="refresh">刷新</el-button>
-        <el-button icon="el-icon-upload2" size="small" :loading="uploading !== null" @click="$refs.upload.click()">上传备份</el-button>
+        <el-button icon="el-icon-upload2" size="small" :disabled="recovering" :loading="uploading !== null" @click="$refs.upload.click()">上传备份</el-button>
         <el-button icon="el-icon-coin" size="small" :disabled="restoring || !launcherManaged" :title="launcherManaged ? '' : manualRestartHint" @click="switching = true">切换数据库</el-button>
-        <el-button type="primary" icon="el-icon-download" size="small" :disabled="running" @click="openExport">导出备份</el-button>
+        <el-button type="primary" icon="el-icon-download" size="small" :disabled="running || recovering" @click="openExport">导出备份</el-button>
         <input ref="upload" type="file" accept=".zx" hidden @change="upload">
       </div>
     </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <div v-if="restoreOffline" class="backup-progress" role="status">
+      <el-alert :title="restoreLookup.hint" type="warning" :closable="false" show-icon />
+      <el-button v-if="restoreLookup.paused" size="small" icon="el-icon-refresh" @click="retryLookup">重新查询原任务</el-button>
+    </div>
     <el-progress v-if="uploading !== null" class="backup-upload" :percentage="uploading" />
     <div v-if="restore.state !== 'idle'" :class="['backup-restore', `is-${restoreView.type}`]">
       <div role="status">
@@ -24,12 +28,18 @@
       <div v-if="restore.state === 'preparing' && restore.preparation" class="preparation-status">
         <p v-for="note in (restore.preparation.checks || {}).deferred || []" :key="note">切换时核验：{{ note }}</p>
       </div>
-      <restore-progress :task="restore" :busy="retrying || canceling" :allow-supplement="launcherManaged === true"
+      <restore-recovery v-if="recovering && !restoreOffline" :key="restore.operation_id + ':' + restore.revision" :task="restore"
+        @submitted="trackRestore" @refresh="refresh" />
+      <restore-progress v-else-if="!recovering" :task="restore" :offline="restoreOffline" :busy="retrying || canceling || restoreOffline" :allow-supplement="launcherManaged === true"
         @resume="retryPreparation" @cancel="cancelRestore" @supplement="supplement" />
       <el-button v-if="!restoring" :disabled="retrying" size="mini" @click="dismiss">清除状态</el-button>
     </div>
     <div v-if="running" class="backup-progress" role="status">
-      <span>{{ status.stage === "files" ? "正在打包文件" : "正在导出数据库" }}</span>
+      <span v-if="status.stage === 'files'">
+        {{ status.table ? "正在打包数据库 · " + status.table : "正在打包文件" }}
+        <template v-if="status.total"> · {{ formatBytes(status.done) }} / {{ formatBytes(status.total) }}</template>
+      </span>
+      <span v-else>正在导出数据库</span>
       <el-progress v-if="status.stage === 'files' && status.total" :percentage="percent" />
       <span v-else-if="status.table">正在导出 {{ status.table }}（{{ status.done }} 行）</span>
     </div>
@@ -51,8 +61,8 @@
       <span>{{ formatTime(item.created_at) }} · {{ formatBytes(item.size) }}</span>
       <div class="backup-item-actions">
         <el-button size="mini" icon="el-icon-refresh-left" :disabled="restoring || !launcherManaged" :title="launcherManaged ? '' : manualRestartHint" @click="restoreItem = item">恢复</el-button>
-        <el-button size="mini" icon="el-icon-download" :loading="downloading === item.name" @click="download(item)">下载</el-button>
-        <el-button size="mini" icon="el-icon-delete" type="danger" plain @click="remove(item)">删除</el-button>
+        <el-button size="mini" icon="el-icon-download" :disabled="recovering" :loading="downloading === item.name" @click="download(item)">下载</el-button>
+        <el-button size="mini" icon="el-icon-delete" type="danger" plain :disabled="recovering" @click="remove(item)">删除</el-button>
       </div>
     </article>
 
@@ -110,8 +120,8 @@
         <el-button type="primary" :disabled="!scan || scanning" :loading="starting" @click="startExport">开始导出</el-button>
       </span>
     </el-dialog>
-    <backup-restore-dialog :visible="Boolean(restoreItem)" :item="restoreItem" :labels="categoryLabels" @close="restoreItem = null" @submitted="restarted($event, '正在从备份恢复，完成后自动返回。')" />
-    <backup-switch-dialog :visible="switching" @close="switching = false" @submitted="restarted($event, '正在切换数据库，完成后自动返回。')" />
+    <backup-restore-dialog :visible="Boolean(restoreItem)" :item="restoreItem" :labels="categoryLabels" @close="restoreItem = null" @uncertain="resumeSubmission" @submitted="restarted($event, '正在从备份恢复，完成后自动返回。')" />
+    <backup-switch-dialog :visible="switching" @close="switching = false" @uncertain="resumeSubmission" @submitted="restarted($event, '正在切换数据库，完成后自动返回。')" />
   </section>
 </template>
 
@@ -125,12 +135,13 @@ import { reasonLabels, reasonText } from "@/utils/plugin-operation"
 import { startRestartRecovery } from "@/utils/restart-recovery"
 import { formatBytes } from "@/utils/utils"
 import RestoreProgress from "@/components/system/RestoreProgress.vue"
+import RestoreRecovery from "./RestoreRecovery.vue"
 import { newOperationId } from "@/utils/plugin-operation"
-import { restoreRetryPayload, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase } from "@/utils/migrationRestore"
+import { isBusinessNetworkFrozen } from "@/utils/restart-network"
+import { canCancelRestore, migrationPhase, needsRestoreHandoff, restoreLookupLimit, restoreLookupStatus, readRestoreTask, restoreRunningStates, uncertainSubmission, restoreRetryPayload, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase } from "@/utils/migrationRestore"
 import BackupRestoreDialog from "./BackupRestoreDialog.vue"
 import BackupSwitchDialog from "./BackupSwitchDialog.vue"
 
-const RESTORING = ["preparing", "pending", "snapshot_ready", "applying", "awaiting_orm", "importing", "verifying", "committing", "failed_import", "rollback_import", "rollback_target", "rollback_verifying"]
 const DEPENDENCY_KINDS = {
   nonebot_plugin: "NoneBot 商店插件",
   manual: "手动依赖",
@@ -142,7 +153,7 @@ const DEPENDENCY_KINDS = {
 
 export default {
   name: "BackupPanel",
-  components: { RestoreProgress, BackupRestoreDialog, BackupSwitchDialog },
+  components: { RestoreProgress, RestoreRecovery, BackupRestoreDialog, BackupSwitchDialog },
   props: { launcherManaged: { type: Boolean, default: null } },
   data() {
     return {
@@ -164,13 +175,14 @@ export default {
       uploading: null,
       restore: { state: "idle" },
       restoreTimer: null,
-      canceling: false, retrying: false, restartHandoff: "",
+      canceling: false, retrying: false, restoreOffline: false, restoreMisses: 0,
       restoreItem: null,
       switching: false,
       categoryLabels: { configuration: "配置", data: "插件数据", plugins: "插件代码", resources: "资源文件" },
     }
   },
   computed: {
+    restoreLookup() { return restoreLookupStatus(this.restoreMisses) },
     filteredItems() {
       const keyword = this.search.trim().toLowerCase()
       return keyword ? this.items.filter(item => item.name.toLowerCase().includes(keyword)) : this.items
@@ -182,7 +194,8 @@ export default {
     },
     running() { return this.status.state === "running" },
     percent() { return Math.min(100, Math.floor((this.status.done / this.status.total) * 100)) },
-    restoring() { return RESTORING.includes(this.restore.state) },
+    recovering() { return this.restore.state === "recovery_required" },
+    restoring() { return this.restoreOffline || restoreRunningStates.includes(this.restore.state) },
     allExtras() {
       return (this.scan?.dependencies || []).map(item => item.name)
     },
@@ -199,8 +212,8 @@ export default {
       const report = this.restore.dependencies || {}
       const layer = report.layer || {}
       const notes = []
+      if (this.restore.recovery_archive) notes.push({ type: "info", text: "冲突配置已另存，请妥善保管：" + this.restore.recovery_archive })
       if (this.restore.historical_result) notes.push({ type: "warning", text: "这是历史记录，不代表已通过当前版本的迁移验证。" })
-      if (this.restoring && this.restore.cancel_requested) notes.push({ type: "info", text: "已收到取消请求，将在安全点完成处理；不会强制中断写入。" })
       if (this.restore.cleanup_error) notes.push({ type: "warning", text: "已确认的结果保持不变，临时材料待清理：" + this.restore.cleanup_error })
       const rollbackLabels = { target_database: "目标数据库", original_instance: "原实例启动", dependencies: "依赖层", files: "文件", orm: "插件 ORM" }
       const rollbackStates = { confirmed: "已确认", pending: "等待核验", unconfirmed: "结果未确认", not_applicable: "无需回退" }
@@ -234,6 +247,8 @@ export default {
       return `依赖无法安装：${reasonLabels[restore.error_code]}${restore.error_detail ? `（${restore.error_detail}）` : ""}`
     },
     restoreWorking() {
+      if (this.restoreOffline) return false
+      if (this.recovering) return Boolean(this.restore.recovery_pending)
       if (!this.restoring || ["awaiting_orm", "recovery_required"].includes(this.restore.state)) return false
       return this.restore.state !== "preparing" || !["waiting_decision", "blocked", "interrupted", "waiting_confirmation", "waiting_credentials", "cleanup_pending"].includes(this.restore.preparation?.phase)
     },
@@ -253,15 +268,17 @@ export default {
         committing: { type: "info", title: "验证通过，正在结算提交", detail: "中断后继续结算，不会重复导入" },
         rollback_verifying: { type: "warning", title: "正在验证回滚后的原实例" },
         rollback_target: { type: "warning", title: "正在回退目标数据库", detail: "仅撤销本任务变化，保留原有表和无关数据" },
-        recovery_required: { type: "error", title: "结果待核验，未报告成功或已回滚", detail: restore.rollback_error || restore.error },
+        recovery_required: restore.recovery_pending
+          ? { type: "info", title: "已提交回滚，等待重启核验", detail: "连接可能短暂中断，页面将自动续查。请勿重复提交。" }
+          : { type: "error", title: "迁移结果待核验", detail: "业务已暂停。请保留原备份和任务目录，先检查回滚条件。" },
         done_partial: { type: "warning", title: restore.supplement_of ? "本轮补充完成，仍有未恢复项" : "已完成经确认的部分恢复",
           detail: restore.remaining?.length ? `来自 ${restore.name} · ${restore.remaining.length} 项可再次预检，请保留原备份。` : "未恢复内容见明细" },
         canceled: { type: "info", title: "任务已取消" },
-        pending: { type: "info", title: `正在准备${action}`, detail: "候选已准备，正在停写排空并保存最终快照" },
+        pending: { type: "info", title: migrationPhase(restore), detail: "候选已准备，正在停写排空并保存最终快照" },
         importing: { type: "info", title: `正在${action}：导入数据` },
         failed_import: { type: "warning", title: "导入失败，正在回滚", detail: restore.error },
         rollback_import: { type: "warning", title: "导入失败，正在回滚", detail: restore.error },
-        done: { type: incomplete ? "warning" : "success", title: incomplete ? `${action}完成，但有部分内容未生效` : `${action}完成`, detail: restore.kind === "switch" ? `已切换到 ${restore.db_url}` : `来自 ${restore.name}` },
+        done: { type: incomplete ? "warning" : "success", title: incomplete ? `${action}完成，但有部分内容未生效` : `${action}完成`, detail: restore.kind === "switch" ? "已通过新数据库的启动验证" : `来自 ${restore.name}` },
         failed: { type: "error", title: `${action}未执行`, detail: `${this.restoreError}。没有做任何改动。` },
         rolled_back: { type: "warning", title: `${action}失败，已回滚到之前的状态`, detail: restore.error },
         rollback_failed: { type: "error", title: `${action}失败，回滚也失败了`, detail: `导入错误：${restore.error}；回滚错误：${restore.rollback_error}。请检查数据库后手动处理。` },
@@ -271,6 +288,7 @@ export default {
   mounted() { this.requestGeneration = 0; window.addEventListener("zhenxun-auth-expired", this.stopReads); document.addEventListener("visibilitychange", this.visibilityChanged); this.refresh() },
   beforeDestroy() { this.requestGeneration += 1; this.disposed = true; window.removeEventListener("zhenxun-auth-expired", this.stopReads); document.removeEventListener("visibilitychange", this.visibilityChanged); clearTimeout(this.timer); clearTimeout(this.restoreTimer) },
   methods: {
+    retryLookup() { this.restoreMisses = 0; return this.refresh() },
     stopReads() {
       this.requestGeneration += 1
       clearTimeout(this.timer); clearTimeout(this.restoreTimer)
@@ -285,25 +303,42 @@ export default {
     api(path) { return `${this.$root.prefix}/backup${path}` },
     formatTime(value) { return new Date(value).toLocaleString() },
     async refresh() {
-      if (this.disposed || document.hidden || isAuthenticationExpired()) return
+      if (this.disposed || document.hidden || isAuthenticationExpired() || isBusinessNetworkFrozen()) return
       const generation = ++this.requestGeneration
+      clearTimeout(this.restoreTimer)
       this.loading = true; this.error = ""
+      let taskRead = false
+      const id = sessionStorage.getItem("zhenxun_restore_operation")
       try {
-        const [list, status, restore] = await Promise.all([
+        if (id && id !== this.restore.operation_id) this.restoreOffline = true
+        const restore = await readRestoreTask(this, false, id)
+        if (this.disposed || generation !== this.requestGeneration || id !== sessionStorage.getItem("zhenxun_restore_operation")) return
+        taskRead = true
+        this.trackRestore(restore)
+        if (isBusinessNetworkFrozen()) return
+        const [list, status] = await Promise.all([
           this.getRequest(this.api("/list")),
           this.getRequest(this.api("/export")),
-          this.getRequest(this.api("/restore")),
         ])
         if (this.disposed || generation !== this.requestGeneration) return
         if (!list?.suc) throw new Error(list?.info)
         this.items = list.data
         this.track(status?.data)
-        this.trackRestore(restore?.data)
-      } catch (error) { if (!this.disposed && generation === this.requestGeneration) this.error = error.message || "备份列表读取失败" }
+      } catch (error) {
+        if (!this.disposed && generation === this.requestGeneration) {
+          if (isBusinessNetworkFrozen()) return
+          if (!taskRead && id && ![401, 403].includes(error.response?.status)) {
+            if (id === sessionStorage.getItem("zhenxun_restore_operation")) this.waitForRestore(id)
+          } else {
+            if (!taskRead && id) this.restoreMisses = restoreLookupLimit
+            this.error = apiErrorDetail(error, taskRead ? "备份列表读取失败" : "迁移状态读取失败")
+          }
+        }
+      }
       finally { if (!this.disposed && generation === this.requestGeneration) this.loading = false }
     },
     track(status) {
-      if (this.disposed || document.hidden || isAuthenticationExpired()) return
+      if (this.disposed || document.hidden || isAuthenticationExpired() || isBusinessNetworkFrozen()) return
       const generation = this.requestGeneration
       const wasRunning = this.running
       this.status = status || { state: "idle" }
@@ -318,22 +353,61 @@ export default {
         this.refresh()
       }
     },
-    trackRestore(restore) {
-      if (this.disposed || document.hidden || isAuthenticationExpired()) return
-      if (restore?.operation_id && restore.operation_id === this.restore.operation_id && restore.revision < this.restore.revision) return
-      this.restore = restore || { state: "idle" }
-      if (restore?.operation_id) sessionStorage.setItem("zhenxun_restore_operation", restore.operation_id)
+    resumeSubmission(operationId) {
+      this.restoreItem = null
+      this.switching = false
+      sessionStorage.setItem("zhenxun_restore_operation", operationId)
+      this.restoreOffline = true
+      this.retryLookup()
+    },
+    waitForRestore(id, missing = false) {
+      this.restoreOffline = true
+      if (id !== this.restore.operation_id) this.restore = { state: "idle", operation_id: id }
+      if (missing || this.restoreMisses || this.restore.state === "idle") this.restoreMisses++
       clearTimeout(this.restoreTimer)
-      if (!this.restoring) return
-      if (restore.restart_info?.boot_id && (restore.state !== "preparing" || restore.preparation?.phase === "switching") && this.restartHandoff !== restore.operation_id) {
-        this.restartHandoff = restore.operation_id
-        this.handoff(restore.restart_info, "正在自动切换，完成后返回迁移结果。")
+      if (!this.restoreLookup.paused) this.pollRestore()
+    },
+    trackRestore(restore) {
+      if (this.disposed || document.hidden || isAuthenticationExpired() || isBusinessNetworkFrozen()) return
+      if (restore?.unconfirmed) return this.waitForRestore(restore.operation_id, true)
+      if (restore?.operation_id && restore.operation_id === this.restore.operation_id && restore.revision < this.restore.revision) return this.pollRestore()
+      this.restoreMisses = 0
+      this.restoreOffline = false
+      this.restore = restore || { state: "idle" }
+      clearTimeout(this.restoreTimer)
+      if (!this.restoring) {
+        sessionStorage.removeItem("zhenxun_restore_operation")
+        return
       }
+      if (restore.operation_id) sessionStorage.setItem("zhenxun_restore_operation", restore.operation_id)
+      if (this.recovering && !restore.recovery_pending) return
+      if (needsRestoreHandoff(restore) && sessionStorage.getItem("zhenxun_restore_handoff") !== restore.operation_id) {
+        this.handoff(restore.restart_info, "正在自动切换，完成后返回迁移结果。")
+        return
+      }
+      this.pollRestore()
+    },
+    pollRestore() {
       const generation = this.requestGeneration
+      const id = this.restore.operation_id
+      clearTimeout(this.restoreTimer)
       this.restoreTimer = setTimeout(async () => {
-        const response = await this.getRequest(this.api("/restore"), { operation_id: this.restore.operation_id || undefined }, { suppressErrorToast: true }).catch(() => null)
-        if (!this.disposed && generation === this.requestGeneration && !isAuthenticationExpired()) this.trackRestore(response?.suc ? response.data : this.restore)
-      }, 2000)
+        const task = await readRestoreTask(this, false, id).catch(error => {
+          if ([401, 403].includes(error.response?.status)) return { denied: true }
+          return null
+        })
+        if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired() || isBusinessNetworkFrozen()) return
+        if (this.restore.operation_id !== id || (id && sessionStorage.getItem("zhenxun_restore_operation") !== id)) return
+        if (task?.denied) {
+          this.restoreMisses = restoreLookupLimit
+          this.restoreOffline = true
+          this.error = "无权读取迁移状态，请重新登录后刷新。"
+          return
+        }
+        if (!task) return this.waitForRestore(id)
+        if (this.restore.recovery_pending) this.error = ""
+        this.trackRestore(task)
+      }, this.restoreOffline && !this.restoreMisses ? 5000 : 2000)
     },
     supplement(indices) {
       if (!this.launcherManaged || this.restoring || !indices?.length) return
@@ -346,7 +420,7 @@ export default {
       return this.submitPreparation("/restore", restoreRetryPayload(this.restore, decision, indices), this.restore.preparation.password_required)
     },
     async submitPreparation(path, payload, passwordRequired) {
-      if (this.retrying || this.canceling || isAuthenticationExpired()) return
+      if (this.restoreOffline || this.retrying || this.canceling || isAuthenticationExpired()) return
       const generation = this.requestGeneration
       this.error = ""
       this.retrying = true
@@ -359,18 +433,25 @@ export default {
           } catch { return }
         }
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
+        sessionStorage.setItem("zhenxun_restore_operation", payload.operation_id)
         const response = await this.postRequest(this.api(path), {
           ...payload, password,
         }, { suppressErrorToast: true })
         if (this.disposed || generation !== this.requestGeneration || isAuthenticationExpired()) return
         if (!response?.suc) throw new Error(response?.info || "准备未能继续")
+        sessionStorage.removeItem("zhenxun_restore_handoff")
         this.trackRestore(response.data.restore)
       } catch (error) {
-        if (!this.disposed && generation === this.requestGeneration) this.error = error.message || "重试失败，请查询原任务"
+        if (this.disposed || generation !== this.requestGeneration) return
+        if (uncertainSubmission(error)) this.resumeSubmission(payload.operation_id)
+        else {
+          if (path === "/supplement") sessionStorage.removeItem("zhenxun_restore_operation")
+          this.error = error.message || "重试失败，请查询原任务"
+        }
       } finally { this.retrying = false }
     },
     async cancelRestore() {
-      if (this.canceling || !this.restore.operation_id || isAuthenticationExpired()) return
+      if (this.restoreOffline || this.canceling || !canCancelRestore(this.restore) || isAuthenticationExpired()) return
       const generation = this.requestGeneration
       this.canceling = true
       try {
@@ -395,13 +476,16 @@ export default {
     restarted(data, message) {
       this.restoreItem = null; this.switching = false
       this.trackRestore(data.restore)
-      this.handoff(data, message)
+      if (!isBusinessNetworkFrozen() && this.restoring) this.handoff(data, message)
     },
     handoff(data, message) {
       if (!data.boot_id) return
-      const username = data.restored_access?.username
-      if (username) message += `恢复后请使用备份中的管理员账号 ${username} 登录。`
+      sessionStorage.setItem("zhenxun_restore_handoff", this.restore.operation_id)
+      clearTimeout(this.restoreTimer)
+      if (data.restored_access?.username) message += "恢复后请使用备份中的管理员账号登录。"
       startRestartRecovery({
+        operationId: this.restore.operation_id,
+        migrationKind: this.restore.supplement_of ? "supplement" : this.restore.kind,
         restoring: this.restore.kind === "restore",
         bootId: data.boot_id,
         accessUrls: data.access_urls,
