@@ -18,7 +18,8 @@
       <el-table-column v-if="rows.some(row => row.dsh)" label="DSH 远端" min-width="145">
         <template #default="{ row }">
           <code v-if="row.dsh && row.dsh.created" :title="row.dsh.remote_id">{{ shortId(row.dsh.remote_id) }}</code>
-          <small v-else>{{ row.dsh ? "首次运行时建立" : "—" }}</small>
+          <small v-else>{{ row.dsh ? "待确认" : "—" }}</small>
+          <small v-if="row.dsh && row.dsh.continuity">{{ row.dsh.continuity }}</small>
         </template>
       </el-table-column>
       <el-table-column label="消息" min-width="150">

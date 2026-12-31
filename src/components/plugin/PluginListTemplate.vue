@@ -4,10 +4,11 @@
       {{ listError }}
       <el-button size="small" @click="getPluginList">重新加载</el-button>
     </el-alert>
+    <el-alert v-if="dataList.length && !rangeSupported" title="本体未提供范围设置接口，请先更新本体。仍可查看插件和管理分类。" type="warning" :closable="false" />
     <div class="plugin-grid" ref="grid">
       <article
         v-for="data in visiblePlugins"
-        :key="data.module"
+        :key="data.id"
         class="plugin-card"
         :class="{ 'is-selected': isSelected(data.module) }"
         @click="toggleSelection(data)"
@@ -25,8 +26,8 @@
           <div class="plugin-switch" @click.stop>
             <el-switch
               :value="runState(data) === 'on'"
-              :disabled="!data.allow_switch || data.switching"
-              :title="data.parked ? '插件已停用，开启时自动加载' : '关闭后插件保持加载，超级群与超级用户仍可使用'"
+              :disabled="!rangeSupported || !data.allow_switch || data.switching || bulkSaving"
+              :title="data.parked ? '开启前会先恢复加载' : '全局关闭不等于停止加载；重新开启需选择可用范围'"
               :aria-label="`${data.plugin_name || data.module} 插件开关`"
               @change="onStateChange(data, $event ? 'on' : 'off')"
             />
@@ -39,7 +40,7 @@
 
         <div class="card-tags">
           <span v-if="data.menu_type" class="tag">{{ data.menu_type }}</span>
-          <span class="tag state" :class="switchStateClass(data)">{{ switchLabel(data) }}</span>
+          <span class="tag state" :class="switchStateClass(data)">{{ data.ambiguous ? "同名模块，暂不可编辑" : switchLabel(data) }}</span>
         </div>
 
         <div class="card-actions" @click.stop>
@@ -48,9 +49,11 @@
           <el-dropdown trigger="click" @command="handleAction($event, data)">
             <el-button size="small" :aria-label="data.plugin_name + ' 更多操作'">更多<i class="el-icon-arrow-down el-icon--right" /></el-button>
             <el-dropdown-menu slot="dropdown">
+              <el-dropdown-item v-if="rangeSupported && data.allow_switch && menuAvailable('/plugin-policy')" command="groups"
+                :disabled="data.switching || bulkSaving" icon="el-icon-location-outline" class="range-entry">启用范围</el-dropdown-item>
               <el-dropdown-item command="park" :icon="data.parked ? 'el-icon-video-play' : 'el-icon-video-pause'"
-                :title="parkTitle(data)" :disabled="!data.allow_switch || data.is_builtin || data.switching">
-                {{ data.parked ? '恢复加载' : '停止加载' }}
+                :title="parkTitle(data)" :disabled="!rangeSupported || !data.allow_switch || data.is_builtin || data.switching">
+                {{ data.parked ? '恢复加载（保持关闭）' : '停止加载' }}
               </el-dropdown-item>
               <el-dropdown-item v-if="data.management_source === 'nonebot_store'" command="store" icon="el-icon-goods"
                 :disabled="!data.management_route">前往 NoneBot 商店管理</el-dropdown-item>
@@ -95,6 +98,9 @@
         >打开插件主页</el-button>
       </div>
     </el-drawer>
+    <PluginRangeDialog ref="rangeDialog" />
+    <FeatureGroups v-if="rangeFeature" :feature="rangeFeature" :initial-bot="$store.state.botInfo?.storage_bot_id"
+      @close="rangeFeature = null" />
   </div>
 </template>
 
@@ -102,6 +108,8 @@
 import { paletteAsset } from "@/utils/workspaces"
 import { apiErrorDetail } from "@/utils/api-error"
 import UpdateDialog from "./UpdateDialog"
+import PluginRangeDialog from "./PluginRangeDialog.vue"
+import { isPartial, rangeError, rangeName, rangeWarning, switchPlugins } from "@/utils/plugin-range"
 import { notifyRestartStatusChanged } from "@/utils/apply-result"
 import { reasonText, startPluginOperation, storeOperationResult } from "@/utils/plugin-operation"
 
@@ -114,15 +122,16 @@ const PAGE_SIZE = 24
 
 export default {
   name: "PluginListTemplate",
-  inject: { extensionHost: { default: null } },
-  props: { pluginType: String, menuType: String, keyword: String },
-  components: { UpdateDialog },
+  inject: { extensionHost: { default: null }, menuAvailable: { default: () => () => false } },
+  props: { pluginType: String, menuType: String, keyword: String, exactModule: String },
+  components: { UpdateDialog, PluginRangeDialog, FeatureGroups: () => import("@/views/plugin-policy/FeatureGroups.vue") },
   data() {
     return {
       dataList: [],
       pluginModule: null,
+      rangeFeature: null,
       dialogVisible: false,
-      selectedPlugins: [],
+      selectedPlugins: [], bulkSaving: false,
       usageVisible: false,
       usagePlugin: null,
       page: 1,
@@ -132,10 +141,12 @@ export default {
     }
   },
   computed: {
+    rangeSupported() { return !!this.dataList[0]?.supports_plugin_range },
     matches() {
       const term = this.keyword?.trim().toLowerCase()
       return this.dataList.filter(plugin => {
         if (this.menuType && this.menuType !== plugin.menu_type) return false
+        if (this.exactModule) return plugin.module === this.exactModule
         return !term || [plugin.plugin_name, plugin.module, plugin.author].some(value =>
           String(value || "").toLowerCase().includes(term))
       })
@@ -160,6 +171,7 @@ export default {
       this.$refs.grid.scrollTop = 0
     },
     goPage(page) {
+      this.clearSelection()
       this.page = page
       this.$nextTick(() => {
         const grid = this.$refs.grid
@@ -194,34 +206,76 @@ export default {
     },
     runState(data) {
       if (data.parked) return "unloaded"
-      return data.status ? "on" : "off"
+      return data.status || isPartial(data.block_type) ? "on" : "off"
     },
     async postState(path, payload) {
       const resp = await this.postRequest(`${this.$root.prefix}/plugin/${path}`, payload, { suppressErrorToast: true })
       if (!resp?.suc) throw new Error(resp?.info || "插件状态更新失败")
       return resp
     },
-    async onStateChange(data, state) {
-      if (data.switching || state === this.runState(data)) return
-      this.$set(data, "switching", true)
+    async bulkToggleSwitch(enable) {
+      if (this.bulkSaving || this.loading) return
+      const rows = this.visiblePlugins.filter(row => this.isSelected(row.module) && row.allow_switch &&
+        this.runState(row) === (enable ? "off" : "on"))
+      if (!rows.length) return this.$message.info("没有需要切换的插件。已停止加载的插件请单独恢复。")
+      const skipped = this.selectedPlugins.length - rows.length
+      const note = skipped ? `跳过 ${skipped} 项（状态相同或已停止加载）。` : ""
+      this.bulkSaving = true
       try {
-        let resp
-        if (data.parked) {
-          resp = await this.postState("unload", { module: data.module, unloaded: false })
+        let range = "ALL"
+        if (enable) {
+          range = await this.$refs.rangeDialog.choose(`开启 ${rows.length} 个已关闭的插件。${note}已开启项保留原范围。`)
+          if (!range) return
+        } else {
+          const warning = rows.some(item => isPartial(item.block_type)) ? rangeWarning : ""
+          try { await this.$confirm(`全局关闭 ${rows.length} 个插件。${note}${warning}`, "批量关闭", { type: "warning" }) }
+          catch { return }
         }
-        if (state === "on") {
-          resp = await this.postState("change_switch", { module: data.module, status: true, expected_revision: data.policy_revision })
-        } else if (!data.parked) {
-          if (data.status) {
-            resp = await this.postState("change_switch", { module: data.module, status: false, expected_revision: data.policy_revision })
-          }
-          if (state === "unloaded") {
-            resp = await this.postState("unload", { module: data.module, unloaded: true })
-          }
-        }
-        this.$message.success(resp?.info || "插件状态已更新")
+        if (this._isDestroyed) return
+        const result = await switchPlugins(this, rows.map(row => row.module), range, rows[0].policy_revision)
+        if (!result.publication_pending) this.$message.success(`${rows.length} 个插件已设为${rangeName(range)}。${note}`)
       } catch (error) {
-        this.$message.error(error?.response?.data?.detail || error.message || "插件状态更新失败")
+        this.$message.error(rangeError(error))
+      } finally {
+        this.bulkSaving = false
+      }
+      this.extensionHost?.refresh()
+      await this.getPluginList()
+    },
+    async onStateChange(data, state) {
+      if (this.bulkSaving || data.switching || state === this.runState(data)) return
+      const name = data.plugin_name || data.module
+      let range = "ALL"
+      if (state === "on") {
+        range = await this.$refs.rangeDialog.choose(`开启「${name}」${data.parked ? "前会先恢复加载" : ""}，适用于所有账号。`)
+        if (!range) return
+      } else if (state === "off" && !data.parked && isPartial(data.block_type)) {
+        try { await this.$confirm(`「${name}」当前为${rangeName(data.block_type)}。${rangeWarning}`, "全局关闭", { type: "warning" }) }
+        catch { return }
+      }
+      if (this._isDestroyed) return
+      this.$set(data, "switching", true)
+      let completed = ""
+      try {
+        if (data.parked) {
+          await this.postState("unload", { module: data.module, unloaded: false })
+          completed = "已恢复加载，仍保持关闭。"
+        }
+        if (state === "on" || this.runState(data) === "on") {
+          const result = await switchPlugins(this, [data.module], range, data.policy_revision)
+          if (result.publication_pending) {
+            if (state === "unloaded") this.$message.info("未继续停止加载，请核对关闭状态后再操作。")
+            return
+          }
+          completed = "插件已设为" + rangeName(range) + "。"
+        }
+        if (state === "unloaded") {
+          await this.postState("unload", { module: data.module, unloaded: true })
+          completed = "插件已停止加载，安装文件已保留。"
+        }
+        this.$message.success(completed)
+      } catch (error) {
+        this.$message.error(completed + rangeError(error))
       } finally {
         this.$set(data, "switching", false)
         this.extensionHost?.refresh()
@@ -229,20 +283,22 @@ export default {
       }
     },
     handleAction(action, data) {
+      if (action === "groups") this.rangeFeature = { kind: "plugins", module: data.module, name: data.plugin_name || data.module }
       if (action === "park") return this.togglePark(data)
       if (action === "store") return this.goToManagement(data)
       if (action === "remove") return this.uninstallPlugin(data)
     },
     parkTitle(data) {
-      if (data.is_builtin) return "内置插件不可停用"
+      if (data.is_builtin) return "内置插件不可停止加载"
       if (data.parked) return "重新加载插件代码，加载后保持关闭"
-      return "关闭并卸载插件代码以释放资源，超级群与超级用户也无法使用；重新开启时自动加载"
+      return "关闭并停止加载插件代码，保留安装文件"
     },
     async togglePark(data) {
       if (data.parked) return this.onStateChange(data, "off")
       try {
-        await this.$confirm(`停用会关闭并卸载插件 "${data.plugin_name}" 的代码，超级群与超级用户也无法使用；重新开启时自动加载。是否继续？`, "停用插件", { type: "warning", confirmButtonText: "停用" })
-      } catch (error) { return }
+        const warning = isPartial(data.block_type) ? rangeWarning : ""
+        await this.$confirm(`将关闭「${data.plugin_name}」并停止加载代码，超级群与超级用户也无法使用。安装文件会保留。${warning}`, "停止加载插件", { type: "warning", confirmButtonText: "停止加载" })
+      } catch { return }
       return this.onStateChange(data, "unloaded")
     },
     openSetting(data) {
@@ -313,10 +369,9 @@ export default {
       return data.block_type ? "is-partial" : "is-on"
     },
     switchLabel(data) {
-      if (data.parked) return "已停用"
+      if (data.parked) return "已停止加载"
       if (!data.allow_switch) return "不可切换"
-      if (!data.status) return "关闭"
-      return { GROUP: "群聊禁用", PRIVATE: "私聊禁用" }[data.block_type] || "开启"
+      return this.runState(data) === "on" ? rangeName(data.block_type) : "全局关闭"
     },
     isSelected(module) {
       return this.selectedPlugins.includes(module)
@@ -334,7 +389,7 @@ export default {
       } else {
         this.selectedPlugins.push(module)
       }
-      this.$emit("update:selection", [...this.selectedPlugins])
+      this.$emit("update:selection", [...this.selectedPlugins], this.rangeSupported)
     },
     clearSelection() {
       if (this.selectedPlugins.length > 0) {
@@ -374,7 +429,8 @@ export default {
 .card-head,.card-title,.card-tags,.card-actions,.select-plugin,.plugin-switch { display:flex; align-items:center; gap:8px; }
 .select-plugin,.plugin-switch { justify-content:center; flex:none; width:44px; height:44px; }
 .select-plugin { margin-left:-12px; cursor:pointer; }
-.select-plugin input { width:17px; height:17px; cursor:inherit; }
+.select-plugin input { appearance:auto; width:17px; height:17px; cursor:inherit; accent-color:var(--palette-stamp); }
+.select-plugin input:disabled { cursor:not-allowed; opacity:.5; }
 .card-title { flex:1; min-width:0; flex-wrap:wrap; gap:2px 8px; }
 .card-title h3 { margin:0; color:var(--text-color); font-size:1rem; line-height:1.4; font-weight:650; }
 .version,.card-module,.tag { color:var(--text-color-secondary); font-size:.8125rem; }
@@ -384,6 +440,7 @@ export default {
 .tag.state.is-on { color:var(--success-color); background:color-mix(in srgb,var(--success-color) 9%,var(--palette-paper)); }
 .tag.state.is-partial { color:var(--warning-color); background:color-mix(in srgb,var(--warning-color) 9%,var(--palette-paper)); }
 .card-actions { flex-wrap:wrap; margin-top:auto; justify-content:space-between; border-top:1px solid var(--border-color-light); padding-top:6px; cursor:default; }
+.range-entry { line-height:44px; }
 .card-actions .el-button + .el-button { margin-left:0; }
 .card-actions .el-button { padding-inline:10px; }
 .card-actions > .el-button--text { margin-right:auto; color:var(--text-color-secondary); }

@@ -57,6 +57,16 @@
           <el-form-item label="新会话模型"><el-select v-model="draft.sdk_model" filterable :disabled="!selectedProvider" placeholder="选择模型"><el-option label="使用服务商默认模型" value="" /><el-option v-for="model in models" :key="model" :label="model" :value="model" /></el-select></el-form-item>
         </div>
         <div class="field-foot"><small>支持官方 DeepSeek 及自定义兼容接口。</small><el-button v-if="menuAvailable('/ai')" type="text" icon="el-icon-setting" @click="openAIConfiguration">管理服务商与模型</el-button></div>
+        <template v-if="draft.sdk_new_on_switch !== undefined">
+          <label class="route-choice">
+            <input v-model="draft.sdk_new_on_switch" type="checkbox" name="sdk_new_on_switch" :disabled="formDisabled" aria-describedby="sdk-route-hint">
+            切换服务商或接口地址后另开会话
+          </label>
+          <small id="sdk-route-hint" role="status">{{ draft.sdk_new_on_switch
+            ? '下次使用时另开 SDK 会话，不向新线路补入旧对话。来源未知时也会隔离，原存档保留；原生待办与工具状态不会迁移。'
+            : '继续使用原会话，历史上下文可能发送到新服务商或新地址。只换密钥不会另开会话。' }}</small>
+        </template>
+        <small v-else class="field-warning">切换服务商后，历史上下文可能发给新服务商。更新本体后可选择另开会话。</small>
       </div>
       <el-form-item v-else class="install-path" label="桌面安装位置（可选）">
         <el-input v-model.trim="draft.desktop_install" placeholder="自动发现或填写安装目录" clearable />
@@ -69,7 +79,7 @@
           <div class="connection-fields"><el-form-item label="SDK 数据目录"><el-input v-model.trim="draft.sdk_home" placeholder="留空使用真寻专用目录" clearable /><small>不要与桌面端共用。</small></el-form-item><el-form-item label="新会话思考等级"><el-input v-model.trim="draft.sdk_thinking" placeholder="留空使用 SDK 默认值" clearable /></el-form-item></div>
         </template>
         <el-form-item label="Agent 权限" class="permission-item"><div class="permission-options" role="radiogroup" aria-label="Agent 权限"><button v-for="item in permissions" :key="item.value" type="button" role="radio" :aria-checked="String(draft.permission === item.value)" :class="['permission-option', { 'is-active': draft.permission === item.value }]" :disabled="formDisabled" @click="draft.permission = item.value"><i :class="item.icon" /><span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span></button></div><small v-if="draft.permission === 'full'" class="field-warning">{{ draft.transport === 'desktop' ? '命令直接以 DSH 桌面进程的系统权限运行，且不再请求批准。' : '命令直接以 Bot 进程的系统权限运行，且不再请求批准。' }}</small><small>真寻创建的 Agent 会话在下一轮开始前同步为此权限；接入的已有远端会话保持原权限。</small></el-form-item><div class="connection-fields"><el-form-item v-if="draft.transport === 'desktop'" label="需要时自动重启桌面"><el-switch v-model="draft.auto_restart" /><small>仅在桌面空闲时重启，10 分钟内最多一次。</small></el-form-item></div>
-        <p class="muted">连接不改变 AI 总开关、各入口 Agent 开关或已有会话的模型。<template v-if="draft.transport === 'sdk'">SDK 独立安装，不影响 Bot 或桌面依赖。</template></p>
+        <p class="muted">连接不改变 AI 总开关和各入口 Agent 开关。<template v-if="draft.transport === 'sdk'">仅修改默认模型不会覆盖已有会话中仍可用的模型。</template></p>
       </div>
       <div v-if="error || sdkError || notice" class="connection-result" aria-live="polite"><el-alert v-if="error || sdkError" :title="error || sdkError" type="error" :closable="false" show-icon /><el-alert v-else :title="notice" :type="noticeWarning ? 'warning' : 'success'" :closable="false" show-icon /></div>
       <div class="connection-actions action-bar">
@@ -97,7 +107,7 @@ import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange 
 import { clearDirtyState, setDirtyState } from "@/utils/dirty-state"
 import { replyName } from "@/utils/reply-status"
 
-const BOOL_KEYS = ['auto_restart']
+const BOOL_KEYS = ['auto_restart', 'sdk_new_on_switch']
 const KEYS = ['transport', 'desktop_install', 'desktop_url', 'home', 'sdk_bin', 'sdk_home', 'sdk_provider', 'sdk_model', 'sdk_thinking', 'permission', ...BOOL_KEYS]
 const QUIET = { suppressErrorToast: true }
 const copy = value => JSON.parse(JSON.stringify(value))
@@ -355,7 +365,7 @@ export default {
       if (!['desktop', 'sdk'].includes(this.draft.transport)) throw new Error('请选择桌面端或 SDK。')
       if (KEYS.filter(key => !BOOL_KEYS.includes(key)).some(key => typeof this.draft[key] !== 'string')) throw new Error('连接地址、路径、服务商、模型和思考等级必须是文本。')
       if (!['sandbox', 'full'].includes(this.draft.permission)) throw new Error('请选择 Agent 权限。')
-      if (BOOL_KEYS.some(key => typeof this.draft[key] !== 'boolean')) throw new Error('开关选项必须为布尔值。')
+      if (BOOL_KEYS.some(key => key in this.draft && typeof this.draft[key] !== 'boolean')) throw new Error('开关选项必须为布尔值。')
       if (this.draft.transport === 'sdk') {
         if (!this.draft.sdk_bin?.trim()) throw new Error('请先安装 SDK，或在高级设置填写自定义程序位置（也可填写 PATH 中的 dsh）。')
         if (!this.selectedProvider || !this.models.length) throw new Error('请选择已配置密钥和启用模型的服务商。')
@@ -376,6 +386,17 @@ export default {
       const current = this.guard(), value = this.connectionValue(), snapshot = copy(this.draft), changed = this.dirty
       this.saving = true; this.error = ''; this.notice = ''; this.noticeWarning = false; this.$emit('saving', true)
       try {
+        const previous = JSON.parse(this.baseline)
+        if (changed && value.transport === 'sdk' && previous.transport === 'sdk' &&
+            (previous.sdk_provider !== value.sdk_provider || previous.sdk_new_on_switch !== value.sdk_new_on_switch)) {
+          const impact = value.sdk_new_on_switch
+            ? '来源变化或无法确认时，下次使用将另开 SDK 会话，不迁移旧历史、原生待办或工具状态。'
+            : '续接时可能把原对话历史发给新的服务商或接口地址。'
+          try {
+            await this.$confirm(impact + '此设置也会影响全实例共享 Agent。', '确认 SDK 历史流向', { type: 'warning', confirmButtonText: '保存并连接', cancelButtonText: '取消' })
+          } catch (_) { return }
+          if (!current() || JSON.stringify(snapshot) !== JSON.stringify(this.draft)) return
+        }
         const result = await saveSimpleConfig(this, this.revision, changed ? { ai_chat: { DSH: value } } : {}, true)
         if (!current()) { if (this.ownerToken === getAuthToken()) this.uncertain = true; return }
         const check = result.data?.dsh_check
@@ -452,6 +473,9 @@ export default {
 .field-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: -6px 0 6px; }
 .field-foot small { margin: 0; }
 .field-foot .el-button { flex: none; padding: 0; }
+.route-choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; cursor: pointer; }
+.route-choice input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary-color); }
+.route-choice + small { margin: 0 0 12px; }
 .install-actions, .connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .install-actions .el-button, .connection-actions .el-button { margin: 0; }
 .install-actions { justify-content:flex-end; max-width:380px; }

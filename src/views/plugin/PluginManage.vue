@@ -48,8 +48,8 @@
     <transition name="el-fade-in-linear">
       <section v-if="selectedPluginModules.length > 0" class="zx-panel bulk-actions">
         <span class="bulk-count" aria-live="polite"><i class="el-icon-circle-check"></i>已选 {{ selectedPluginModules.length }} 项</span>
-        <el-button size="mini" type="success" plain icon="el-icon-open" @click="bulkToggleSwitch(true)">启用</el-button>
-        <el-button size="mini" type="danger" plain icon="el-icon-turn-off" @click="bulkToggleSwitch(false)">禁用</el-button>
+        <el-button v-if="rangeSupported" size="mini" type="success" plain icon="el-icon-open" @click="bulkToggleSwitch(true)">启用</el-button>
+        <el-button v-if="rangeSupported" size="mini" type="danger" plain icon="el-icon-turn-off" @click="bulkToggleSwitch(false)">禁用</el-button>
         <el-select v-model="targetMenuTypeBulk" size="mini" placeholder="选择菜单分类" class="bulk-select" aria-label="批量设置菜单分类" clearable>
           <el-option v-for="item in sortedMenuTypeList" :key="item" :label="item" :value="item" />
         </el-select>
@@ -64,6 +64,7 @@
         :pluginType="activeBtn"
         :menuType="searchMenuType"
         :keyword="pluginSearch"
+        :exact-module="pluginSearch === locatedModule ? locatedModule : ''"
         :key="pltKey"
         @update:selection="handleSelectionUpdate"
         @clear="resetSearch"
@@ -125,6 +126,9 @@ export default {
     ManualDependencyDialog,
   },
   data() {
+    const { module, type } = this.$route.query
+    const tab = { NORMAL: "NORMAL", ADMIN: "ADMIN", ADMIN_SUPER: "ADMIN", SUPERUSER: "SUPERUSER", DEPENDANT: "HIDDEN" }[type]
+    const locatedModule = typeof tab === "string" && typeof module === "string" ? module : ""
     return {
       pluginTypes: [
         { value: "NORMAL", label: "普通插件", countKey: "normal" },
@@ -133,11 +137,12 @@ export default {
         { value: "HIDDEN", label: "其他插件", countKey: "other" },
       ],
       pluginCount: {},
-      activeBtn: "NORMAL",
+      activeBtn: locatedModule ? tab : "NORMAL",
       pltKey: 0,
       menuTypeList: [], menuIcon: paletteAsset("records.svg"), menuLoading: false, menuError: "",
-      searchMenuType: null, pluginSearch: "", filtersOpen: false,
+      searchMenuType: null, pluginSearch: locatedModule, locatedModule, filtersOpen: false,
       selectedPluginModules: [],
+      rangeSupported: false,
       targetMenuTypeBulk: null,
       manageTypesDialogVisible: false,
       showAddDialogFlag: false,
@@ -168,6 +173,7 @@ export default {
     }
   },
   watch: {
+    pluginSearch() { this.locatedModule = "" },
     isDependencySection(isDep) {
       if (!isDep) {
         this.getPluginCount()
@@ -226,7 +232,8 @@ export default {
         this.menuError = apiErrorDetail(error, "请检查服务状态。")
       } finally { this.menuLoading = false }
     },
-    handleSelectionUpdate(selectedModules) {
+    handleSelectionUpdate(selectedModules, rangeSupported = false) {
+      this.rangeSupported = rangeSupported
       this.selectedPluginModules = selectedModules || []
     },
 
@@ -271,7 +278,7 @@ export default {
     },
 
     bulkToggleSwitch(enable) {
-      this.bulkUpdate({ block_type: enable ? null : "ALL" }, enable ? "批量启用" : "批量禁用")
+      return this.$refs.pluginListRef.bulkToggleSwitch(enable)
     },
 
     async bulkUpdateMenuType() {

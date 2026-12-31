@@ -6,6 +6,56 @@ const { test } = require("node:test")
 const source = readFileSync(path.resolve(__dirname, "../src/utils/run-feedback.js"))
 const helpers = import("data:text/javascript;base64," + source.toString("base64"))
 
+test("DSH probe differentiates the two requests without printing responses", async () => {
+  const { modelProbeSummary } = await helpers
+  assert.match(modelProbeSummary(), /尚未测试/)
+  assert.match(modelProbeSummary({ stage: "done", code: "OK" }), /工具回传均通过/)
+  assert.match(modelProbeSummary({ stage: "tool" }), /未验证回传/)
+  assert.match(modelProbeSummary({ stage: "stream", status: 401 }), /首次请求.*认证失败/)
+  const text = modelProbeSummary({ stage: "return", code: "STREAM_CLOSED", message: "private" })
+  assert.match(text, /工具回传后.*中断/)
+  assert.doesNotMatch(text, /private/)
+})
+
+test("DSH actual route distinguishes retries, migration and final result", async () => {
+  const { runFeedback } = await helpers
+  const dsh = {
+    route: { provider: "test", host: "host.example", generation: "abcd", api_base: "private" },
+    model: { model: "active-model" }, route_change: "provider_changed", model_changed: true,
+    retries_used: 1, retry_code: "AUTH", result: "completed",
+  }
+  const text = runFeedback({ details: { dsh } }).join(" ")
+  assert.match(text, /test.*host.example.*active-model.*abcd.*1 次.*AUTH.*模型请求完成.*地址已变更.*实际模型/)
+  assert.doesNotMatch(text, /private/)
+  dsh.model_error = { status: 401 }
+  dsh.result = "error"
+  assert.match(runFeedback({ diagnostics: { dsh } })[0], /鉴权失败/)
+})
+
+test("DSH auth failures show safe details in records and console", async () => {
+  const { runFeedback } = await helpers
+  const dsh = { model_error: {
+    code: "AUTH", status: 401, stage: "after_tools", request_id: "req_abc123",
+    hint: "invalid_key", message: "Bearer private", headers: { authorization: "private" },
+  } }
+  const lines = runFeedback({ diagnostics: { dsh } })
+  assert.match(lines.join(" "), /模型服务鉴权失败.*HTTP 401.*AUTH.*工具返回.*密钥无效.*req_abc123/)
+  assert.doesNotMatch(lines.join(" "), /private/)
+  const details = { dsh, dsh_tools: { a: { status: "completed" }, b: { status: "failed" } } }
+  const history = runFeedback({ details })
+  assert.deepEqual(history.slice(0, lines.length), lines)
+  assert.match(history.at(-1), /完成 1 次.*未自动重发整轮/)
+})
+
+test("DSH legacy errors do not invent stages or expose unsafe request ids", async () => {
+  const { runFeedback } = await helpers
+  const format = model_error => runFeedback({ details: { dsh: { model_error } } }).join(" ")
+  assert.equal(format({ code: "AUTH", status: 401 }), "模型服务鉴权失败 · HTTP 401 · AUTH")
+  assert.match(format({ stage: "initial", status: 401 }), /鉴权失败.*首次请求/)
+  assert.doesNotMatch(format({ status: 429, request_id: "sk-private123", hint: "private" }), /private|鉴权/)
+  assert.match(format({ code: "CONTEXT_WINDOW_EXCEEDED", status: 400, window: 8000, input: 7800, output: 500 }), /上下文已满.*HTTP 400.*窗口 8000.*输入 7800.*输出 500/)
+})
+
 test("unconfirmed external effects do not imply a delivery attempt", async () => {
   const { deliveryLabel, runFeedback } = await helpers
   const delivery = { status: "failed", attempted: false, operation_uncertain: true }
@@ -30,6 +80,8 @@ test("recovery reports only known history counts and excludes native state", asy
   const { runFeedback } = await helpers
   const dsh = { recovered: "missing", recovery_messages: 0 }
   assert.match(runFeedback({ details: { dsh } })[0], /找不到.*未补入.*未迁移/)
+  const fresh = { recovered: "provider_changed", recovery_messages: 0 }
+  assert.match(runFeedback({ details: { dsh: fresh } })[0], /服务商.*未补入.*未迁移/)
   assert.match(runFeedback({ diagnostics: { dsh: { ...dsh, recovery_messages: 3 } } })[0], /3 条/)
   const old = runFeedback({ details: { dsh: { recovered: "unreadable" } } })[0]
   assert.match(old, /不可读/)
@@ -78,4 +130,24 @@ test("unknown delivery is stated once, without losing partial success", async ()
   assert.equal(deliveryDescription({ status: "unknown", uncertain: true }), "结果未知（不自动补发）")
   assert.equal(deliveryDescription({ status: "partial", uncertain: true }), "部分送达（其余结果未知，不自动补发）")
   assert.equal(deliveryDescription({ status: "sent" }), "全部送达")
+})
+
+test("local route, last attempt and delivery are independent", async () => {
+  const { runFeedback } = await helpers
+  const data = { configured_model: "group", actual_model: "B/m", model_request: { target: "A/m", status: "failed" } }
+  const lines = runFeedback({ details: data })
+  assert.deepEqual(lines, runFeedback({ diagnostics: data }))
+  assert.match(lines.join(" "), /配置目标：group.*A\/m.*失败.*成功线路：B\/m/)
+  assert.doesNotMatch(lines.join(" "), /送达/)
+  assert.deepEqual(runFeedback({ model: "old" }), [])
+})
+
+test("resumed, paused and pending recovery do not imply a new conversation", async () => {
+  const { runFeedback } = await helpers
+  const dsh = { transport: "sdk", configured_provider: "ds", session_action: "resume" }
+  const label = () => runFeedback({ details: { dsh, configured_model: "unrelated" } }).join(" ")
+  assert.match(label(), /SDK 配置：ds.*续接原绑定/)
+  Object.assign(dsh, { session_action: "paused", recovered: "missing", recovery_submission: "unknown" })
+  assert.match(label(), /暂停.*替代绑定尚待确认/)
+  assert.doesNotMatch(label(), /unrelated|已换用|已续接/)
 })

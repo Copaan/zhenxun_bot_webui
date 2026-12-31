@@ -20,10 +20,10 @@
       show-icon
       title="AI 已全局关闭，仍可修改设置。"
     >
-      <el-button size="mini" type="primary" :loading="busy === 'switch'" @click="toggleChatSwitch(true)">立即启用</el-button>
+      <el-button size="mini" type="primary" :loading="busy === 'switch'" @click="toggleChatSwitch(true)">选择开启范围</el-button>
     </el-alert>
     <p v-if="sectionLoading[tab]" class="section-loading" role="status"><i class="el-icon-loading"></i> 正在加载…</p>
-    <el-alert v-if="sectionErrors[tab]" :title="sectionErrors[tab]" type="error" :closable="false" show-icon><el-button size="mini" @click="loadSection(tab, true)">重试当前页</el-button></el-alert>
+    <el-alert v-if="sectionErrors[tab]" :title="sectionErrors[tab]" type="error" :closable="false" show-icon><el-button size="mini" @click="loadSection(tab)">重试当前页</el-button></el-alert>
 
     <div class="chat-tabs">
       <template v-if="tab === 'start'">
@@ -90,9 +90,13 @@
       </template>
 
       <template v-if="tab === 'groups'">
-        <section class="zx-panel">
-          <div class="zx-section-heading"><div><h2>群基础设置</h2><p>单个账号的设置优先于群设置。</p></div><el-input v-model="groupSearch" label="搜索群号或群名" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
-          <el-table v-if="groups.length || (!sectionErrors.groups && !sectionLoading.groups)" class="record-form" data-adaptive="groups" :cell-style="$tableLabel" ref="groupTable" :data="pagedGroups" size="small" row-key="group_id" :empty-text="groupSearch.trim() ? '没有匹配的群' : '暂无群'">
+        <section class="zx-panel" v-loading="sectionLoading.groups">
+          <div class="zx-section-heading"><div><h2>群基础设置</h2><p>同一群的 Bot 共用基础设置，账号场景的覆盖项优先。保存不会修改各 Bot 的启用策略。</p></div><el-input v-model="groupSearch" label="搜索群号或群名" size="small" clearable placeholder="搜索群号或群名" class="search" /></div>
+          <p v-if="!filteredGroups.length && !error && !loading && !sectionErrors.groups && !sectionLoading.groups" role="status">
+            {{ emptyGroups(groupSearch, initialGroupId) }}
+            <el-button v-if="groupSearch.trim()" type="text" @click="groupSearch = ''">清空搜索</el-button>
+          </p>
+          <el-table v-if="filteredGroups.length" class="record-form" data-adaptive="groups" :cell-style="$tableLabel" ref="groupTable" :data="pagedGroups" size="small" row-key="group_id">
             <el-table-column class-name="group-toggle" label="开启" width="70"><template #default="{ row }"><el-switch v-model="row.enabled" :aria-label="`群 ${row.group_id} 的 AI 聊天`" @input="markGroup(row)" /></template></el-table-column>
             <el-table-column class-name="record-title" label="群" min-width="150"><template #default="{ row }"><div><strong>{{ row.group_name || "未命名" }}</strong></div><small class="muted">{{ row.group_id }}</small></template></el-table-column>
             <el-table-column label="人设" min-width="130"><template #default="{ row }"><el-select v-model="row.persona_id" @input="markGroup(row)" size="mini" clearable placeholder="默认"><el-option v-for="item in personas" :key="item.id" :label="item.enabled ? item.name : `${item.name}（停用）`" :value="item.id" /></el-select></template></el-table-column>
@@ -103,6 +107,7 @@
                   <el-option v-for="target in row.scene_targets" :key="target.scene_id" :value="target.scene_id" :label="target.label + (target.overrides.length ? '（有显式覆盖）' : '（继承）')" />
                 </el-select>
                 <small v-else class="muted">暂无已连接账号或已有场景</small>
+                <small v-if="row.scene_targets && row.scene_targets.some(target => target.overrides.length)" class="muted">已有场景覆盖，保存群设置不会替换覆盖项。</small>
               </template>
             </el-table-column>
             <el-table-column label="插话判断概率" width="120"><template #default="{ row }"><el-input v-model="row.probabilityText" @input="markGroup(row)" size="mini" label="插话判断概率" inputmode="decimal" placeholder="全局" /></template></el-table-column>
@@ -130,7 +135,7 @@
       </template>
 
       <template v-if="tab === 'proactive'">
-        <section class="zx-panel"><AIProactive /></section>
+        <section class="zx-panel"><AIProactive :initial-group-id="initialGroupId" /></section>
       </template>
 
       <template v-if="tab === 'social'">
@@ -160,7 +165,7 @@
               <div class="console-controls">
                 <div class="global-switch" :class="{ enabled: chatEnabled }">
                   <el-switch :value="chatEnabled" aria-label="AI 总开关" :disabled="busy === 'switch' || !switchRevision" @change="toggleChatSwitch" />
-                  <span class="switch-state">AI 总开关：{{ !switchRevision ? "未确认" : chatEnabled ? "开" : "关" }}</span>
+                  <span class="switch-state">AI 总开关：{{ switchLabel }}</span>
                 </div>
                 <el-button size="small" icon="el-icon-sort" :disabled="running" @click="openTask('dsh')">回复设置</el-button>
               </div>
@@ -267,14 +272,19 @@
       </div>
     </el-dialog>
 
-    <el-dialog title="账号场景设置" :visible.sync="sceneDialog" width="min(800px, 94vw)" append-to-body><SceneSettings v-if="sceneDialog && selectedScene" :key="selectedScene" :scene-id="selectedScene" :personas="personas" /></el-dialog>
+    <el-dialog title="账号场景设置" :visible.sync="sceneDialog" :before-close="closeScene" width="min(800px, 94vw)" append-to-body>
+      <SceneSettings v-if="sceneDialog && selectedScene" ref="scene" :key="selectedScene" :scene-id="selectedScene" :personas="personas" @saved="sceneSaved" />
+    </el-dialog>
 
+    <PluginRangeDialog ref="rangeDialog" />
     <UpdateDialog v-if="configModule" :module="configModule" tab="config" @close="closeConfig" />
   </main>
 </template>
 
 <script>
 import UpdateDialog from "@/components/plugin/UpdateDialog.vue"
+import PluginRangeDialog from "@/components/plugin/PluginRangeDialog.vue"
+import { isPartial, rangeError, rangeName, rangeWarning, switchPlugins } from "@/utils/plugin-range"
 import RunRecords from "./RunRecords.vue"
 import AgentConsole from "./AgentConsole.vue"
 import SessionList from "./SessionList.vue"
@@ -282,6 +292,7 @@ import DSHStatus from "./DSHStatus.vue"
 import SceneSettings from "./SceneSettings.vue"
 import AIStats from "./AIStats.vue"
 import AIProactive from "./AIProactive.vue"
+import { emptyGroups, filterGroups } from "./chatGroups"
 import AISocial from "./AISocial.vue"
 import AISkills from "./AISkills.vue"
 import AIKnowledge from "./AIKnowledge.vue"
@@ -297,6 +308,7 @@ import { taskKey, taskTitle } from "@/utils/workspaces"
 import { setDirtyState, clearDirtyState } from "@/utils/dirty-state"
 
 const BUILTIN = "ai_chat"
+const groupSnapshot = row => JSON.stringify({ ...row, scene_targets: undefined })
 const trialKey = reply => "palette-trial:" + JSON.stringify([decodeJwtPayload(getAuthToken())?.sub, reply.executor, reply.transport || ""])
 const QUIET = { suppressErrorToast: true }
 const lines = (text) => text.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)
@@ -306,14 +318,14 @@ const emptyDraft = () => ({ id: null, name: "", enabled: true, prompt: "", style
 export default {
   name: "AIChat",
   inject: { menuAvailable: { default: () => () => true } },
-  components: { RunRecords, UpdateDialog, AgentConsole, SessionList, DSHStatus, SceneSettings, AIStats, AIProactive, AISocial, AISkills, AIKnowledge, AIMemory, AICharacters, AIMcp },
+  components: { RunRecords, UpdateDialog, PluginRangeDialog, AgentConsole, SessionList, DSHStatus, SceneSettings, AIStats, AIProactive, AISocial, AISkills, AIKnowledge, AIMemory, AICharacters, AIMcp },
   data() {
     return {
       pageTitle: taskTitle(this.$route), mobilePersona: false, groupOriginal: {}, changedGroups: {},
       tab: taskKey(this.$route).split("tab=")[1],
       loading: false, error: "", busy: "", configModule: "",
-      sectionLoading: {}, sectionErrors: {}, loadedSections: {}, dataGeneration: 0, dataRequests: {}, disposed: false,
-      providers: [], chatEnabled: false, switchRevision: "", reply: {}, checkingDSH: false,
+      sectionLoading: {}, sectionErrors: {}, dataGeneration: 0, dataRequests: {}, disposed: false,
+      providers: [], chatEnabled: false, switchRevision: "", chatBlockType: null, reply: {}, checkingDSH: false,
       personas: [], tools: [], skillList: [], knowledgeBases: [], groups: [], groupSearch: "", groupFeedback: {}, groupPage: 1,
       draft: emptyDraft(), original: emptyDraft(),
       sessions: { total: 0, items: [] }, sessionQuery: { keyword: "", page: 1, page_size: 20 }, sessionLoading: false, summarizing: "", sessionBusy: "",
@@ -327,6 +339,7 @@ export default {
     }
   },
   computed: {
+    switchLabel() { return this.switchRevision === null ? "请先更新本体以设置范围" : !this.switchRevision ? "未确认" : this.chatEnabled ? rangeName(this.chatBlockType) : "全局关闭" },
     workspaceIcon() { return { proactive: "ai", sessions: "msg", runs: "log", mcp: "plug" }[this.tab] },
     replyLabel() { return replyName(this.reply) },
     legacySetup() {
@@ -352,7 +365,7 @@ export default {
       const steps = [
         { key: "provider", title: "配置模型服务商", done: count > 0, description: count == null ? pending : count ? `已配置 ${count} 个服务商` : "未配置", label: "配置服务商", run: () => this.$router.push({ path: "/ai", query: { section: "providers" } }) },
         { key: "model", title: "设置默认对话模型", done: this.reply.chat ? this.reply.chat === "configured" : Boolean(model), description: this.reply.reason || model || (count == null ? pending : "未设置；人设也可以单独指定模型"), label: "设置模型", run: () => this.$router.push({ path: "/ai", query: { section: "routing" } }) },
-        { key: "switch", title: "AI 总开关", done: Boolean(this.switchRevision && this.chatEnabled), description: !this.switchRevision ? "状态未确认" : this.chatEnabled ? "已开启" : "开启后允许聊天、主动任务和控制台试聊" },
+        { key: "switch", title: "AI 总开关", done: Boolean(this.switchRevision && this.chatEnabled), description: this.switchRevision && !this.chatEnabled ? "开启后允许聊天、主动任务和控制台试聊" : this.switchLabel },
         { key: "persona", title: "设置人设", done: this.personas.length > 0, description: persona ? `${this.personas.length} 个人设，默认「${persona.name}」` : "未设置时使用内置默认人设", label: "管理人设", run: () => { this.openTask("persona") } },
         { key: "test", title: "试聊", done: sessionStorage.getItem(trialKey(this.reply)) === "1", label: "开始试聊", run: () => this.openConsole(persona ? persona.id : null) },
       ]
@@ -372,15 +385,14 @@ export default {
       return total ? Math.min(100, Math.round((current / total) * 100)) : 0
     },
     personaDirty() { return JSON.stringify(this.draft) !== JSON.stringify(this.original) },
-    filteredGroups() {
-      const query = this.groupSearch.trim().toLowerCase()
-      return query ? this.groups.filter((item) => `${item.group_id} ${item.group_name}`.toLowerCase().includes(query)) : this.groups
-    },
+    initialGroupId() { return typeof this.$route.query.group_id === "string" ? this.$route.query.group_id : "" },
+    filteredGroups() { return filterGroups(this.groups, this.groupSearch, this.initialGroupId) },
     pagedGroups() { return this.filteredGroups.slice((this.groupPage - 1) * 20, this.groupPage * 20) },
   },
   watch: {
     legacySetup(reply) { if (reply) this.loadLegacySetup(reply) },
     groupSearch() { this.groupPage = 1 },
+    initialGroupId: { immediate: true, handler(value) { this.groupSearch = value } },
     personaDirty(value) { setDirtyState("ai-chat", value) },
     agentDirty(value) { setDirtyState("agent-tools", value) },
     sandboxDirty(value) { setDirtyState("agent-sandbox", value) },
@@ -392,6 +404,7 @@ export default {
   },
   beforeDestroy() { this.disposed = true; this.dataGeneration++; clearDirtyState("ai-chat"); clearDirtyState("ai-groups"); clearDirtyState("agent-tools"); clearDirtyState("agent-sandbox"); clearInterval(this.agentTimer) },
   methods: {
+    emptyGroups,
     async closeConfig() {
       this.configModule = ''
       if (this.$refs.dshPanel) return this.$refs.dshPanel.refreshAll()
@@ -419,7 +432,7 @@ export default {
       if ((this.personaDirty || this.agentDirty || this.sandboxDirty || Object.values(this.changedGroups).some(Boolean)) && !(await this.confirm("重新读取会放弃本页未保存的修改。", "放弃修改？"))) return
       if (this.loading || this.disposed) return
       const generation = ++this.dataGeneration
-      this.sectionLoading = {}; this.sectionErrors = {}; this.loadedSections = {}
+      this.sectionLoading = {}; this.sectionErrors = {}
       this.loading = true; this.error = ""
       try {
         await Promise.all([
@@ -428,19 +441,18 @@ export default {
         ])
       } catch (error) { if (!this.disposed && generation === this.dataGeneration) this.error = apiErrorDetail(error, "AI 聊天配置加载失败。") }
       finally { if (!this.disposed && generation === this.dataGeneration) this.loading = false }
-      if (!this.disposed && generation === this.dataGeneration && !this.error) await this.loadSection(this.tab, true)
+      if (!this.disposed && generation === this.dataGeneration && !this.error) await this.loadSection(this.tab, { discardDrafts: true })
     },
-    async loadSection(section, force = false) {
+    async loadSection(section, { discardDrafts = false } = {}) {
       if (this.disposed || !["persona", "groups", "sessions", "agent", "console"].includes(section)) return
-      if (this.sectionLoading[section] || (this.loadedSections[section] && !force)) return
+      if (this.sectionLoading[section]) return
       const generation = this.dataGeneration
       this.$set(this.sectionLoading, section, true); this.$set(this.sectionErrors, section, "")
       try {
         if (section === "persona") await Promise.all([this.loadTools(), this.loadKnowledgeBases()])
-        if (section === "groups") await Promise.all([this.loadGroups(), this.loadKnowledgeBases()])
+        if (section === "groups") await Promise.all([this.loadGroups(discardDrafts), this.loadKnowledgeBases()])
         if (section === "sessions") await this.refreshSessions(true)
         if (section === "agent") await Promise.all([this.loadAgent(false, true), this.loadSandbox(false, true)])
-        if (!this.disposed && generation === this.dataGeneration) this.$set(this.loadedSections, section, true)
       } catch (error) {
         if (!this.disposed && generation === this.dataGeneration) this.$set(this.sectionErrors, section, apiErrorDetail(error, "当前页数据加载失败。"))
       } finally { if (!this.disposed && generation === this.dataGeneration) this.$set(this.sectionLoading, section, false) }
@@ -470,7 +482,9 @@ export default {
       }
     },
     applySwitch(data) {
-      this.chatEnabled = data.enabled; this.switchRevision = data.revision
+      this.chatEnabled = data.enabled
+      this.switchRevision = data.supports_plugin_range ? data.revision : null
+      this.chatBlockType = data.block_type
       this.reply = data.reply || (data.executor ? { executor: data.executor } : this.reply)
       if (this.tab === "start" && this.reply.executor === "dsh") this.loadDshStatus()
     },
@@ -494,12 +508,25 @@ export default {
     async toggleChatSwitch(enabled) {
       const target = Boolean(enabled)
       if (this.busy === "switch" || !this.switchRevision || target === this.chatEnabled) return
-      if (!target && !(await this.confirm("关闭内置 AI 将立即停用全部群聊与私聊回复、控制命令、主动对话、长期记忆整理、知识库同步与控制台试聊，并中止当前进行中的对话。确定关闭？", "关闭内置 AI"))) return
+      const revision = this.switchRevision
+      const warning = isPartial(this.chatBlockType) ? rangeWarning : ""
+      if (!target && !(await this.confirm("关闭内置 AI 将立即停用全部群聊与私聊回复、控制命令、主动对话、长期记忆整理、知识库同步与控制台试聊，并中止当前进行中的对话。" + warning + "确定关闭？", "关闭内置 AI"))) return
+      const range = target ? await this.$refs.rangeDialog.choose("设置 AI 聊天的可用范围，适用于所有账号。") : "ALL"
+      if (!range || this.disposed) return
       this.busy = "switch"
       try {
-        const response = await this.request("put", "/chat/switch", { expected_revision: this.switchRevision, enabled: target })
-        this.applySwitch(response.data)
-        this.$message.success(response.info)
+        const result = await switchPlugins(this, [BUILTIN], range, revision)
+        if (this.disposed) return
+        try {
+          const latest = await this.request("get", "/chat/switch")
+          if (this.disposed) return
+          this.applySwitch(latest.data)
+        } catch {
+          this.switchRevision = ""
+          this.$message.warning("AI 设置已保存，状态读取失败，请重新加载核对。")
+          return
+        }
+        if (!result.publication_pending) this.$message.success("AI 聊天当前范围：" + (this.chatEnabled ? rangeName(this.chatBlockType) : "全局关闭"))
         if (this.$refs.dshPanel) this.$refs.dshPanel.refreshAll()
       } catch (error) {
         if (error.response?.status === 409) {
@@ -508,7 +535,7 @@ export default {
             if (!this.disposed) this.applySwitch(latest.data)
           } catch (_) { /* ignore */ }
         }
-        this.fail(error, target ? "启用失败。" : "关闭失败。")
+        this.$message.error(rangeError(error))
       } finally { this.busy = "" }
     },
     async loadPersonas() {
@@ -574,18 +601,31 @@ export default {
       if (isCurrent()) this.knowledgeBases = response.data
     },
     openScene(scene) { this.selectedScene = scene; this.sceneDialog = true; if (!this.personas.length) this.loadPersonas().catch(error => this.fail(error, "人设列表暂不可用")) },
-    async loadGroups() {
+    async closeScene(done) {
+      const editor = this.$refs.scene
+      if (editor?.saving) return this.$message.info("正在保存场景设置，请稍候")
+      if (editor?.dirty && !(await this.confirm("关闭将放弃本次场景修改。", "放弃修改？"))) return
+      done()
+    },
+    sceneSaved({ scene_id, overrides }) {
+      for (const row of this.groups) {
+        const target = row.scene_targets?.find(item => item.scene_id === scene_id)
+        if (target) target.overrides = Object.keys(overrides)
+      }
+    },
+    async loadGroups(discardDrafts = false) {
       const isCurrent = this.beginDataRead("groups")
       const response = await this.request("get", "/chat/groups")
       if (!isCurrent()) return
+      if (!discardDrafts && Object.values(this.changedGroups).some(Boolean)) return
       this.groups = response.data.map((item) => ({ ...item, model: item.model || "", voice_reply: item.voice_reply || "", probabilityText: item.active_probability == null ? "" : String(item.active_probability), overrideWords: item.wake_words != null, words: [...(item.wake_words || [])], overrideKb: item.knowledge_bases != null, kbs: [...(item.knowledge_bases || [])] }))
-      this.groupOriginal = Object.fromEntries(this.groups.map(row => [row.group_id, JSON.stringify(row)]))
-      this.changedGroups = {}; clearDirtyState("ai-groups")
+      this.groupOriginal = Object.fromEntries(this.groups.map(row => [row.group_id, groupSnapshot(row)]))
+      this.changedGroups = {}; this.groupFeedback = {}; clearDirtyState("ai-groups")
     },
     markGroup(row) {
       this.$nextTick(() => {
         if (this.disposed) return
-        this.$set(this.changedGroups, row.group_id, JSON.stringify(row) !== this.groupOriginal[row.group_id])
+        this.$set(this.changedGroups, row.group_id, groupSnapshot(row) !== this.groupOriginal[row.group_id])
         setDirtyState("ai-groups", Object.values(this.changedGroups).some(Boolean))
       })
     },
@@ -596,11 +636,11 @@ export default {
       this.busy = `group-${row.group_id}`
       try {
         const prob = probability === (row.active_probability ?? null) ? {} : { active_probability: probability }
-        const submitted = JSON.parse(JSON.stringify(row))
+        const submitted = groupSnapshot({ ...row, active_probability: probability })
         const response = await this.request("put", `/chat/groups/${encodeURIComponent(row.group_id)}`, { ...prob, wake_words: row.overrideWords ? row.words : null, model: row.model || null, voice_reply: row.voice_reply || null, knowledge_bases: row.overrideKb ? row.kbs : null, persona_id: row.persona_id || null, enabled: row.enabled })
         if (this.disposed) return
         row.active_probability = probability
-        this.groupOriginal[row.group_id] = JSON.stringify({...submitted, active_probability: probability}); this.markGroup(row)
+        this.groupOriginal[row.group_id] = submitted; this.markGroup(row)
         this.$set(this.groupFeedback, row.group_id, response.info || "已保存")
       } catch (error) { this.$set(this.groupFeedback, row.group_id, apiErrorDetail(error, "群设置保存失败。")) }
       finally { this.busy = "" }
@@ -779,10 +819,11 @@ export default {
       let name
       try {
         if (["new", "rename"].includes(action)) {
-          const result = await this.$prompt(action === "new" ? "新对话名称（旧对话和长期记忆保留）" : "对话名称", action === "new" ? "新建对话" : "重命名", { inputValue: action === "rename" ? row.name : "新对话", inputValidator: value => Boolean(value && value.trim() && value.trim().length <= 80) || "名称为 1～80 个字符" })
+          const prompt = row.shared ? "全实例将切到新对话。保留旧对话和长期记忆，不迁移原生待办和工具状态。请输入名称。" : "新对话名称（旧对话和长期记忆保留）"
+          const result = await this.$prompt(action === "new" ? prompt : "对话名称", action === "new" ? "新建对话" : "重命名", { inputValue: action === "rename" ? row.name : "新对话", inputValidator: value => Boolean(value && value.trim() && value.trim().length <= 80) || "名称为 1～80 个字符" })
           name = result.value.trim()
         } else if (["archive", "delete", "reset"].includes(action)) {
-          const remote = row.dsh ? "DSH 远端会话解除关联，远端历史保留。" : ""
+          const remote = (row.dsh ? "DSH 远端会话解除关联，远端历史保留。" : "") + (row.shared ? "影响全实例共享 Agent，原生待办和工具状态不会自动恢复。" : "")
           const message = { delete: "删除此对话？短期记录删除，长期记忆和用量记录保留；运行中时不能删除。" + remote, reset: "重置此对话？短期记录清空，长期记忆保留；运行中时不能重置。" + remote, archive: "归档此对话？历史保留，可随时恢复；运行中时不能归档。" }[action]
           if (!(await this.confirm(message, `管理对话 · ${row.name || row.session_id}`))) return
         }
@@ -829,6 +870,7 @@ export default {
 .muted { color: var(--text-color-secondary); font-size: 12px; }
 .full { width: 100%; }
 .search { width: 220px; }
+.zx-panel > [role="status"] .el-button { min-height:44px; }
 .start-steps { list-style: none; margin: 16px 0 0; padding: 0; }
 .start-steps li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border-color); }
 .step-mark { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-color-hover); color: var(--text-color-secondary); font-weight: 600; }

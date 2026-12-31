@@ -59,7 +59,7 @@ export default {
     latency(model) {
       const outcome = this.outcomes?.[model.name]
       if (this.checks?.[model.name] || outcome?.failed) return null
-      const value = this.task(model) === "chat" ? (model.check?.results || []).find((row) => row.item === "chat" && row.status === "supported")?.latency_ms : outcome?.data?.latency_ms
+      const value = this.task(model) === "chat" ? (outcome?.data?.results || model.check?.results || []).find((row) => row.item === "chat" && row.status === "supported")?.latency_ms : outcome?.data?.latency_ms
       return Number.isFinite(value) && value >= 0 ? Math.round(value) : null
     },
     task: modelTask,
@@ -67,6 +67,7 @@ export default {
       const check = this.checks[model.name]; const outcome = this.outcomes[model.name]
       if (check) return { label: check.state === "queued" ? "排队中" : this.task(model) === "chat" ? "核验中" : "测试中", type: "info" }
       if (outcome?.failed) return { label: this.task(model) === "chat" ? "核验失败" : "测试失败", type: "danger" }
+      if (outcome?.context?.payload?.draft_only) return { label: outcome.kind === "check" ? "草稿已核验" : "草稿已测试", type: "info" }
       if (this.task(model) !== "chat" && outcome) return { label: "已测试", type: "success" }
       return checkState(model)
     },
@@ -84,7 +85,7 @@ export default {
       if (outcome?.failed) return outcome.message
       const total = outcome?.data?.latency_ms
       const timing = Number.isFinite(total) ? (outcome.kind === "check" ? "核验耗时 " : "测试耗时 ") + Math.round(total) + " ms" : ""
-      const results = model.check?.results || []
+      const results = outcome?.data?.results || model.check?.results || []
       const failed = results.find((row) => row.item === "chat" && row.status === "failed")
       const detail = failed ? `基本对话失败：${briefDetail(failed.detail)}` : checkSummary(results)
       return [detail, timing].filter(Boolean).join("；")

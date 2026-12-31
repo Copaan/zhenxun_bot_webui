@@ -25,7 +25,7 @@
         <div><dt>连接日期</dt><dd>{{ botInfo.connect_date || "—" }}</dd></div>
       </dl>
     </section>
-    <section v-if="showPolicy" class="plugin-section">
+    <section v-if="policyBot" class="plugin-section">
       <h2><palette-icon name="box" /> 插件策略</h2>
       <dl v-if="policySummary">
         <div><dt>当前模式</dt><dd>{{ policySummary.modeLabel }}</dd></div>
@@ -33,7 +33,11 @@
         <div><dt>禁用被动技能</dt><dd>{{ policySummary.taskCount }}</dd></div>
       </dl>
       <small v-else>{{ policyLoading ? '读取中…' : '策略未读取' }}</small>
-      <el-button type="primary" plain icon="el-icon-setting" @click="openPluginPolicy">进入插件策略</el-button>
+      <div class="policy-links">
+        <el-button type="primary" plain @click="openPluginPolicy('account')">账号设置</el-button>
+        <el-button plain @click="openPluginPolicy('group')">群聊</el-button>
+        <el-button plain @click="openPluginPolicy('private')">私聊</el-button>
+      </div>
     </section>
   </div>
 </template>
@@ -55,14 +59,15 @@ export default {
   computed: {
     botInfo() { return this.$store.state.botInfo || {} },
     statusKnown() { return typeof this.botInfo.status === "boolean" },
-    showPolicy() { return Boolean(this.botInfo.self_id && this.menuAvailable("/plugin-policy")) },
+    policyBot() { return this.menuAvailable("/plugin-policy") && this.botInfo.storage_bot_id },
   },
   watch: {
-    showPolicy: {
+    policyBot: {
       immediate: true,
-      handler(visible) {
-        if (visible) this.getBotModuleData()
-        else this.policySummary = null
+      handler(botId) {
+        this.policySummary = null
+        this.policyLoading = !!botId
+        if (botId) this.getBotModuleData(botId)
       },
     },
   },
@@ -113,14 +118,12 @@ export default {
         this.statusBusy = false
       })
     },
-    getBotModuleData() {
-      if (this.policyLoading || !this.showPolicy) return
-      this.policyLoading = true
-
+    getBotModuleData(botId) {
+      const current = () => !this._isDestroyed && botId === this.policyBot
       this.getRequest(`${this.$root.prefix}/main/get_bot_block_module`, {
-        bot_id: this.botInfo.storage_bot_id || this.botInfo.self_id,
+        bot_id: botId,
       }).then((resp) => {
-        if (this._isDestroyed || !this.showPolicy) return
+        if (!current()) return
         if (resp.suc) {
           if (resp.warning) {
             this.$message.warning(resp.warning)
@@ -138,14 +141,13 @@ export default {
           this.$message.error(resp.info)
         }
       }).catch((error) => {
-        if (!this._isDestroyed && this.showPolicy) this.$message.error(error.response?.data?.detail || error.message || "插件策略状态加载失败")
+        if (current()) this.$message.error(error.response?.data?.detail || error.message || "插件策略状态加载失败")
       }).finally(() => {
-        this.policyLoading = false
+        if (current()) this.policyLoading = false
       })
     },
-    openPluginPolicy() {
-      const botId = this.botInfo.storage_bot_id || this.botInfo.self_id
-      this.$router.push({ path: "/plugin-policy", query: { bot_id: botId } })
+    openPluginPolicy(scope) {
+      this.$router.push({ path: "/plugin-policy", query: { bot_id: this.policyBot, scope } })
     },
   },
 }
@@ -181,6 +183,8 @@ dl div { display:flex; justify-content:space-between; align-items:center; gap:10
 dt { flex:none; color:var(--text-color-secondary); }
 dd { font-weight:650; text-align:right; font-variant-numeric:tabular-nums; }
 .plugin-section h2 { display:flex; align-items:center; gap:8px; font-size:16px; --wash:var(--gold); }
+.policy-links { display:flex; flex-wrap:wrap; gap:6px; }
+.policy-links .el-button { flex:auto; margin:0; padding:0 10px; min-height:44px; }
 @container workspace (min-width:1021px) {
   .left-info-container { align-self:start; }
 }

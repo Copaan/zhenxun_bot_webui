@@ -80,7 +80,7 @@ export default {
         const response = await this.putRequest(this.url(), { expected_revision: this.state.revision, overrides: this.draft }, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
-        this.apply(response.data); this.$message.success(response.info); this.$emit('saved')
+        this.apply(response.data); this.$message.success(response.info); this.$emit('saved', response.data)
       } catch (error) { if (current()) this.error = apiErrorDetail(error, '保存未确认，草稿保留；请刷新核对，不要重复提交') }
       finally { this.saving = false }
     },

@@ -21,8 +21,8 @@
       <template #title>当前配置有 {{ validationIssues.length }} 项引用需要处理</template>
       <div v-for="issue in validationIssues" :key="`${issue.code}-${issue.path}-${issue.message}`"><code>{{ issue.path }}</code> {{ issue.message }}</div>
     </el-alert>
-    <el-alert v-if="operationIssues.length" class="configuration-warning" type="error" :closable="false" show-icon title="本次操作未通过校验">
-      <div v-for="issue in operationIssues" :key="`${issue.code}-${issue.path}-${issue.message}`"><code>{{ issue.path || "AI" }}</code> {{ issue.message }}</div>
+    <el-alert v-if="operationIssues.length" ref="referenceIssues" class="configuration-warning" type="error" :closable="false" show-icon title="本次操作未通过校验">
+      <div v-for="(issue, index) in operationIssues" :key="index"><code>{{ issue.path || "AI" }}</code> {{ issue.message }}</div>
     </el-alert>
 
     <section v-if="loadError && !loading" class="load-error" role="alert">
@@ -80,7 +80,7 @@
                 <div class="subheading"><div><h3>API Keys<a v-if="keyUrl" :href="keyUrl" target="_blank" rel="noopener noreferrer" class="external-link">前往 {{ presets[providerDraft.preset].label }} 获取 API Key<i class="el-icon-top-right"></i></a></h3><p>支持多密钥轮询；密钥失败默认不停用，需自动停用请勾选“自动熔断”。</p></div><el-button size="small" icon="el-icon-plus" @click="addKey">添加密钥</el-button></div>
                 <div v-for="(slot, index) in providerDraft.api_key_slots" :key="slot.clientId" class="secret-row">
                   <el-input v-model="slot.value" autocomplete="new-password" placeholder="输入 API Key" show-password @input="markProviderDirty" />
-                  <el-tooltip content="认证失败后停用该密钥，测试通过或取消勾选后恢复；限流或额度不足时暂停一段时间" placement="top"><el-checkbox v-model="slot.auto_break" @change="markProviderDirty">自动熔断</el-checkbox></el-tooltip>
+                  <el-tooltip content="密钥明确失效时停用，测试通过或取消勾选后恢复。临时认证异常、限流或额度不足时只暂停使用，冷却后自动恢复。" placement="top"><el-checkbox v-model="slot.auto_break" @change="markProviderDirty">自动熔断</el-checkbox></el-tooltip>
                   <el-button type="text" icon="el-icon-delete" class="danger-text" @click="removeKey(index)">删除</el-button>
                 </div>
                 <div v-if="operationError('api_key')" class="field-error" role="alert">{{ operationError("api_key") }}</div>
@@ -108,6 +108,7 @@
                 <el-button v-if="uncheckedModels.length" class="batch-check" size="small" icon="el-icon-finished" :loading="batchChecking" :disabled="batchChecking" @click="checkUncheckedModels">批量核验（{{ uncheckedModels.length }}）</el-button>
               </div>
               <p v-if="providerDraftStatus.code !== 'ready'" class="discovery-hint">{{ providerDraftStatus.reason }}</p>
+              <p v-else-if="temporaryKey" class="discovery-hint">仅用第一把新增密钥探测，不携带服务商附加头和默认参数。结果仅供预览，保存后请按正式配置复测。</p>
               <p v-if="upstreamModels" class="upstream-summary">上游共 {{ upstreamModels.length }} 个模型（{{ formatTime(providerDraft.discovery.updated_at) }} 查询，每天自动刷新）<template v-if="missingModelCount">，{{ missingModelCount }} 个已配置模型上游已下线</template></p>
               <ModelTable :models="filteredModels" :defaults="sectionDrafts.default_models || {}" :provider-name="selectedProviderName" :saved-names="savedModelNames" :upstream="upstreamModels" :busy="Boolean(saving)" :checks="currentModelChecks" :outcomes="currentModelOutcomes" @edit="openEditor" @remove="deleteModel" @check="quickCheck" @test="testModel" @toggle="toggleModel" @set-default="setDefault">
                 <template #empty>{{ providerDraft.models.length ? "没有匹配的模型" : providerHasKey ? "暂无模型" : "暂无模型；填写 API Key 后可自动发现" }}</template>
@@ -127,6 +128,7 @@
         </section>
         <section class="settings-section route-section">
           <div class="section-title"><div><h2>模型路由组</h2><p>主模型失败后依次尝试后备模型。路由组也可作为其他组的目标。</p></div><el-button size="small" icon="el-icon-plus" @click="addGroup">添加路由组</el-button></div>
+          <el-alert v-if="routingIssues.length" type="error" :closable="false" show-icon class="route-issues"><div v-for="(issue, index) in routingIssues" :key="index">{{ issue.message }}</div></el-alert>
           <div class="route-workbench">
             <aside class="route-sidebar">
               <el-input v-model="routeSearch" size="small" clearable prefix-icon="el-icon-search" placeholder="搜索路由组" />
@@ -157,7 +159,6 @@
                 <div v-if="!selectedRouteGroup.targets.length" class="route-empty">尚未配置目标。至少添加一个主模型或路由组。</div>
               </div>
               <el-button icon="el-icon-plus" class="add-route-target" @click="addTarget">{{ selectedRouteGroup.targets.length ? '添加后备目标' : '添加主目标' }}</el-button>
-              <el-alert v-if="routingIssues.length" type="error" :closable="false" show-icon class="route-issues"><div v-for="issue in routingIssues" :key="`${issue.code}-${issue.path}`">{{ issue.message }}</div></el-alert>
             </main>
             <main v-else class="provider-empty"><i class="el-icon-guide"></i><p>选择或新建路由组</p></main>
           </div>
@@ -253,7 +254,7 @@ export default {
     return {
       settingsCategory: { context: "llm_summary", agent: "loop", web_search: "search", deepseek_tools: "media", advanced: "client_settings" }, settingsSearch: { context: "", agent: "", web_search: "", deepseek_tools: "", advanced: "" }, settingsLocalIssues: {}, repairVisible: false, repairPreview: {}, sessionExpired: false, loginUsername: "", loginPassword: "", loggingIn: false, aiEpoch: 0,
       pageTitle: taskTitle(this.$route), mobileDetail: Boolean(this.$route.query.provider),
-      loading: false, loadError: "", saving: "", activeSection: "providers", revision: "", schema: {}, presets: {}, protocols: [], providers: [], validationIssues: [], operationIssues: [], selectedProviderName: "", providerDraft: null,
+      loading: false, loadError: "", saving: "", activeSection: "providers", revision: "", schema: {}, presets: {}, protocols: [], providers: [], validationIssues: [], operationIssues: [], referencePreview: false, selectedProviderName: "", providerDraft: null,
       providerSearch: "", providerDirty: false, modelsDirty: false, modelSearch: "", sectionDrafts: { default_models: {}, model_groups: {}, context: {}, agent: {}, web_search: {}, deepseek_tools: {}, advanced: {} }, originalSections: {}, dirtySections: {}, invalidSections: {}, groupRows: [], routeSearch: "", selectedRouteGroupId: "", routingIssues: [],
       discovering: false, discoveryVisible: false, discoverySearch: "", discoverySelected: [], discoveryError: "", discoveryScope: "", modelChecks: {}, modelOutcomes: {}, draftGeneration: 0, catalog: {}, catalogUpdating: false, batchChecking: false,
       connectionOpen: false, editorVisible: false, editorModel: null, editorIndex: null, modelRenames: {}, settingsTab: "context",
@@ -362,6 +363,7 @@ export default {
       if (!this.providerDraft) return { code: "unavailable", label: "状态待确认", type: "info", reason: "请先选择服务商" }
       const draft = this.providerDraft
       const original = this.providers.find((item) => item.name === this.selectedProviderName)
+      if (this.providerInvalid) return { code: "invalid", label: "待修正", type: "warning", reason: "请检查服务商名称和 JSON 配置。" }
       const draftBase = String(draft.base_url || this.presetBaseUrl(draft.preset, draft.protocol)).trim().replace(/\/$/, "")
       const originalBase = String(original?.base_url || "").replace(/\/$/, "")
       const temporaryKey = Boolean(this.temporaryKey)
@@ -378,7 +380,7 @@ export default {
     },
     groupNameErrors() {
       const counts = this.groupRows.reduce((result, row) => { const name = row.name.trim(); if (name) result[name] = (result[name] || 0) + 1; return result }, {})
-      return this.groupRows.map((row) => !row.name.trim() ? "请填写路由组名称。" : counts[row.name.trim()] > 1 ? "路由组名称不能重复。" : "")
+      return this.groupRows.map((row) => !row.name.trim() ? "请填写路由组名称。" : row.name.includes("/") ? "路由组名称不能包含斜杠。" : counts[row.name.trim()] > 1 ? "路由组名称不能重复。" : "")
     },
     hasGroupErrors() { return this.groupNameErrors.some(Boolean) || this.groupRows.some((group) => Boolean(this.groupIssue(group))) },
   },
@@ -451,6 +453,7 @@ export default {
     },
     applyConfiguration(data, preferredName = "") {
       this.settingsLocalIssues = {}
+      this.referencePreview = data.reference_preview === true
       this.revision = data.revision; this.schema = data.schema || {}; this.presets = data.presets || {}; this.protocols = data.protocols || []; this.providers = clone(data.providers || []); this.validationIssues = data.validation_issues || []; this.operationIssues = []; this.catalog = data.catalog || {}
       this.originalSections = clone(data.sections || {}); this.sectionDrafts = clone(data.sections || {}); this.dirtySections = {}; this.invalidSections = {}; this.groupRows = this.groupsToRows(this.sectionDrafts.model_groups); this.selectedRouteGroupId = this.groupRows.some((item) => item.clientId === this.selectedRouteGroupId) ? this.selectedRouteGroupId : this.groupRows[0]?.clientId || ""; this.routingIssues = []
       const requested = typeof this.$route.query.provider === "string" ? this.$route.query.provider : ""
@@ -553,6 +556,40 @@ export default {
      * 一次保存服务商参数、密钥与模型列表；模型列表未修改时不提交模型
      * @returns {Promise<boolean>} 是否保存成功
      */
+    async confirmReferences({ changes = [], issues = [] }, remove = "") {
+      this.operationIssues = issues
+      if (issues.length) {
+        await this.$nextTick()
+        this.$refs.referenceIssues?.$el.scrollIntoView({ block: "center" })
+        this.$message.warning("未保存。请先处理仍在使用的引用，当前草稿已保留。")
+        return false
+      }
+      if (!changes.length && !remove) return true
+      const h = this.$createElement
+      const summary = remove ? `将删除服务商「${remove}」及其模型和密钥。不会自动改用其他服务商。` : "以下引用将一起更新。继承设置不变，历史记录不会改写。"
+      const message = h("div", { class: "reference-impact" }, [
+        h("p", summary),
+        changes.length ? h("ul", changes.map(text => h("li", text))) : null,
+        !this.referencePreview ? h("p", "旧版本体不支持完整预检，请先核对群聊、人设、场景和 SDK 配置。") : null,
+      ])
+      try {
+        await this.$confirm(message, remove ? "删除服务商？" : "确认引用变更", {
+          type: "warning", confirmButtonText: remove ? "删除服务商" : "保存并更新引用", cancelButtonText: "取消", closeOnClickModal: false,
+        })
+        return true
+      } catch (_) { return false }
+    },
+    async previewProvider(update) {
+      const name = this.selectedProviderName, revision = this.revision, draft = this.providerDraft
+      let plan = {}
+      if (this.referencePreview) {
+        const response = await this.aiPost(`${this.$root.prefix}/ai/providers/${encodeURIComponent(name)}/references`, { expected_revision: revision, update })
+        if (!response.suc || !response.data) throw new Error(response.info || "引用检查未完成。")
+        plan = response.data
+      }
+      if (!this._aiAlive || draft !== this.providerDraft || !(await this.confirmReferences(plan, update ? "" : name))) return false
+      return this._aiAlive && revision === this.revision && name === this.selectedProviderName && draft === this.providerDraft && !this.blockProbeSave()
+    },
     async saveProvider() {
       if (this.blockProbeSave()) return false
       if (this.saving || !this.providerDraft) return false
@@ -563,6 +600,13 @@ export default {
         const submitted = { provider: JSON.stringify(fields), models: includeModels ? JSON.stringify(models) : undefined }
         const path = this.providerDraft.isNew ? "/ai/providers" : `/ai/providers/${encodeURIComponent(this.selectedProviderName)}`
         const payload = this.providerPayload({ includeModels })
+        if (!this.providerDraft.isNew && (payload.name !== this.selectedProviderName || includeModels || payload.base_url !== this.savedProvider?.base_url)) {
+          if (!(await this.previewProvider(payload))) return false
+          if (JSON.stringify(payload) !== JSON.stringify(this.providerPayload({ includeModels }))) {
+            this.$message.warning("草稿已变化，请重新确认。")
+            return false
+          }
+        }
         const response = this.providerDraft.isNew ? await this.aiPost(`${this.$root.prefix}${path}`, payload) : await this.aiPut(`${this.$root.prefix}${path}`, payload)
         if (!response.suc) throw new Error(response.info)
         if (response.data?.apply_mode === "failed") { await this.handleAiApply(response); return false }
@@ -581,10 +625,17 @@ export default {
     async removeProvider() {
       if (this.blockProbeSave()) return
       if (this.saving) return
-      try { await this.$confirm(`删除 ${this.providerDraft.name} 后，引用该服务商的默认模型和路由必须先调整。`, "删除服务商？", { type: "warning", confirmButtonText: "删除", cancelButtonText: "取消" }) } catch (_) { return }
-      if (this.blockProbeSave()) return
       this.saving = "provider"
-      try { const { models, ...fields } = this.providerDraft; const submitted = { provider: JSON.stringify(fields), models: JSON.stringify(models) }; const response = await this.aiDelete(`${this.$root.prefix}/ai/providers/${encodeURIComponent(this.selectedProviderName)}?expected_revision=${encodeURIComponent(this.revision)}`); if (!response.suc) throw new Error(response.info); if (response.data?.apply_mode !== "failed") this.applySavedConfiguration(response.data, "", submitted); await this.handleAiApply(response) } catch (error) { this.captureOperationError(error, "服务商删除失败。") } finally { this.saving = "" }
+      try {
+        if (!(await this.previewProvider(null))) return
+        const { models, ...fields } = this.providerDraft
+        const submitted = { provider: JSON.stringify(fields), models: JSON.stringify(models) }
+        const response = await this.aiDelete(`${this.$root.prefix}/ai/providers/${encodeURIComponent(this.selectedProviderName)}?expected_revision=${encodeURIComponent(this.revision)}`)
+        if (!response.suc) throw new Error(response.info)
+        if (response.data?.apply_mode !== "failed") this.applySavedConfiguration(response.data, "", submitted)
+        await this.handleAiApply(response)
+      } catch (error) { this.captureOperationError(error, "服务商删除失败。") }
+      finally { this.saving = "" }
     },
     openDiscovery() {
       if (this.saving) return this.$message.warning("配置正在保存，请完成后再发现模型。")
@@ -599,7 +650,7 @@ export default {
       const draft = this.providerDraft; const scope = this.probeScope(); const generation = this.draftGeneration; const sequence = ++this._discoverySequence
       this.discovering = true; this.discoveryError = ""
       try {
-        const response = await this.aiPost(this.$root.prefix + "/ai/providers/discover", { expected_revision: this.revision, provider_name: draft.name.trim() || null, saved_provider_name: draft.isNew ? null : this.selectedProviderName, preset: draft.preset || null, protocol: draft.protocol, base_url: String(draft.base_url || "").trim() || null, api_key: this.temporaryKey }, { suppressErrorToast: true })
+        const response = await this.aiPost(this.$root.prefix + "/ai/providers/discover", this.probeConnection(), { suppressErrorToast: true })
         if (!this._aiAlive || draft !== this.providerDraft || generation !== this.draftGeneration || scope !== this.probeScope()) return
         if (!response.suc) throw new Error(response.info)
         this.$set(draft, "discovery", { updated_at: Date.now() / 1000, profiles: response.data.profiles || {} })
@@ -663,24 +714,37 @@ export default {
         if (this.probeCurrent(context)) { this.$set(this.modelOutcomes, model.name, { context, kind: "test", data }); this.$message.success("连接成功，测试耗时 " + data.latency_ms + " ms") }
       } catch (error) { if (this.probeCurrent(context)) { const message = apiErrorDetail(error, "模型测试失败。"); this.$set(this.modelOutcomes, model.name, { context, kind: "test", failed: true, message }); this.$message.error(message) } }
     },
-    /**
-     * 按当前服务商草稿构造模型测试与核验的请求体
-     * @param {object} model 模型配置
-     * @param {string} task 任务类型
-     * @returns {object} 请求体
-     */
-    modelRequestPayload(model, task) {
-      const providerName = this.providerDraft.name.trim() || this.selectedProviderName
-      const { resolved_profile, check, ...modelConfig } = model
+    /** 探测仅引用当前修订中保留的密钥槽位，临时密钥不携带已保存的连接参数。 */
+    probeConnection() {
+      const draft = this.providerDraft
+      const saved = draft.isNew ? null : this.savedProvider
+      const slots = draft.api_key_slots.map(slot => (saved?.api_keys || []).indexOf(String(slot.value || "").trim())).filter(index => index >= 0)
+      const extras = {}
+      if (!this.temporaryKey && !this.providerInvalid) {
+        if (draft.headersText !== jsonText(saved?.headers)) extras.headers = parseJsonObject(draft.headersText)
+        if (draft.paramsText !== jsonText(saved?.params)) extras.params = parseJsonObject(draft.paramsText)
+      }
       return {
+        ...extras,
+        saved_key_slots: slots,
+        draft_only: Boolean(this.temporaryKey || this.providerDirty),
         expected_revision: this.revision,
-        model: `${providerName}/${model.name}`,
-        provider_name: providerName,
+        provider_name: draft.name.trim() || this.selectedProviderName,
         saved_provider_name: this.providerDraft.isNew ? null : this.selectedProviderName,
         preset: this.providerDraft.preset || null,
         protocol: this.providerDraft.protocol,
         base_url: String(this.providerDraft.base_url || "").trim() || null,
         api_key: this.temporaryKey,
+      }
+    },
+    modelRequestPayload(model, task) {
+      const connection = this.probeConnection()
+      const { resolved_profile, check, ...modelConfig } = model
+      const saved = this.savedProvider?.models?.find(item => item.name === model.name)
+      return {
+        ...connection,
+        draft_only: connection.draft_only || !saved || this.modelFingerprint(saved) !== this.modelFingerprint(model),
+        model: `${connection.provider_name}/${model.name}`,
         timeout: this.providerDraft.timeout,
         model_config: modelConfig,
         task,
@@ -688,7 +752,7 @@ export default {
       }
     },
     /**
-     * 核验模型能力，并把核验状态与能力档案写回草稿与已保存配置中的同名模型
+     * 核验模型能力，草稿探测结果不写回已保存模型。
      * @param {object} model 模型配置，可以是编辑中尚未写回列表的配置
      * @param {string[]} items 核验项目
      * @returns {Promise<object>} 后端返回的核验结果
@@ -701,10 +765,14 @@ export default {
         const data = await this.enqueueProbe(context, "/ai/models/check", items)
         if (!this.probeCurrent(context)) throw new Error("核验结果已过期，请重试。")
         const { check, resolved_profile } = data
-        const targets = [this.providerDraft?.models, this.savedProvider?.models].map((models) => (models || []).find((item) => item.name === model.name && this.modelFingerprint(item) === context.fingerprint))
-        targets.filter(Boolean).forEach((item) => { this.$set(item, "check", check); this.$set(item, "resolved_profile", resolved_profile) })
+        if (!context.payload.draft_only) {
+          for (const models of [this.providerDraft.models, this.savedProvider?.models]) {
+            const item = models?.find(row => row.name === model.name && this.modelFingerprint(row) === context.fingerprint)
+            if (item) { this.$set(item, "check", check); this.$set(item, "resolved_profile", resolved_profile) }
+          }
+        }
         this.$set(this.modelOutcomes, model.name, { context, kind: "check", data })
-        return data
+        return { ...data, draft_only: context.payload.draft_only }
       } catch (error) {
         if (this.probeCurrent(context)) this.$set(this.modelOutcomes, model.name, { context, kind: "check", failed: true, message: apiErrorDetail(error, "模型核验失败。") })
         throw error
@@ -712,6 +780,7 @@ export default {
     },
     /** 同一页面的模型请求共用三个并发名额，排队时保留请求快照。 */
     enqueueProbe(context, path, items) {
+      if (this.providerDraftStatus.code !== "ready") return Promise.reject(new Error(this.providerDraftStatus.reason))
       if (this.saving) return Promise.reject(new Error("配置正在保存，请完成后再核验。"))
       if (this.currentModelChecks[context.model.name]) return Promise.reject(new Error("该模型正在核验或排队。"))
       const id = ++this._probeSequence
@@ -786,7 +855,7 @@ export default {
       const savedDraft = this.providerDraft; const savedGeneration = this.draftGeneration
       if (check) await this.checkModels((this.providerDraft?.models || []).filter((model) => targets.includes(model.name)))
       if (savedDraft !== this.providerDraft || savedGeneration !== this.draftGeneration) return
-      await this.fillDefaultModels()
+      if (draft.isNew || (!saved.length && added.length)) await this.fillDefaultModels()
     },
     /**
      * 确定保存后要核验的新增对话模型；新增多个时只核验将作为默认对话模型的那个
@@ -955,7 +1024,7 @@ export default {
     resetSection(name) { this.$set(this.sectionDrafts, name, clone(this.originalSections[name])); if (name === "model_groups") { this.groupRows = this.groupsToRows(this.sectionDrafts.model_groups); this.selectedRouteGroupId = this.groupRows[0]?.clientId || ""; this.routingIssues = [] } this.$set(this.dirtySections, name, false); this.syncDirty() },
     sectionInvalid(name) { return Boolean(this.invalidSections[name]?.length) },
     async saveSection(name, { successMessage } = {}) { if (this.blockProbeSave()) return; const value = this.sectionDrafts[name]; if (this.sectionInvalid(name) || (this.saving && this.saving !== "model_groups")) return; this.saving = name; try { const submitted = { section: name, value: JSON.stringify(name === "model_groups" ? this.groupRows : this.sectionDrafts[name]) }; const response = await this.aiPut(`${this.$root.prefix}/ai/configuration/sections/${name}`, { expected_revision: this.revision, value }); if (!response.suc) throw new Error(response.info); if (response.data?.apply_mode !== "failed") this.applySavedConfiguration(response.data, this.selectedProviderName, submitted); await this.handleAiApply(response, { successMessage }) } catch (error) { this.captureOperationError(error, "AI 配置保存失败。") } finally { this.saving = "" } },
-    groupsToRows(groups) { const names = new Set(Object.keys(groups || {})); return Object.entries(groups || {}).map(([name, targets]) => ({ name, targets: targets.map((value) => ({ kind: names.has(value) ? "group" : "model", value, clientId: uid() })), clientId: uid() })) },
+    groupsToRows(groups) { const names = new Set(Object.keys(groups || {})); return Object.entries(groups || {}).map(([name, targets]) => ({ name, originalName: name, targets: targets.map((value) => ({ kind: names.has(value) ? "group" : "model", value, clientId: uid() })), clientId: uid() })) },
     addGroup() { const group = { name: "", targets: [], clientId: uid() }; this.groupRows.push(group); this.selectedRouteGroupId = group.clientId; this.markGroupsDirty() },
     async removeSelectedGroup() {
       const index = this.groupRows.findIndex(item => item.clientId === this.selectedRouteGroupId)
@@ -1002,11 +1071,15 @@ export default {
         const defaults = clone(this.sectionDrafts.default_models)
         const submitted = { sections: { model_groups: JSON.stringify(this.groupRows), default_models: JSON.stringify(defaults) } }
         const expectedRevision = this.revision
-        const validation = await this.aiPost(`${this.$root.prefix}/ai/configuration/validate-routing`, { value, default_models: defaults, expected_revision: expectedRevision })
+        const groupRenames = Object.fromEntries(this.groupRows.filter(row => row.originalName && row.originalName !== row.name.trim()).map(row => [row.originalName, row.name.trim()]))
+        if (!this.referencePreview && Object.keys(groupRenames).length) throw new Error("请先更新本体，再联动修改路由组名称。")
+        const routing = { default_models: defaults, expected_revision: expectedRevision, group_renames: groupRenames }
+        const validation = await this.aiPost(`${this.$root.prefix}/ai/configuration/validate-routing`, { value, ...routing })
         this.routingIssues = validation.data?.issues || []
         if (!validation.suc || !validation.data?.valid) { this.$message.warning("模型路由校验未通过。"); return }
+        if (!(await this.confirmReferences(validation.data)) || !this._aiAlive || this.revision !== expectedRevision) return
         fallback = "模型路由保存失败。"
-        const response = await this.aiPut(`${this.$root.prefix}/ai/configuration/routing`, { expected_revision: expectedRevision, model_groups: value, default_models: defaults })
+        const response = await this.aiPut(`${this.$root.prefix}/ai/configuration/routing`, { model_groups: value, ...routing })
         if (!response.suc) throw new Error(response.info)
         if (response.data?.apply_mode !== "failed") this.applySavedConfiguration(response.data, this.selectedProviderName, submitted)
         await this.handleAiApply(response)
@@ -1045,6 +1118,12 @@ export default {
 }
 </script>
 
+<style>
+.reference-impact { overflow-wrap: anywhere; }
+.reference-impact ul { margin: 8px 0 0; padding-inline-start: 18px; list-style: disc; max-height: 38vh; overflow-y: auto; }
+.reference-impact li + li { margin-top: 4px; }
+</style>
+
 <style scoped>
 
 .discovery-toolbar { display: flex; gap: 12px; }
@@ -1058,7 +1137,7 @@ export default {
 .ai-page { border-radius:16px; min-height: 100%; padding: 20px 22px 32px; overflow-y: auto; color: var(--text-color); background: var(--bg-color-secondary,#fff); }
 .page-header, .section-title, .subheading, .section-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .page-header { margin-bottom: 12px; }
-.configuration-warning { margin-bottom: 12px; }
+.configuration-warning { margin-bottom: 12px; overflow-wrap: anywhere; max-height: 45vh; overflow-y: auto; align-items: flex-start; }
 .configuration-warning code { margin-right: 6px; }
 .load-error { display: grid; min-height: 260px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 28px; border: 1px solid var(--danger-color); border-radius: 8px; background: var(--bg-color-secondary); }
 .load-error > i { color: var(--danger-color); font-size: 34px; }
@@ -1202,6 +1281,12 @@ export default {
   .provider-workbench.editing-provider .provider-sidebar,
   .provider-workbench:not(.editing-provider):not(.no-sidebar) .provider-main {display:none;}
 }
+</style>
+
+<style>
+.reference-impact { overflow-wrap: anywhere; }
+.reference-impact ul { margin: 8px 0 0; padding-inline-start: 18px; list-style: disc; max-height: 38vh; overflow-y: auto; }
+.reference-impact li + li { margin-top: 4px; }
 </style>
 
 <style scoped>

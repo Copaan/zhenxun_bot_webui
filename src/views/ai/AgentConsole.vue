@@ -352,7 +352,7 @@ export default {
       this.changing = true
       try {
         const target = this.agent ? '全实例共享 Agent 的当前对话' : '当前控制台会话'
-        const remote = this.executor === 'dsh' ? 'DSH 远端会话解除关联，远端历史保留。' : ''
+        const remote = this.executor === 'dsh' ? 'DSH 远端会话解除关联，远端历史保留，原生待办和工具状态不会自动恢复。' : ''
         await this.$confirm(`重置${target}？短期记录清空，长期记忆保留；运行中时不能重置。${remote}`, '确认重置', { type: 'warning', confirmButtonText: '确认重置' })
         if (!current()) return
         const response = this.agent
@@ -375,7 +375,7 @@ export default {
       const current = () => !this.disposed && seq === this.historySeq && scene === this.resolvedScene && !this.running && hasValidAuthToken() && token === getAuthToken() && epoch === businessNetworkEpoch() && !isBusinessNetworkFrozen()
       this.changing = true
       try {
-        const { value } = await this.$prompt('新对话名称（旧对话和长期记忆保留）', '新建对话', { inputValue: '新对话', inputValidator: text => Boolean(text && text.trim() && text.trim().length <= 80) || '名称为 1～80 个字符' })
+        const { value } = await this.$prompt('全实例将切到新对话。保留旧对话和长期记忆，不迁移原生待办和工具状态。请输入名称。', '新建对话', { inputValue: '新对话', inputValidator: text => Boolean(text && text.trim() && text.trim().length <= 80) || '名称为 1～80 个字符' })
         if (!current()) return
         const response = await this.postRequest(this.url('/chat/sessions'), { scene_id: scene, session_id: null, expected_revision: revision, action: 'new', name: value.trim() }, QUIET)
         if (!current()) return

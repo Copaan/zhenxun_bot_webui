@@ -12,6 +12,36 @@ export function restoreModeHint(mode) {
   return restoreModes.find(item => item.value === mode)?.hint || "沿用原任务的恢复方式。"
 }
 
+// 与提交范围保持一致：完全替换不使用其他模式下暂存的选表结果。
+export function restorePluginScope(summary, mode, tables, categories) {
+  const all = mode === "replace_database"
+  const counts = summary?.database?.tables || {}
+  const selected = new Set(all ? Object.keys(counts) : tables)
+  const withCode = categories.includes("plugins")
+  const pending = []
+  const excluded = []
+  for (const group of summary?.missing_plugins || []) {
+    const included = group.tables.filter(name => selected.has(name))
+    excluded.push(...group.tables.filter(name => !selected.has(name)))
+    if (included.length && !(withCode && group.in_archive)) {
+      pending.push({ ...group, tables: included })
+    }
+  }
+  const affected = pending.flatMap(group => group.tables)
+  const impact = names => {
+    const rows = names.reduce((sum, name) => sum + counts[name], 0)
+    return `${names.length} 张表、${rows.toLocaleString("zh-CN")} 行数据`
+  }
+  const exclusion = excluded.length ? `本次不导入 ${impact(excluded)}（缺少本地插件）。` : ""
+  return {
+    pending, affected, all,
+    ready: !pending.length && (all || selected.size > 0),
+    impact: impact(affected),
+    exclusion,
+    confirmation: exclusion + (withCode ? "将恢复备份中的全部插件代码，覆盖同名文件。" : ""),
+  }
+}
+
 export function restoreOptions(mode, backup, tables, source) {
   return {
     restore_mode: mode, backup_before_replace: backup,

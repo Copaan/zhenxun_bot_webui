@@ -26,7 +26,7 @@
     <div class="run-split">
       <div ref="list" class="run-list" tabindex="-1" :aria-busy="String(loading)">
         <p v-if="!rows.length && !listError" class="muted no-runs"><img src="/palette/records.svg" alt="">{{ loading ? '正在读取…' : filterCount ? '没有匹配的记录' : '暂无运行记录' }}</p>
-        <div v-if="rows.length" class="run-row headings"><span>时间</span><span>来源</span><span>状态</span><span>输入</span><span class="model">模型</span><span class="elapsed">耗时</span><span class="tokens">Tokens</span></div>
+        <div v-if="rows.length" class="run-row headings"><span>时间</span><span>来源</span><span>状态</span><span>输入</span><span class="model">记录模型</span><span class="elapsed">耗时</span><span class="tokens">Tokens</span></div>
         <button v-for="item in rows" :key="item.run_id" type="button" class="run-row" :data-run-id="item.run_id" :aria-pressed="selectedId === item.run_id" @click="selectRun(item)">
           <span class="run-meta">
             <time>{{ formatTime(item.created_at) }}</time>
@@ -58,11 +58,11 @@
           <div class="run-context">
             <time>{{ formatTime(row.created_at) }}</time>
             <span>{{ runSource(row) }} {{ proactiveSources[row.source] }} · {{ row.user_id }} {{ row.persona }}</span>
-            <b v-if="row.model">{{ row.model }}</b>
+            <b v-if="row.model && !row.details.configured_model && !row.details.dsh?.model">记录模型：{{ row.model }}</b>
           </div>
           <template v-if="feedback.length || row.error">
             <strong>运行说明</strong>
-            <p v-for="line in feedback" :key="line">{{ line }}</p>
+            <p v-for="(line, index) in feedback" :key="line" :class="{ 'error-text': index === 0 && row.details.dsh && row.details.dsh.model_error }">{{ line }}</p>
             <pre v-if="technicalError(row)" class="error-text">{{ technicalError(row) }}</pre>
           </template>
           <strong>输入</strong><pre>{{ row.input || "无文本输入" }}</pre>
@@ -89,11 +89,10 @@
             <p v-if="row.details.dsh.pruned_results">原生工具结果裁剪：已替换 {{ row.details.dsh.pruned_results }} 条</p>
             <p v-if="row.details.dsh.pressure" class="muted">会话开始前的记录：<span v-if="row.details.dsh.pressure.pressureTokens != null">上次输入 {{ row.details.dsh.pressure.pressureTokens }} tokens；</span><span v-if="row.details.dsh.pressure.projectedTokens != null">预计输入 {{ row.details.dsh.pressure.projectedTokens }} tokens；</span><span v-if="row.details.dsh.pressure.contextWindow">窗口 {{ row.details.dsh.pressure.contextWindow }} tokens</span></p>
           </template>
-          <p v-if="row.details.dsh && row.details.dsh.model_error" class="error-text">模型请求失败：{{ row.details.dsh.model_error.code || '原因未报告' }}<span v-if="row.details.dsh.model_error.window"> · 上下文窗口 {{ row.details.dsh.model_error.window }}</span><span v-if="row.details.dsh.model_error.input"> · 单次输入 {{ row.details.dsh.model_error.input }}</span><span v-if="row.details.dsh.model_error.output"> · 预留输出 {{ row.details.dsh.model_error.output }}</span></p>
           <details class="preparation">
             <summary>本轮准备与注入</summary>
             <p>准备：{{ preparationLabel(row.details) }}</p>
-            <p v-if="row.details && row.details.configuration">执行器：{{ runnerNames[row.details.configuration.executor] || row.details.configuration.executor }} · 人设：{{ row.persona || '内置默认' }} · 模型：{{ row.details.configuration.model || '未记录' }}</p>
+            <p v-if="row.details && row.details.configuration">执行器：{{ runnerNames[row.details.configuration.executor] || row.details.configuration.executor }} · 人设：{{ row.persona || '内置默认' }}</p>
             <p v-else class="muted">配置快照：未记录</p>
             <p v-for="(line, index) in toolLines(row.details)" :key="'tool-summary-' + index">{{ line }}</p>
             <template v-if="row.details.injections">
@@ -256,7 +255,11 @@ export default {
     },
     deliveryLabel,
     deliveryDescription,
-    technicalError(row) { return /^CancelledError:?\s*$/.test(row.error) ? "" : row.error },
+    technicalError(row) {
+      if (/^CancelledError:?\s*$/.test(row.error)) return ""
+      if (row.details?.dsh?.model_error && /^DSH (?:本轮)?模型(?:服务鉴权|请求)失败/.test(row.error)) return ""
+      return row.error
+    },
     runStatusLabel(row) {
       const delivery = row.details?.delivery
       if (row.status === "error" && delivery?.reply_issue === "silent_marker") return "模型未作答"
@@ -381,11 +384,12 @@ export default {
       lines.push(`状态：${this.runStatusLabel(row)} | 耗时：${this.elapsed(row)} | 用量：${row.tokens ?? "—"} tokens | 工具：${row.tools ?? "—"} 次`, this.cacheSummary(details))
       const meta = [this.formatTime(row.created_at), this.runSource(row), [row.user_id, row.persona].filter(Boolean).join(" ")].filter(Boolean)
       if (meta.length) lines.push(meta.join(" · "))
-      if (row.model) lines.push(`模型：${row.model}`)
+      if (row.model && !details.configured_model && !details.dsh?.model) lines.push(`记录模型：${row.model}`)
       lines.push("", "【输入】", row.input || "无")
       lines.push("", "【输出】", row.output || "无")
       const feedback = runFeedback(row)
-      if (this.technicalError(row)) feedback.push(row.error)
+      const technical = this.technicalError(row)
+      if (technical) feedback.push(technical)
       if (feedback.length) lines.push("", "【运行说明】", ...feedback)
       if (details.delivery) {
         const delivery = details.delivery
@@ -402,7 +406,7 @@ export default {
       }
       const prepLines = [`准备：${this.preparationLabel(details)}`]
       if (details.configuration) {
-        prepLines.push(`执行器：${this.runnerNames[details.configuration.executor] || details.configuration.executor} · 人设：${row.persona || "内置默认"} · 模型：${details.configuration.model || "未记录"}`)
+        prepLines.push(`执行器：${this.runnerNames[details.configuration.executor] || details.configuration.executor} · 人设：${row.persona || "内置默认"}`)
       }
       prepLines.push(...this.toolLines(details))
       if (details.background) {

@@ -1,7 +1,7 @@
 <template>
   <div class="ai-proactive">
     <div class="task-actions">
-      <div class="pane-switch" role="group" aria-label="主动对话分区">
+      <div v-if="!groupsOnly" class="pane-switch" role="group" aria-label="主动对话分区">
         <button type="button" :aria-pressed="pane === 'groups'" @click="pane = 'groups'">
           <palette-icon name="people" :size="19" />按群设置
           <span v-if="groupsDirty" class="pending">未保存</span>
@@ -13,6 +13,7 @@
       </div>
       <div v-if="pane === 'groups'" class="heading-actions">
         <el-input v-model="search" size="small" prefix-icon="el-icon-search" clearable placeholder="搜索群号或群名" label="搜索群号或群名" class="search" />
+        <el-button size="small" icon="el-icon-setting" @click="defaultsVisible = true">全局默认设置</el-button>
         <el-button size="small" icon="el-icon-refresh" :loading="loading" @click="refreshGroups">刷新</el-button>
       </div>
       <div v-else class="heading-actions">
@@ -21,10 +22,11 @@
       </div>
     </div>
     <div v-show="pane === 'groups'" class="group-pane" v-loading="loading">
+      <p class="muted">同一群的 Bot 共用插话和偷表情设置。各 Bot 的启用策略独立，保存这里不会开启已禁用的插件。</p>
       <div class="group-notes">
         <details>
           <summary>设置说明</summary>
-          <p>概率模式按消息抽样，监听模式攒够消息再判断。限额留空继承全局，0 表示不限。</p>
+          <p>概率模式按消息抽样，监听模式攒够消息再判断。插话、偷表情、冷却和每日次数留空时继承全局设置。本群日预算留空或为 0 时不单独限额，仍受全局预算限制。</p>
         </details>
         <div v-if="overview && !stateError" class="activity">
           <span>今日消耗 <b>{{ overview.used_tokens.toLocaleString() }}</b> tokens</span>
@@ -34,8 +36,18 @@
       <el-alert v-if="groupsError" title="群设置加载失败，请刷新" :description="groupsError" type="error" :closable="false" show-icon />
       <el-alert v-else-if="stateError" :title="stateError" type="warning" :closable="false" show-icon />
       <p v-if="statesLoading" class="muted">正在读取当前页的运行状态，群设置可先编辑。</p>
-      <el-table v-if="rows.length || (!groupsError && !loading)" class="record-form" data-adaptive="proactive" :cell-style="$tableLabel" :data="pagedRows" size="small" row-key="group_id" :empty-text="search.trim() ? '没有匹配的群' : '暂无群'">
-        <el-table-column class-name="record-title" label="群" min-width="160"><template #default="{ row }"><div><strong>{{ row.group_name || "未命名" }}</strong></div><small class="muted">{{ row.group_id }}<template v-if="!row.enabled"> · AI 已关闭</template></small></template></el-table-column>
+      <p v-if="!filteredRows.length && !loading && !groupsError" role="status">
+        {{ emptyGroups(search, initialGroupId) }}
+        <el-button v-if="search.trim()" type="text" @click="search = ''">清空搜索</el-button>
+      </p>
+      <el-table v-if="filteredRows.length" class="record-form" data-adaptive="proactive" :cell-style="$tableLabel" :data="pagedRows" size="small" row-key="group_id">
+        <el-table-column class-name="record-title" label="群" min-width="160">
+          <template #default="{ row }">
+            <div><strong>{{ row.group_name || "未命名" }}</strong></div>
+            <small class="muted">{{ row.group_id }}<template v-if="!row.enabled"> · 群 AI 默认关闭</template></small>
+            <div v-if="row.hasOverrides"><small>部分账号有场景覆盖，覆盖项优先。</small></div>
+          </template>
+        </el-table-column>
         <el-table-column label="插话" width="110"><template #default="{ row }"><el-select v-model="row.form.mode" @change="row.feedback = ''" :aria-label="row.group_id + ' 插话'" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
         <el-table-column label="偷表情" width="110"><template #default="{ row }"><el-select v-model="row.form.steal" @change="row.feedback = ''" :aria-label="row.group_id + ' 偷表情'" size="mini" clearable placeholder="全局"><el-option v-for="(label, value) in modeNames" :key="value" :label="label" :value="value" /></el-select></template></el-table-column>
         <el-table-column label="冷却（秒）" width="110"><template #default="{ row }"><el-input-number v-model="row.form.cooldown" @change="row.feedback = ''" size="mini" label="冷却（秒）" :min="0" :max="86400" :controls="false" placeholder="全局" /></template></el-table-column>
@@ -55,7 +67,9 @@
 
       <el-pagination v-if="filteredRows.length > 20" :current-page.sync="page" :page-size="20" :pager-count="5" :total="filteredRows.length" layout="total, prev, pager, next" />
     </div>
-    <div v-show="pane === 'tasks'" class="task-pane" v-loading="tasksLoading">
+    <UpdateDialog v-if="defaultsVisible" module="ai_chat" :config-sections="['主动插话', '偷表情']"
+      config-title="主动对话 · 全局默认设置" @close="closeDefaults" />
+    <div v-if="!groupsOnly" v-show="pane === 'tasks'" class="task-pane" v-loading="tasksLoading">
       <p class="task-hint">任务按创建者身份执行和计量。在这里新建的任务归当前管理账号。关闭 Bot 会中断执行，错过不补跑。</p>
       <el-alert v-if="tasksError" :title="tasksError" type="error" :closable="false" />
       <el-table v-else class="record-details" data-adaptive="proactive" :cell-style="$tableLabel" :data="tasks" size="small" row-key="id" empty-text="暂无主动任务">
@@ -131,6 +145,8 @@ import { apiErrorDetail } from "@/utils/api-error"
 import { businessNetworkEpoch } from "@/utils/restart-network"
 import { hasValidAuthToken } from "@/utils/auth-token"
 import { focusAction } from "@/utils/panel-focus"
+import UpdateDialog from "@/components/plugin/UpdateDialog.vue"
+import { emptyGroups, filterGroups } from "./chatGroups"
 
 const QUIET = { suppressErrorToast: true, timeout: 15000 }
 const number = (value) => (value === undefined || value === null || value === "" ? null : value)
@@ -144,9 +160,15 @@ const formOf = (proactive) => Object.fromEntries(FIELDS.map((key) => [key, proac
 
 export default {
   name: "AIProactive",
+  components: { UpdateDialog },
+  props: {
+    groupsOnly: Boolean,
+    initialGroupId: { type: String, default: "" },
+  },
   data() {
     return {
-      loading: false, groupsError: "", search: "", page: 1, rows: [], tasks: [], bots: [], overview: null,
+      loading: false, groupsError: "", search: this.initialGroupId, page: 1, rows: [], tasks: [], bots: [], overview: null,
+      defaultsVisible: false,
       detailVisible: false, detailTask: null,
       pane: "groups", tasksLoading: false, tasksError: "", taskRequest: 0,
       statesLoading: false, stateError: "", disposed: false, loadRequest: 0, stateRequest: 0,
@@ -159,24 +181,28 @@ export default {
     }
   },
   computed: {
+    groupsSaving() { return this.rows.some(row => row.saving) },
     groupsDirty() { return this.rows.some(this.hasChanges) },
     dirty() { return this.groupsDirty || (this.taskForm.visible && JSON.stringify(this.taskForm) !== this.taskBaseline) },
     pagedRows() { return this.filteredRows.slice((this.page - 1) * 20, this.page * 20) },
-    filteredRows() {
-      const keyword = this.search.trim()
-      return keyword ? this.rows.filter((row) => row.group_id.includes(keyword) || (row.group_name || "").includes(keyword)) : this.rows
-    },
+    filteredRows() { return filterGroups(this.rows, this.search, this.initialGroupId) },
   },
   watch: {
+    initialGroupId(value) { this.search = value },
     dirty(value) { setDirtyState("proactive-edits", value) },
     search() { this.page = 1 },
     pagedRows(rows, before) {
       if (rows.length !== before.length || rows.some((row, i) => row !== before[i])) this.loadStates()
     },
   },
-  mounted() { this.loadGroups(); this.loadTasks() },
+  mounted() { this.loadGroups(); if (!this.groupsOnly) this.loadTasks() },
   beforeDestroy() { clearDirtyState("proactive-edits"); this.disposed = true; this.loadRequest++; this.stateRequest++ },
   methods: {
+    emptyGroups,
+    closeDefaults(saved) {
+      this.defaultsVisible = false
+      if (saved) this.loadStates()
+    },
     hasChanges(row) { return FIELDS.some(key => number(row.form[key]) !== number(row.saved[key])) },
     async request(method, url, data) {
       const response = await this[`${method}Request`](`${this.$root.prefix}/ai${url}`, data, QUIET)
@@ -192,7 +218,7 @@ export default {
       this.loadGroups()
     },
     async loadGroups() {
-      if (this.loading || this.disposed || this.rows.some(row => row.saving)) return
+      if (this.loading || this.disposed || this.groupsSaving) return
       const request = ++this.loadRequest, epoch = businessNetworkEpoch()
       const current = () => !this.disposed && request === this.loadRequest && epoch === businessNetworkEpoch() && hasValidAuthToken()
       this.loading = true
@@ -202,6 +228,7 @@ export default {
         this.groupsError = ""
         this.rows = groups.data.map((item) => ({
           group_id: item.group_id, group_name: item.group_name, enabled: item.enabled, saving: false, feedback: "",
+          hasOverrides: item.has_scene_overrides,
           form: formOf(item.proactive || {}), saved: formOf(item.proactive || {}), policy: "",
           states: [],
         }))
@@ -225,6 +252,7 @@ export default {
     },
     async loadStates() {
       const request = ++this.stateRequest, epoch = businessNetworkEpoch(), ids = this.pagedRows.map(row => row.group_id)
+      if (!ids.length) { this.overview = null; this.stateError = "" }
       if (this.disposed || !ids.length || !hasValidAuthToken()) { this.statesLoading = false; return }
       const current = () => !this.disposed && request === this.stateRequest && epoch === businessNetworkEpoch() && hasValidAuthToken()
       this.statesLoading = true; this.stateError = ""
@@ -339,6 +367,7 @@ export default {
 .task-actions,.heading-actions,.pane-switch,.activity,.group-notes { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .task-actions { justify-content:space-between; gap:12px; }
 .search { width:230px; }
+.heading-actions .el-button { margin-left:0; }
 .el-input-number, .el-select { width:90px; }
 .pane-switch { padding:4px; background:var(--bg-color); border-radius:16px; gap:4px; }
 .pane-switch button { display:flex; justify-content:center; align-items:center; gap:7px; min-height:44px; padding:6px 14px; border-radius:12px; font-weight:650; color:var(--text-color-secondary); }
@@ -347,6 +376,8 @@ export default {
 .pending { color:var(--warning-color); }
 .group-notes,.task-hint { font-size:13px; color:var(--text-color-secondary); line-height:1.6; }
 .group-notes { gap:0 12px; margin-block:6px; }
+.group-pane > p { line-height:1.6; margin-block:10px; }
+.group-pane > p .el-button { min-height:44px; }
 .group-notes details { max-width:100%; }
 .group-notes summary { line-height:44px; color:var(--palette-violet-ink); cursor:pointer; }
 .group-notes p,.task-hint { margin:10px 0 14px; }
@@ -354,6 +385,7 @@ export default {
 .activity b { color:var(--palette-violet-ink); font-size:15px; font-variant-numeric:tabular-nums; }
 .group-pane ::v-deep .record-submit small { display:block; color:var(--palette-violet-ink); overflow-wrap:anywhere; }
 @container fields (max-width:1050px) {
+  .group-pane ::v-deep .el-table__row td.el-table__cell { background-color:transparent !important; }
   .group-pane ::v-deep td.record-submit { grid-column:1/-1; }
   .group-pane ::v-deep td.group-status { grid-column:1/-1; }
   .group-pane ::v-deep .group-status .cell { line-height:1.5; color:var(--text-color); }
@@ -372,12 +404,15 @@ export default {
   .group-pane ::v-deep .el-table__row { --field-count:5; }
 }
 @container workspace (max-width:780px) {
+  .group-pane ::v-deep :is(.el-pagination,.el-pager) { display:flex; flex-wrap:wrap; align-items:center; gap:3px; white-space:normal; }
   .pane-switch,.heading-actions { width:100%; }
   .pane-switch button { flex:auto; padding:4px; gap:5px; font-size:14px; }
   .heading-actions .search { min-width:0; flex:1; }
   .heading-actions { justify-content:space-between; }
 }
 @container workspace (max-width:480px) {
+  .heading-actions .search { flex-basis:100%; }
+  .heading-actions .el-button { flex:auto; min-height:44px; }
   .group-notes { gap:0; }
   .activity { padding-top:6px; }
   .pane-switch:has(.pending) .palette-icon { display:none; }

@@ -15,10 +15,10 @@
       <palette-icon name="box" :size="30" />
       <div class="plugin-info">
         <h2 class="plugin-title">
-          {{ updateData.plugin_name }}
-          <span class="plugin-version">v{{ updateData.version }}</span>
+          {{ configTitle || updateData.plugin_name }}
+          <span v-if="!configSections" class="plugin-version">v{{ updateData.version }}</span>
         </h2>
-        <div class="plugin-meta">
+        <div v-if="!configSections" class="plugin-meta">
           <span class="plugin-module">{{ updateData.module }}</span>
           <span class="plugin-author" v-if="updateData.author">
             <i class="el-icon-user"></i> {{ updateData.author }}
@@ -30,12 +30,12 @@
     <!-- 内容区域 -->
     <div class="plugin-content" v-loading="loadingDetails || saving" :element-loading-text="saving ? '正在保存配置，请稍候…' : '正在读取插件配置…'">
       <div :inert="saving || loadingDetails ? '' : null">
-      <el-tabs v-if="hasPluginConfigs" v-model="activeTab" class="plugin-tabs">
+      <el-tabs v-if="hasPluginConfigs && !configSections" v-model="activeTab" class="plugin-tabs">
         <el-tab-pane label="基础设置" name="basic" />
         <el-tab-pane :label="`插件配置 · ${configFieldCount} 项`" name="config" />
       </el-tabs>
       <!-- 基础配置区域 -->
-      <div v-show="activeTab === 'basic'" class="settings-container">
+      <div v-if="!configSections" v-show="activeTab === 'basic'" class="settings-container">
         <div class="settings-section">
           <div v-if="!hasPluginConfigs" class="section-header">
             <i class="el-icon-setting"></i>
@@ -176,16 +176,17 @@
                   <i class="el-icon-remove"></i>
                 </div>
                 <div class="setting-content">
-                  <div class="setting-label">禁用类型</div>
+                  <div class="setting-label">可用范围</div>
                   <div class="setting-control">
                     <el-select
-                      v-model="updateData.block_type"
-                      placeholder="选择类型"
+                      :value="updateData.block_type || 'BOTH'"
+                      aria-label="可用范围"
                       class="neko-select"
-                      clearable
+                      @change="updateData.block_type = $event === 'BOTH' ? null : $event"
                     >
                       <el-option v-for="item in blockTypeOptions" :key="item.value" :label="item.label" :value="item.value" />
                     </el-select>
+                    <div v-if="updateData.block_type === 'ALL'" class="setting-description">{{ rangeWarning }}</div>
                   </div>
                 </div>
               </div>
@@ -196,7 +197,7 @@
 
       <!-- 插件配置区域 -->
       <div v-if="hasPluginConfigs" v-show="activeTab === 'config'" class="config-panel">
-        <el-input v-if="configFieldCount > 6" v-model="configSearch" clearable prefix-icon="el-icon-search" placeholder="搜索配置项或说明" class="config-search" />
+        <el-input v-if="configFieldCount > 6" v-model="configSearch" clearable prefix-icon="el-icon-search" label="搜索配置项或说明" placeholder="搜索配置项或说明" class="config-search" />
         <ConfigGroupEditor v-for="group in configGroups" v-show="groupMatches(group, configSearch)" :key="group.module" :group="group" :hide-title="configGroups.length === 1 && !envFields.length && group.module === updateData.module" :issues="configIssues" :query="fieldQuery(group)" @change="configIssues = []" />
         <section v-if="envFields.length" v-show="envFields.some(envMatches)" class="env-config-section">
           <header class="env-group-heading">
@@ -239,7 +240,7 @@
     <div slot="footer" class="dialog-footer">
       <div class="action-buttons">
         <button
-          v-if="canUninstall"
+          v-if="allowUninstall && !configSections && canUninstall"
           class="cancel-button uninstall-button"
           :disabled="saving || loadingDetails"
           @click="requestUninstall"
@@ -247,7 +248,7 @@
           <i class="el-icon-delete"></i>
           <span>{{ updateData.management_source === "nonebot_store" ? "前往卸载" : "卸载插件" }}</span>
         </button>
-        <span v-else-if="updateData.uninstall_reason">{{ updateData.uninstall_reason }}</span>
+        <span v-else-if="allowUninstall && !configSections && updateData.uninstall_reason">{{ updateData.uninstall_reason }}</span>
         <button class="cancel-button" :disabled="saving" @click="close">
           <i class="el-icon-close"></i>
           <span>取消</span>
@@ -271,12 +272,16 @@ import { handleApplyResult } from "@/utils/apply-result"
 import { clearDirtyState, setDirtyState } from "@/utils/dirty-state"
 import NeonInput from "@/components/ui/NeonInput.vue"
 import { checkConfig } from "@/utils/check"
+import { rangeOptions, rangeWarning } from "@/utils/plugin-range"
 
 export default {
   name: "NekoPluginDialog",
   props: {
     module: String,
+    allowUninstall: { type: Boolean, default: true },
     tab: { type: String, default: "basic" },
+    configSections: Array,
+    configTitle: String,
   },
   components: {
     ConfigGroupEditor,
@@ -294,7 +299,7 @@ export default {
       callback()
     }
     return {
-      activeTab: this.tab, configSearch:"", configIssues: [], configGroups: [], configRevision: "",
+      activeTab: this.configSections ? "config" : this.tab, configSearch:"", configIssues: [], configGroups: [], configRevision: "",
       envFields: [], envValues: {}, originalEnvValues: {}, envRevision: "", envSourceFile: "", envIssues: [],
       visible: false,
       saving: false, loadingDetails: false, disposed: false,
@@ -304,11 +309,7 @@ export default {
         value: i + 1,
         label: `等级 ${i + 1}`,
       })),
-      blockTypeOptions: [
-        { value: "ALL", label: "全部" },
-        { value: "GROUP", label: "群聊" },
-        { value: "PRIVATE", label: "私聊" },
-      ],
+      blockTypeOptions: rangeOptions, rangeWarning,
       updateData: {
         plugin_name: "",
         version: 0,
@@ -331,7 +332,7 @@ export default {
   },
   mounted() {
     this.getPluginDetail()
-    this.getPluginMenuType()
+    if (!this.configSections) this.getPluginMenuType()
   },
   beforeDestroy() {
     this.disposed = true
@@ -471,10 +472,22 @@ export default {
             env_source_file: envSourceFile,
             ...plugin
           } = resp.data
+          if (!plugin.status && !plugin.block_type) plugin.block_type = "ALL"
           this.updateData = plugin
           this.initialData = JSON.stringify(plugin)
           this.configGroups = normalizeGroups(groups)
           this.configRevision = revision
+          if (this.configSections) {
+            this.configGroups = this.configGroups
+              .filter(group => group.module === this.module)
+              .map(group => ({ ...group, fields: group.fields.filter(field => this.configSections.includes(field.ui?.section)) }))
+              .filter(group => group.fields.length)
+            if (!this.configGroups.length) {
+              this.$message.warning("未找到对应配置项，请检查插件是否已加载或更新本体。")
+              this.$emit("close")
+            }
+            return
+          }
           this.envFields = envFields || []
           this.envRevision = envRevision || ""
           this.envSourceFile = envSourceFile || ""
@@ -596,10 +609,17 @@ export default {
         }
         if (baseChanged) {
           currentStage = "base"
-          const data = JSON.parse(JSON.stringify(this.updateData))
-          data.expected_revision = data.policy_revision
-          data.block_type = data.block_type || null
-          baseResponse = await this.postRequest(`${this.$root.prefix}/plugin/update_plugin`, data)
+          const initial = JSON.parse(this.initialData)
+          const fields = ["default_status", "limit_superuser", "level", "cost_gold", "menu_type", "block_type", "ignore_statistics"]
+          const data = initial.detail_revision
+            ? { module: initial.module, expected_detail_revision: initial.detail_revision }
+            : { ...this.updateData, expected_revision: initial.policy_revision }
+          if (initial.detail_revision) {
+            for (const field of fields) {
+              if (this.updateData[field] !== initial[field]) data[field] = this.updateData[field]
+            }
+          }
+          baseResponse = await this.postRequest(`${this.$root.prefix}/plugin/update_plugin`, data, { suppressErrorToast: true })
           if (!baseResponse.suc || baseResponse.warning) throw new Error(baseResponse.warning || baseResponse.info)
           this.initialData = JSON.stringify(this.updateData)
         }
@@ -615,6 +635,10 @@ export default {
         return
       }
       clearDirtyState(this.dirtySource)
+      if (baseResponse?.data?.publication_pending) {
+        this.$message.warning(baseResponse.info)
+        if (!envResponse && !configResponse) return this.$emit("close", true)
+      }
       const primaryResponse = [envResponse, configResponse, baseResponse].find(resp => resp?.data?.restart_required)
         || envResponse || configResponse || baseResponse
       await handleApplyResult(this, primaryResponse, {
@@ -632,7 +656,7 @@ export default {
 .plugin-header, .plugin-meta, .setting-card, .section-header, .action-buttons { display:flex; align-items:center; gap:10px; }
 .plugin-header { --wash:var(--gold); }
 .plugin-info { min-width:0; overflow-wrap:anywhere; }
-.plugin-title { font-size:18px; font-weight:700; }
+.plugin-title { font-size:18px; font-weight:700; line-height:1.4; text-wrap:balance; }
 .plugin-meta, .plugin-version, .setting-description { font-size:12px; color:var(--text-color-secondary); font-weight:400; }
 .plugin-meta { flex-wrap:wrap; gap:4px 12px; }
 .plugin-content { min-height:80px; container:settings / inline-size; }
@@ -663,6 +687,10 @@ label.setting-label { display:block; cursor:pointer; }
 .env-changed { margin-top:8px; font-size:11px; color:var(--primary-color); }
 .env-overridden { margin-top:6px; font-size:11px; color:var(--warning-color, #b7791f); }
 .config-empty { padding:40px 0; color:var(--text-color-secondary); text-align:center; font-size:13px; }
+@media(max-width:380px) {
+  .plugin-header { gap:6px; }
+  .plugin-title { font-size:16px; }
+}
 @media(max-width:699px), (pointer:coarse) {
   .action-buttons { gap:5px; }
   .action-buttons button { padding:6px 10px; min-height:44px; }

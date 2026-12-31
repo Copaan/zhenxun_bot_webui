@@ -32,7 +32,7 @@
       <!-- 右侧详情信息 -->
       <div class="workspace-panel detail-container" :inert="selecting ? '' : null">
         <div class="mobile-bar">
-          <el-button type="text" icon="el-icon-arrow-left" @click="showMobileView('chat')">返回聊天</el-button>
+          <el-button type="text" icon="el-icon-arrow-left" @click="showMobileView(detailReturn)">{{ detailReturn === "list" ? "返回列表" : "返回聊天" }}</el-button>
           <span class="mobile-bar-title">详细信息</span>
         </div>
         <DetailInfo ref="detailInfo" @startChat="startChat" class="panel-body" />
@@ -65,12 +65,19 @@ export default {
     return {
       requestDialogVisible: false,
       mobileView: "list",
+      detailReturn: "list",
       selecting: false,
       requestCount: 0,
     }
   },
   mounted() {
-    if (this.$store.state.botInfo?.self_id) this.getRequestCount()
+    const bot = this.$store.state.botInfo
+    if (!bot?.self_id) return
+    this.getRequestCount()
+    const { bot_id, group_id } = this.$route.query
+    if (bot.storage_bot_id && bot_id === bot.storage_bot_id && typeof group_id === "string" && /^[1-9]\d*$/.test(group_id)) {
+      this.getDetail("group", group_id, false)
+    }
   },
   methods: {
     getRequestCount() {
@@ -98,6 +105,7 @@ export default {
       this.$nextTick(() => this.$refs.requestButton?.$el.focus())
     },
     startChat(data) {
+      this.detailReturn = "chat"
       this.$refs.dataList.select(data.group_id ? "group" : "private", data.group_id || data.user_id)
       this.$refs.chatWindow.startChat(data)
     },
@@ -107,12 +115,12 @@ export default {
       this._selection = null
       this.selecting = false
     },
-    async getDetail(type, id) {
+    async getDetail(type, id, openChat = true) {
       const request = this._selection = {}
       this.selecting = true
       try {
-        const found = await this.$refs.detailInfo.loadDetail(type, id)
-        if (found && request === this._selection) this.showMobileView("chat")
+        const found = await this.$refs.detailInfo.loadDetail(type, id, openChat)
+        if (found && request === this._selection) this.showMobileView(openChat ? "chat" : "detail")
       } finally {
         if (request === this._selection) this.selecting = false
       }
@@ -156,8 +164,8 @@ export default {
 .chat-container { container:contact-chat / size; }
 .mobile-bar,.back-to-list,.show-detail { display:none; }
 @container workspace (width > 1024px) {
-  .workspace:has(.chat-empty) .chat-container { grid-column:2/-1; }
-  .workspace:has(.chat-empty) .detail-container { display:none; }
+  .mobile-view-list .workspace:has(.chat-empty) .chat-container { grid-column:2/-1; }
+  .mobile-view-list .workspace:has(.chat-empty) .detail-container { display:none; }
 }
 @container workspace (max-width:1024px) {
   .workspace { grid-template-columns:260px minmax(0,1fr); }

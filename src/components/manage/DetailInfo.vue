@@ -145,16 +145,14 @@
             </div>
           </div>
 
-          <div v-if="menuAvailable('/plugin-policy')" class="flex items-center justify-between mb-6">
+          <div v-if="policyTarget" class="flex items-center justify-between mb-6">
             <span :style="{ color: 'var(--el-text-color-regular)' }"
-              >插件与被动:</span
+              >本群策略</span
             >
-            <el-button
-              type="text"
-              title="在插件策略中设置本群的插件与被动技能"
-              @click="openPolicy"
-              >前往插件策略</el-button
-            >
+            <div class="policy-links">
+              <el-button type="text" :disabled="saving" @click="openPolicy('plugins')">插件</el-button>
+              <el-button type="text" :disabled="saving" @click="openPolicy('tasks')">被动技能</el-button>
+            </div>
           </div>
 
           <div class="flex justify-end">
@@ -203,6 +201,13 @@ export default {
     }
   },
   computed: {
+    policyTarget() {
+      const { bot_id, group_id, platform_scope, channel_id } = this.data
+      if (this.detailType !== "group" || !this.menuAvailable("/plugin-policy") ||
+        !bot_id || bot_id !== this.$store.state.botInfo?.storage_bot_id ||
+        platform_scope !== "qq_client" || !group_id || channel_id) return null
+      return { bot_id, group_id, platform_scope, channel_id: "", scope: "group" }
+    },
     hasChart() { return Object.keys(this.data.like_plugin || {}).length > 0 },
   },
   mounted() {
@@ -220,8 +225,16 @@ export default {
     /**
      * 打开插件策略页面并定位到当前群
      */
-    openPolicy() {
-      this.$router.push({ path: "/plugin-policy", query: { bot_id: this.data.bot_id || this.botId, group_id: this.data.group_id } })
+    async openPolicy(kind) {
+      const target = this.policyTarget
+      if (!target || this.saving) return
+      const { origin, status, level } = this.data
+      if (origin.status !== status || origin.level !== level) {
+        try {
+          await this.$confirm("群唤醒状态或群等级尚未保存。", "前往本群策略？", { confirmButtonText: "放弃并前往", cancelButtonText: "继续编辑" })
+        } catch { return }
+      }
+      if (target === this.policyTarget) this.$router.push({ path: "/plugin-policy", query: { ...target, kind } })
     },
     async commit() {
       if (this.saving || this.detailType !== "group") return
@@ -304,6 +317,7 @@ export default {
 
 <style scoped>
 .detail-info { overflow-wrap:anywhere; }
+.policy-links .el-button { min-width:44px; min-height:44px; }
 .identity-badge { background:var(--palette-stamp); color:var(--palette-on-stamp); border-radius:var(--radius-tag); }
 .detail-section { border-radius:var(--palette-radius); }
 

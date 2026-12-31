@@ -238,7 +238,7 @@ export default {
       this.checkPopover = false; this.checking = true
       try {
         const data = await this.checker(this.buildValue(), this.checkItems)
-        this.resolved = data.resolved_profile; this.check = data.check; this.checkedName = this.draft.name.trim()
+        this.resolved = data.resolved_profile; this.check = { ...data.check, draft_only: data.draft_only }; this.checkedName = this.draft.name.trim()
         this.$message.success(`核验完成：${checkSummary(data.results) || "连通正常"}`)
       } catch (error) { this.$message.error(apiErrorDetail(error, "模型核验失败。")) }
       finally { this.checking = false }
@@ -247,7 +247,7 @@ export default {
       const error = this.validate()
       if (error) return this.$message.warning(error)
       const value = this.buildValue()
-      const keep = value.name === this.raw.name || value.name === this.checkedName
+      const keep = !this.check?.draft_only && (value.name === this.raw.name || value.name === this.checkedName)
       if (keep && this.resolved) value.resolved_profile = this.resolved
       if (keep && this.check) value.check = this.check
       this.$emit("save", value)

@@ -124,7 +124,7 @@
               </template>
               <template v-else>
                 <label class="field-label">导入的数据表</label>
-                <el-select v-model="includedTables" :disabled="restoreParametersLocked" multiple filterable style="width: 100%" placeholder="选择需要导入的数据表">
+                <el-select v-model="includedTables" :disabled="restoreParametersLocked" multiple filterable collapse-tags style="width: 100%" placeholder="选择需要导入的数据表">
                   <el-option v-for="name in Object.keys(backupSummary.database.tables)" :key="name" :label="name" :value="name" />
                 </el-select>
               </template>
@@ -147,6 +147,10 @@
                 <el-checkbox v-for="key in backupSummary.categories" :key="key" :label="key">{{ categoryLabels[key] || key }}</el-checkbox>
               </el-checkbox-group>
               <p class="field-hint">数据库始终导入；勾选的文件按路径覆盖，不受数据库增量策略保护。</p>
+              <RestorePluginScope
+                :scope="pluginScope" :rows="backupSummary.database.tables" :tables.sync="includedTables"
+                :disabled="restoreParametersLocked" @include-code="restoreCategories.push('plugins')"
+              />
               <p class="field-hint">预检会集中列出可选异常，勾选要跳过的项目，其余重新检查。必要项失败时停止恢复。</p>
               <el-checkbox v-model="skipFailed" :disabled="restoreParametersLocked">自动跳过无法安装的可选依赖及对应插件</el-checkbox>
 
@@ -437,7 +441,8 @@
 import { newOperationId } from "@/utils/plugin-operation"
 import { formatBytes } from "@/utils/utils"
 import RestoreProgress from "@/components/system/RestoreProgress.vue"
-import { restoreRetryPayload, restoreModes, restoreModeHint, restoreOptions, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase, nativeRecoveryHint } from "@/utils/migrationRestore"
+import RestorePluginScope from "@/components/system/RestorePluginScope.vue"
+import { restoreRetryPayload, restoreModes, restoreModeHint, restoreOptions, restorePreparationLabels, restoreStateLabels, restoreDatabasePhase, nativeRecoveryHint, restorePluginScope } from "@/utils/migrationRestore"
 import { getAuthToken } from "@/utils/auth-token"
 import { uploadBackupInChunks } from "@/utils/chunk-upload"
 import { reasonLabels } from "@/utils/plugin-operation"
@@ -488,7 +493,7 @@ const restoreRunningStates = ["preparing", "pending", "snapshot_ready", "applyin
 
 export default {
   name: "SettingForm",
-  components: { RestoreProgress, DisplayAddress, DatabaseFields, ProbeResult },
+  components: { RestoreProgress, RestorePluginScope, DisplayAddress, DatabaseFields, ProbeResult },
   data() {
     return {
       mahiroArt: paletteAsset("setup.jpg"),
@@ -605,8 +610,9 @@ export default {
       const access = this.backupSummary?.restored_access
       return access?.password_set ? access.username || "" : ""
     },
+    pluginScope() { return restorePluginScope(this.backupSummary, this.restoreMode, this.includedTables, this.restoreCategories) },
     canRestore() {
-      return Boolean(this.backupSummary && this.accountReady && (this.restoreMode === "replace_database" || this.includedTables.length > 0) && this.results.database && this.results.database.status !== "error" && !this.restoreParametersLocked)
+      return Boolean(this.backupSummary && this.accountReady && this.pluginScope.ready && this.results.database && this.results.database.status !== "error" && !this.restoreParametersLocked)
     },
     restoreTaskRunning() {
       return restoreRunningStates.includes(this.restoreTask.state)
@@ -1044,7 +1050,7 @@ export default {
       const confirmationInput = JSON.stringify([this.restoreMode, this.backupBeforeReplace, this.includedTables, this.restoreCategories, this.sourceBinding, this.skipFailed, this.database, this.account])
       this.restoreConfirming = true
       try {
-        await this.$confirm(this.restoreModeDescription + "准备通过后切换并导入，完成后使用目标端管理员 " + this.account.username + " 登录。", "确认恢复", { type: "warning", confirmButtonText: "开始恢复", cancelButtonText: "取消" })
+        await this.$confirm(this.restoreModeDescription + this.pluginScope.confirmation + "准备通过后切换并导入，完成后使用目标端管理员 " + this.account.username + " 登录。", "确认恢复", { type: "warning", confirmButtonText: "开始恢复", cancelButtonText: "取消" })
       } catch { return } finally { this.restoreConfirming = false }
       if (!this.canRestore || confirmationInput !== JSON.stringify([this.restoreMode, this.backupBeforeReplace, this.includedTables, this.restoreCategories, this.sourceBinding, this.skipFailed, this.database, this.account])) return
       if (!this.claimed || this.disposed) return

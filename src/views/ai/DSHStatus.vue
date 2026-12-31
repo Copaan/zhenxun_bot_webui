@@ -21,6 +21,24 @@
             <template v-if="installed">托管已安装 v{{ installed }} · </template>
             {{ runtimeSummary }}
           </p>
+          <template v-if="sdk && !statusStale && status.connected">
+            <p class="overview-note">宿主连接不代表模型可用。测试使用执行端的默认模型，已有会话的实际模型请查看运行记录。</p>
+            <div v-for="(route, mode) in status.model_routes" :key="mode" class="probe-route">
+              <div class="probe-heading">
+                <strong>{{ mode === 'chat' ? '普通聊天' : '共享 Agent' }} · {{ route.model || '模型未知' }}</strong>
+                <el-button size="small" plain type="primary" :loading="busy === 'probe-' + mode"
+                  :disabled="!route.revision || dirty || loading || configSaving || Boolean(busy) || choice.busy || transport !== 'sdk'"
+                  @click="probeModel(mode, route)">测试模型</el-button>
+              </div>
+              <p class="muted">{{ [route.provider, route.host, '凭据代次 ' + route.generation].filter(Boolean).join(' · ') }}</p>
+              <p v-if="!route.revision" class="draft-tip">未确认运行线路与配置一致，请重新配置并连接。</p>
+              <p v-else-if="busy === 'probe-' + mode" class="muted">正在检查流式响应与工具回传，模型测试最多等待 90 秒…</p>
+              <template v-else>
+                <p :class="!route.probe ? 'muted' : route.probe.stage === 'done' ? 'probe-pass' : 'draft-tip'">{{ modelProbeSummary(route.probe) }}</p>
+                <p v-if="route.probe" class="muted">上次测试 {{ new Date(route.probe.checked_at * 1000).toLocaleString() }} · 尝试次数：{{ route.probe.requests }} · {{ (route.probe.elapsed_ms / 1000).toFixed(1) }} 秒</p>
+              </template>
+            </div>
+          </template>
           <p v-if="status && transport && transport !== status.transport" class="draft-tip">以上是{{ transportLabel }}状态；{{ dirty ? '编辑中的连接尚未验证。' : '所选配置与运行状态不一致。' }}</p>
           <p v-else-if="dirty && status" class="draft-tip">状态来自已保存的配置，草稿尚未验证。</p>
           <p v-if="!statusStale && status && (!status.connected || status.mapping_trusted === false)" class="overview-note">{{ status.reason }}</p>
@@ -42,7 +60,7 @@
                 <p v-if="profile.backup">备份：<code>{{ profile.backup }}</code></p>
               </template>
             </template>
-            <p v-if="status.last_check">最近双向检查{{ checkTime }}：{{ checkLabel }}</p>
+            <p v-if="status.last_check">最近执行器连接检查{{ checkTime }}：{{ checkLabel }}</p>
           </details>
         </div>
         <el-alert v-if="status && status.restart_required" :title="status.restart_reason" type="warning" :closable="false" show-icon />
@@ -86,15 +104,17 @@
         </div>
         <p>{{ row.shared ? '共享 Agent' : '普通聊天' }}<template v-if="row.name"> · {{ row.name }}</template><template v-if="sdk && row.shared"> · {{ permission(row) }}</template></p>
         <p class="muted">远端：<code v-if="row.created">{{ row.remote_id }}</code><template v-else>首次运行时建立</template></p>
+        <p v-if="row.continuity && !statusStale && !row.inflight && !['previous_unknown', 'missing', 'filtered'].includes(row.reason_code)" class="muted">{{ row.continuity }}</p>
         <div class="run-state" :class="{ 'is-running': row.local_running }">
           <span>{{ statusStale ? '状态待确认' : row.stop_state_label || '状态待确认' }}</span>
-          <el-button v-if="row.inflight && row.inflight.run_id" size="mini" type="warning" plain :disabled="!allows(row, 'stop') || statusStale || Boolean(busy) || configSaving || loading" @click="stopRun(row)">停止当前轮次</el-button>
+          <el-button v-if="allows(row, 'recover')" size="mini" type="primary" plain :disabled="statusStale || Boolean(busy) || configSaving || loading" @click="sessionAction(row, 'recover')">从可见历史恢复</el-button>
+          <el-button v-if="row.inflight && row.inflight.run_id" size="mini" type="warning" plain :disabled="!allows(row, 'stop') || statusStale || Boolean(busy) || configSaving || loading" @click="sessionAction(row, 'stop')">停止当前轮次</el-button>
         </div>
       </article>
       <el-collapse class="dsh-notes"><el-collapse-item><span slot="title" class="notes-title"><i class="el-icon-info" />能力与操作说明</span><ul><li>图片由 DSH 识别。聊天工具按当前用户和人设授权；普通群聊与私聊不开放宿主工具。</li><li>共享 Agent 的工具与后台任务由 DSH 管理；停止当前轮次不代表后台任务全部结束。</li><li>重置仅清空真寻短期记录并解除绑定，远端历史保留在 {{ sdk ? 'DSH 独立 SDK' : 'DSH 桌面端' }}。</li><li>模型临时错误最多尝试 5 次；不会自动重发用户输入或补发未知结果。</li></ul></el-collapse-item></el-collapse>
     </section>
     <el-dialog title="接入已有远端会话" :visible.sync="choice.visible" width="min(680px, 94vw)" append-to-body>
-      <p class="muted">接入后作为共享 Agent 新对话，保留原历史与配置（旧对话保留在「会话」页）。</p><p class="session-risk">全体超管与控制台共享此 Agent，群回复可能引用其他入口上下文。</p>
+      <p class="muted">接入后作为共享 Agent 新对话，保留原历史与配置（旧对话保留在「会话」页）。</p><p class="session-risk">全体超管与控制台共享此 Agent。切换后不会合并原生待办或工具状态，群回复可能引用其他入口上下文。</p>
       <el-alert v-if="choice.listError" :title="choice.listError" type="warning" :closable="false" show-icon />
       <el-select v-model="choice.selected" filterable @change="loadDetail" clearable :placeholder="sdk ? '搜索 SDK 会话' : '搜索桌面会话'" style="width: 100%" :disabled="configSaving || choice.busy || choice.loading || Boolean(choice.listError)"><el-option v-for="item in choice.items" :key="item.remote_id" :value="item.remote_id" :disabled="item.running || item.remote_id === choice.current" :label="(item.remote_id === choice.current ? '[当前] ' : item.archived ? '[已归档] ' : '') + item.title + ' · ' + item.preset" /></el-select>
       <div v-if="selectedSession" class="dsh-selection"><p v-if="choice.detailError">{{ choice.detailError }}</p><template v-else><p>下轮模型：{{ selectedSession.model?.model || '未记录' }} · 思考：{{ selectedSession.model?.reasoningEffort || '未记录' }}</p><p>上次实际模型：{{ selectedSession.last_used_model?.model || '未记录' }}</p><p>预设：{{ selectedSession.preset }} · {{ selectedSession.plan == null ? '模式未记录' : selectedSession.plan.pending || selectedSession.plan.active ? '计划模式' : '执行模式' }} · 工作目录：{{ selectedSession.cwd || '未记录' }}</p></template></div>
@@ -106,6 +126,7 @@
 <script>
 import { capability, dshReply, replyName } from "@/utils/reply-status"
 import DSHConnection from "./DSHConnection.vue"
+import { modelProbeSummary } from "@/utils/run-feedback"
 import { apiErrorDetail } from "@/utils/api-error"
 import { getAuthToken, hasValidAuthToken } from "@/utils/auth-token"
 import { businessNetworkEpoch, isBusinessNetworkFrozen, onBusinessNetworkChange } from "@/utils/restart-network"
@@ -168,7 +189,7 @@ export default {
       if (this.status.handoff_phase === "waiting") return "等待任务收尾"
       if (this.status.handoff_phase === "automatic") return "下次运行自动更新宿主"
       if (this.status.restart_required) return "请先重启旧宿主"
-      return "已连通"
+      return this.sdk ? "宿主已连接" : "已连通"
     },
     selectionReason() {
       if (this.statusStale || !this.runner) return "请先刷新执行器状态。"
@@ -210,24 +231,60 @@ export default {
     this.unlisten?.()
   },
   methods: {
+    modelProbeSummary,
+    async probeModel(mode, route) {
+      const seq = this.seq, epoch = businessNetworkEpoch(), token = getAuthToken()
+      const current = () => !this.disposed && !this.statusStale && !this.configSaving && !document.hidden &&
+        this.seq === seq && this.status?.model_routes?.[mode] === route &&
+        epoch === businessNetworkEpoch() && !isBusinessNetworkFrozen() && token === getAuthToken() && hasValidAuthToken()
+      if (!current() || !route.revision || this.busy || this.loading) return
+      try {
+        const target = [mode === "chat" ? "普通聊天" : "共享 Agent", route.provider, route.host, route.model].filter(Boolean).join(" · ")
+        await this.$confirm(`${target}。最多发起两次模型请求，可能产生费用。只使用合成测试内容和随机校验码，不读取聊天历史或执行真实工具。`,
+          "测试运行中的模型", { confirmButtonText: "确认测试", cancelButtonText: "取消" })
+      } catch (_) { return }
+      if (!current() || this.busy || this.$refs.connection?.dirty) return
+      this.busy = 'probe-' + mode
+      this.error = ''
+      try {
+        const response = await this.postRequest(this.url('/dsh/sdk/probe'), {
+          mode, revision: route.revision, confirmed_paid_request: true,
+        }, { ...QUIET, timeout: 120000 })
+        if (!current()) return
+        if (!response.suc || response.data?.revision !== route.revision) throw new Error('未确认测试结果，请刷新。')
+        this.$set(route, 'probe', response.data)
+      } catch (error) {
+        if (current()) {
+          this.$delete(route, 'probe')
+          this.error = apiErrorDetail(error, '测试结果未确认，请刷新核对，未自动重试。')
+        }
+      } finally { this.busy = '' }
+    },
     configurationBusy(value) { this.configSaving = value; if (value) { this.invalidate() } else if (this.statusStale) this.$nextTick(() => { if (this.statusStale && !this.configSaving) this.load() }) },
     configurationSaved() { this.error = ''; this.infoNotice = '配置已保存，正在重新确认执行器状态；当前显示上次结果。' },
     async refreshAll() { if (this.configSaving || this.busy || this.choice.busy) return; this.invalidate(); await Promise.all([this.$refs.connection?.refresh(), this.load()]) },
     hostCommand(action) { if (action === 'agent') this.hostAction('start', 'agent'); else if (['stop', 'stop-legacy'].includes(action)) this.hostAction(action) },
-    async stopRun(row) {
+    async sessionAction(row, action) {
       if (this.statusStale || this.configSaving || this.busy || this.choice.busy || this.disposed || document.hidden || isBusinessNetworkFrozen() || !hasValidAuthToken()) return
       this.invalidate()
       const epoch = businessNetworkEpoch(), token = getAuthToken(), seq = this.seq
       const current = () => !this.disposed && !document.hidden && seq === this.seq && epoch === businessNetworkEpoch() && token === getAuthToken() && hasValidAuthToken()
       this.busy = row.local_id
       try {
-        const response = await this.postRequest(this.url('/dsh/session/stop'), { remote_id: row.remote_id, expected_revision: row.revision, run_id: row.inflight.run_id }, QUIET)
+        const recover = action === 'recover'
+        if (recover) {
+          try { await this.$confirm('保留本地对话和旧远端存档。下次提问将新建远端，仅补入可恢复的可见消息，不迁移原生待办或重发上次请求。', '从可见历史恢复', { type: 'warning', confirmButtonText: '确认恢复', cancelButtonText: '取消' }) } catch (_) { return }
+          if (!current() || this.configSaving) return
+        }
+        const payload = recover ? { remote_id: row.remote_id, expected_revision: row.recovery_revision } : { remote_id: row.remote_id, expected_revision: row.revision, run_id: row.inflight.run_id }
+        const response = await this.postRequest(this.url('/dsh/session/' + action), payload, QUIET)
         if (!current()) return
         if (!response.suc) throw new Error(response.info)
+        if (recover) { this.$message.success(response.info); return }
         const confirmed = ['confirmed', 'foreground_confirmed', 'foreground_idle', 'target_removed', 'not_submitted'].includes(response.data?.state) && response.data?.local_done !== false
         if (confirmed) this.$message.success(response.info || '已确认本轮前台请求停止。')
         else this.$message.warning([response.info || '停止结果待核验。', response.data?.reason].filter(Boolean).join(' '))
-      } catch (error) { if (current()) this.$message.warning(apiErrorDetail(error, '停止结果待核验，请刷新；不会重新执行输入。')) }
+      } catch (error) { if (current()) this.$message.warning(apiErrorDetail(error, '操作结果待核验，请刷新；不会重新执行输入。')) }
       finally { try { if (current()) await this.load() } finally { this.busy = '' } }
     },
     async hostAction(action, mode = 'chat') {
@@ -355,6 +412,11 @@ export default {
 .ready-chip.is-ready { color:var(--success-color); }
 .ready-chip i { font-weight:bold; }
 .overview-note,.diagnostics,.draft-tip { margin:9px 0 0; }
+.probe-route { flex-basis:100%; padding:10px 12px; margin-top:10px; background:var(--palette-paper); border-radius:10px; font-size:13px; }
+.probe-heading { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px; }
+.probe-heading strong { min-width:0; flex:1 1 150px; }
+.probe-route p { margin:4px 0 0; }
+.probe-pass { color:var(--success-color); }
 .diagnostics summary,.alert-text summary { cursor:pointer; line-height:1.8; }
 .diagnostics p,.binding p { margin:4px 0; }
 .draft-tip,.session-risk { color:var(--warning-color); font-size:13px; }

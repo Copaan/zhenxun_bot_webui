@@ -33,7 +33,7 @@
       </template>
       <template v-else>
         <h3>导入的数据表</h3>
-        <el-select v-model="includedTables" multiple filterable placeholder="选择需要导入的数据表" style="width: 100%">
+        <el-select v-model="includedTables" multiple filterable collapse-tags placeholder="选择需要导入的数据表" style="width: 100%">
           <el-option v-for="name in Object.keys(summary.database.tables)" :key="name" :label="name" :value="name" />
         </el-select>
       </template>
@@ -46,6 +46,10 @@
       <el-checkbox-group v-model="categories" class="backup-categories">
         <el-checkbox v-for="key in summary.categories" :key="key" :label="key">{{ labels[key] || key }}</el-checkbox>
       </el-checkbox-group>
+      <RestorePluginScope
+        :scope="pluginScope" :rows="summary.database.tables" :tables.sync="includedTables"
+        :disabled="submitting || confirming" @include-code="categories.push('plugins')"
+      />
       <el-alert v-if="access" type="warning" :closable="false" show-icon title="恢复配置会改变 WebUI 的访问方式">
         <p v-if="access.moved">恢复后 WebUI 改为通过 <b>{{ access.urls[0] }}</b> 访问，当前地址将无法打开。</p>
         <p v-if="access.username">恢复后需使用备份中的管理员账号 <b>{{ access.username }}</b> 及其密码重新登录。</p>
@@ -64,7 +68,7 @@
     <span slot="footer">
       <el-button @click="$emit('close')">取消</el-button>
       <el-button v-if="!summary" type="primary" :loading="loading" :disabled="item && item.encrypted && !password" @click="load">读取备份</el-button>
-      <el-button v-else type="danger" :loading="submitting" :disabled="confirming || (restoreMode !== 'replace_database' && !includedTables.length)" @click="submit">开始恢复</el-button>
+      <el-button v-else type="danger" :loading="submitting" :disabled="confirming || !pluginScope.ready" @click="submit">开始恢复</el-button>
     </span>
   </el-dialog>
 </template>
@@ -74,9 +78,11 @@ import { apiErrorDetail } from "@/utils/api-error"
 import { isAuthenticationExpired } from "@/utils/auth-session"
 import { newOperationId } from "@/utils/plugin-operation"
 import { formatBytes } from "@/utils/utils"
-import { restoreModes, restoreModeHint, restoreOptions, nativeRecoveryHint } from "@/utils/migrationRestore"
+import { restoreModes, restoreModeHint, restoreOptions, nativeRecoveryHint, restorePluginScope } from "@/utils/migrationRestore"
+import RestorePluginScope from "@/components/system/RestorePluginScope.vue"
 export default {
   name: "BackupRestoreDialog",
+  components: { RestorePluginScope },
   props: {
     visible: { type: Boolean, default: false },
     item: { type: Object, default: null },
@@ -86,6 +92,7 @@ export default {
     return { restoreModes, nativeRecoveryHint, restoreMode: "empty", backupBeforeReplace: true, includedTables: [], sourceBinding: "", operationId: "", operationInput: "", confirming: false, password: "", summary: null, categories: [], skipFailed: false, loading: false, submitting: false, error: "" }
   },
   computed: {
+    pluginScope() { return restorePluginScope(this.summary, this.restoreMode, this.includedTables, this.categories) },
     modeHint() { return restoreModeHint(this.restoreMode) },
     access() {
       const access = this.summary?.restored_access
@@ -130,12 +137,12 @@ export default {
       finally { if (!this.disposed && generation === this.requestGeneration) this.loading = false }
     },
     async submit() {
-      if (this.submitting || this.confirming || (this.restoreMode !== "replace_database" && !this.includedTables.length)) return
+      if (this.submitting || this.confirming || !this.pluginScope.ready) return
       const confirmationGeneration = this.requestGeneration
       const confirmationInput = JSON.stringify([this.restoreMode, this.backupBeforeReplace, this.includedTables, this.categories, this.sourceBinding, this.skipFailed])
       this.confirming = true
       const moved = this.access?.moved ? `恢复后请通过 ${this.access.urls[0]} 访问 WebUI。` : ""
-      try { await this.$confirm(`将从「${this.item.name}」恢复。` + this.modeHint + (this.restoreMode === "replace_database" && !this.backupBeforeReplace ? "原数据没有完整备份保护。" : "") + "准备通过后切换并导入。" + moved, "确认恢复", { type: "warning", confirmButtonText: "开始恢复" }) } catch { return } finally { this.confirming = false }
+      try { await this.$confirm(`将从「${this.item.name}」恢复。` + this.modeHint + this.pluginScope.confirmation + (this.restoreMode === "replace_database" && !this.backupBeforeReplace ? "原数据没有完整备份保护。" : "") + "准备通过后切换并导入。" + moved, "确认恢复", { type: "warning", confirmButtonText: "开始恢复" }) } catch { return } finally { this.confirming = false }
       if (this.submitting || confirmationGeneration !== this.requestGeneration || confirmationInput !== JSON.stringify([this.restoreMode, this.backupBeforeReplace, this.includedTables, this.categories, this.sourceBinding, this.skipFailed])) return
       if (this.disposed || !this.visible || isAuthenticationExpired()) return
       const generation = this.requestGeneration

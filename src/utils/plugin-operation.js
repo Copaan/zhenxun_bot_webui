@@ -293,6 +293,9 @@ export function storeOperationResult(response, action) {
   const data = response.data || {}
   const mode = data.apply_mode
   if (mode === "failed" && data.stage && !data.load_failed) return storeFailureResult(data, action)
+  if (mode === "hot_reloaded" && data.notes?.includes("plugin_cache_pending")) {
+    return pluginOperationResult({ result: data, action }, false, "zhenxun")
+  }
   if (data.startup_error || ['restart_pending', 'preparing', 'applying', 'verifying', 'attention_required', 'recovery_required', 'unknown', 'cleanup_pending', 'rolled_back'].includes(mode) || data.transaction_state || data.preparation_only || data.rollback_confirmed || data.verification_confirmed) {
     return pluginOperationResult({ result: data, action }, data.restart_available, 'zhenxun')
   }
@@ -359,6 +362,14 @@ export function pluginOperationResult(entry, restartAvailable = false, store = "
       status: "pending", title: "插件已安装，" + cause, applyMode: mode,
       message: "文件和依赖已保留，但本次启动未启用该插件。请查看启动诊断，排除问题后重载插件或重启，无需重复安装。",
       reason: result.startup_error, restartAvailable: false,
+    }
+  }
+  if (store === "zhenxun" && applied && mode === "hot_reloaded" && result.notes?.includes("plugin_cache_pending")) {
+    const action = storeActionLabels[entry.action || result.action] || "变更"
+    return {
+      status: "pending", title: `插件已${action}，运行时缓存待同步`, applyMode: mode,
+      message: "操作已完成，部分插件状态可能暂时不可用。系统会自动重试同步，无需重复操作。",
+      restartAvailable: false,
     }
   }
   const skipped = (applied && Boolean(result.load_failed)) || loadFailed
