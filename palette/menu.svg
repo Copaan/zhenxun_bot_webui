@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56" width="56" height="56">
+  <defs>
+    <path id="curl" d="M23 16C24 5 35 1 42 8c-7-1-11 2-12 9Z" fill="#ffce72"/>
+    <g id="lines">
+      <rect x="5" y="13" width="46" height="8.4" rx="4.2" fill="#ff8ca8"/>
+      <rect x="5" y="27" width="46" height="8.4" rx="4.2" fill="#ffcf70"/>
+      <rect x="5" y="41" width="30" height="8.4" rx="4.2" fill="#83d9c8"/>
+    </g>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#fff" fill="#fff" stroke-width="7.5">
+      <use href="#curl"/><use href="#lines"/>
+    </g>
+    <g stroke="#382e49" stroke-width="3.1">
+      <use href="#curl"/><use href="#lines"/>
+    </g>
+    <path d="M11 17h7" fill="none" stroke="#ffe3eb" stroke-width="2.5"/>
+  </g>
+</svg>
