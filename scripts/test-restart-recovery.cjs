@@ -606,6 +606,80 @@ test("migration lookup never substitutes a previous result after an uncertain su
   assert.deepEqual(queries, [["/api/configure/backup/restore", "original"], ["/api/configure/backup/restore", undefined]])
 })
 
+function conflictPage(name) {
+  const stubs = [
+    "@/utils/dirty-state",
+    "@/components/plugin/UpdateDialog.vue", "@/components/plugin/PluginRangeDialog.vue",
+    "./PolicyFeatures.vue", "./FeatureGroups.vue", "./RunRecords.vue", "./AgentConsole.vue",
+    "./SessionList.vue", "./DSHStatus.vue", "./SceneSettings.vue", "./AIStats.vue", "./AIProactive.vue",
+    "./AISocial.vue", "./AISkills.vue", "./AIKnowledge.vue", "./AIMemory.vue", "./AICharacters.vue", "./AIMcp.vue",
+  ]
+  const h = harness(undefined, Object.fromEntries(stubs.map(key => [key, {}])))
+  const page = h.load(name).default
+  const i = page.data.call({ $route: { path: "/ai/chat", query: {} } })
+  for (const [key, fn] of Object.entries(page.methods)) i[key] = fn.bind(i)
+  i.$root = { prefix: "/api" }
+  i.$confirm = async () => {}
+  i.messages = []
+  i.$message = { error: text => i.messages.push(text) }
+  i.putRequest = i.postRequest = i.deleteRequest = async () => {
+    throw Object.assign(Error("conflict"), { response: { status: 409, data: i.failure } })
+  }
+  return i
+}
+
+test("migration conflict: policy import and deletion distinguish maintenance, bindings and stale revisions", async () => {
+  const i = conflictPage("src/views/plugin-policy/PluginPolicy.vue")
+  const policy = { id: 1, name: "demo", revision: "old", bound_bot_ids: [] }
+  i.transferText = '{"draft":true}'
+  i.failure = { detail: { code: "runtime_mutation_busy", message: "迁移中" } }
+  await i.importTransfer()
+  assert.match(i.messages.pop(), /^迁移中/)
+  i.failure = { detail: { code: "plugin_policy_in_use", message: "策略仍被账号使用" } }
+  await i.deletePolicy(policy)
+  assert.match(i.messages.pop(), /^策略仍被账号使用/)
+  i.failure = { detail: { code: "plugin_policy_revision_conflict" } }
+  await i.importTransfer()
+  await i.deletePolicy(policy)
+  assert.match(i.messages[0], /导入草稿保留/)
+  assert.match(i.messages[1], /策略已变化/)
+  assert.equal(i.transferText, '{"draft":true}')
+  assert.equal(i.transferBusy, false)
+  assert.equal(i.deletingPolicyId, null)
+})
+
+test("migration conflict: persona keeps the draft and only reports a revision conflict for a stale persona", async () => {
+  const i = conflictPage("src/views/ai/AIChat.vue")
+  Object.assign(i.draft, { id: 1, prompt: "draft" })
+  i.failure = { detail: "迁移中" }
+  await i.savePersona()
+  i.failure = { message: "startup_in_progress", info: "启动中" }
+  await i.savePersona()
+  i.failure = { detail: { code: "persona_revision_conflict" } }
+  await i.savePersona()
+  assert.deepEqual(i.messages.slice(0, 2), ["迁移中", "启动中"])
+  assert.match(i.messages[2], /草稿已保留/)
+  assert.equal(i.draft.prompt, "draft")
+  assert.equal(i.busy, "")
+})
+
+test("migration conflict: AI switch refreshes only on a policy revision conflict", async () => {
+  const i = conflictPage("src/views/ai/AIChat.vue")
+  i.switchRevision = "old"
+  i.$refs = { rangeDialog: { choose: async () => "BOTH" } }
+  let reads = 0
+  i.getRequest = async () => { reads++; return { suc: true, data: { revision: "new", supports_plugin_range: true, enabled: true } } }
+  i.failure = { detail: { code: "runtime_mutation_busy" } }
+  await i.toggleChatSwitch(true)
+  assert.equal(reads, 0)
+  assert.match(i.messages[0], /系统正忙/)
+  i.failure = { detail: { code: "plugin_policy_revision_conflict" } }
+  await i.toggleChatSwitch(true)
+  assert.equal(reads, 1)
+  assert.equal(i.switchRevision, "new")
+  assert.equal(i.busy, "")
+})
+
 function restorePage(setup) {
   const h = harness(undefined, {
     axios: {}, "@/utils/api": {}, "@/utils/api-error": { apiErrorDetail: (_, hint) => hint }, "@/utils/chunk-upload": {},

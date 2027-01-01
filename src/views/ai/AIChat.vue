@@ -284,7 +284,7 @@
 <script>
 import UpdateDialog from "@/components/plugin/UpdateDialog.vue"
 import PluginRangeDialog from "@/components/plugin/PluginRangeDialog.vue"
-import { isPartial, rangeError, rangeName, rangeWarning, switchPlugins } from "@/utils/plugin-range"
+import { isPartial, isPolicyRevisionConflict, rangeError, rangeName, rangeWarning, switchPlugins } from "@/utils/plugin-range"
 import RunRecords from "./RunRecords.vue"
 import AgentConsole from "./AgentConsole.vue"
 import SessionList from "./SessionList.vue"
@@ -529,7 +529,7 @@ export default {
         if (!result.publication_pending) this.$message.success("AI 聊天当前范围：" + (this.chatEnabled ? rangeName(this.chatBlockType) : "全局关闭"))
         if (this.$refs.dshPanel) this.$refs.dshPanel.refreshAll()
       } catch (error) {
-        if (error.response?.status === 409) {
+        if (isPolicyRevisionConflict(error)) {
           try {
             const latest = await this.request("get", "/chat/switch")
             if (!this.disposed) this.applySwitch(latest.data)
@@ -570,7 +570,7 @@ export default {
         await this.loadPersonas(); await this.loadGroups()
         this.selectPersona(this.personas.find((item) => item.id === response.data.id), true)
       } catch (error) {
-        if (error.response?.status === 409) { this.$message.error("人设已被其他操作修改，草稿已保留，请复制修改后重新加载。"); return }
+        if (error?.response?.data?.detail?.code === "persona_revision_conflict") { this.$message.error("人设已被其他操作修改，草稿已保留，请复制修改后重新加载。"); return }
         this.fail(error, "人设保存失败。")
       } finally { this.busy = "" }
     },

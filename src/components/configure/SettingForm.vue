@@ -122,7 +122,7 @@
               </el-radio-group>
               <p class="field-hint">{{ restoreModeDescription }}</p>
               <template v-if="restoreMode === 'replace_database'">
-                <el-checkbox v-model="backupBeforeReplace" :disabled="restoreParametersLocked">清空前完整备份目标数据库</el-checkbox>
+                <el-checkbox v-model="backupBeforeReplace" class="restore-option" :disabled="restoreParametersLocked">清空前完整备份目标数据库</el-checkbox>
                 <p v-if="backupBeforeReplace" class="field-hint">{{ nativeRecoveryHint }}</p>
                 <p v-if="!backupBeforeReplace" class="inline-result error">清空后原数据可能无法自动恢复。</p>
               </template>
@@ -156,7 +156,7 @@
                 :disabled="restoreParametersLocked" @include-code="restoreCategories.push('plugins')"
               />
               <p class="field-hint">预检会集中列出可选异常，勾选要跳过的项目，其余重新检查。必要项失败时停止恢复。</p>
-              <el-checkbox v-model="skipFailed" :disabled="restoreParametersLocked">自动跳过无法安装的可选依赖及对应插件</el-checkbox>
+              <el-checkbox v-model="skipFailed" class="restore-option" :disabled="restoreParametersLocked">自动跳过无法安装的可选依赖及对应插件</el-checkbox>
 
               <div class="section-divider" />
               <p class="field-hint restore-database-hint">数据会按所选模式导入这里的数据库；备份中的数据库地址不会沿用。</p>
@@ -450,7 +450,7 @@ import { isBusinessNetworkFrozen } from "@/utils/restart-network"
 import { canCancelRestore, migrationPhase, needsRestoreHandoff, restoreLookupStatus, readRestoreTask, restoreRunningStates, uncertainSubmission, restoreRetryPayload, restoreModes, restoreModeHint, restoreOptions, restoreStateLabels, restoreDatabasePhase, nativeRecoveryHint, restorePluginScope } from "@/utils/migrationRestore"
 import { getAuthToken } from "@/utils/auth-token"
 import { uploadBackupInChunks } from "@/utils/chunk-upload"
-import { reasonLabels } from "@/utils/plugin-operation"
+import { recoveryNotes, restoreCause, rollbackCause } from "@/utils/restoreFeedback"
 
 
 import { buildRestartTargets } from "@/utils/restart-targets"
@@ -649,8 +649,11 @@ export default {
       return "开始恢复"
     },
     restoreTaskMessage() {
+      const cause = restoreCause(this.restoreTask)
+      const notes = recoveryNotes(this.restoreTask).map(note => note.text)
       if (this.restoreTask.state === "recovery_required") {
-        return this.restoreTask.recovery_pending ? "已提交回滚，等待重启核验。" : "迁移回滚中断。请保留原备份，用管理员账号登录后进入「备份与迁移」检查，或停机后执行 uv run zx recover-restore 只读核验。"
+        if (this.restoreTask.recovery_pending) return "已提交回滚，等待重启核验。请勿重复提交。"
+        return [cause && "原任务失败：" + cause, ...notes, "请保留原备份，用管理员账号登录后进入「备份与迁移」检查，或停机后执行 uv run zx recover-restore 只读核验。"].filter(Boolean).join(" ")
       }
       const databasePhase = restoreDatabasePhase(this.restoreTask)
       if (databasePhase) return databasePhase + "，请等待当前阶段完成，不要重复提交。"
@@ -664,10 +667,8 @@ export default {
         if (this.restoreNeedsAttention) return "准备暂未完成，请处理当前问题后继续原任务，或取消本次恢复。"
         return "准备通过后将自动切换并导入，请勿重复提交。"
       }
-      const names = { target_database: "目标数据库", original_instance: "原实例启动", dependencies: "依赖层", files: "文件", orm: "插件 ORM" }
-      const states = { confirmed: "已确认", pending: "等待核验", unconfirmed: "结果未确认", not_applicable: "无需回退" }
-      const components = Object.entries(this.restoreTask.rollback_components || {}).map(([name, state]) => (names[name] || name) + "：" + (states[state] || state)).join("；")
-      return "原恢复任务：" + (restoreStateLabels[this.restoreTask.state] || this.restoreTask.state) + "。" + (this.restoreTask.rollback_error || this.restoreTask.error || (this.restoreTaskRunning ? "正在续查原任务，请勿重复上传或提交。" : "")) + (components ? " " + components : "")
+      const label = restoreStateLabels[this.restoreTask.state] || this.restoreTask.state
+      return ["原恢复任务：" + label, cause || (this.restoreTaskRunning && "正在续查原任务，请勿重复上传或提交。"), ...notes].filter(Boolean).join(" ")
     },
     canApply() {
       const noErrors = this.reviewItems.every((item) => item.status !== "error")
@@ -986,10 +987,7 @@ export default {
           return
         }
         if (!["failed", "rolled_back", "rollback_failed", "recovery_required"].includes(status.state)) return
-        const label = reasonLabels[status.error_code]
-        this.lastRestoreError = status.rollback_error
-          || (label ? `依赖无法安装：${label}${status.error_detail ? `（${status.error_detail}）` : ""}` : status.error)
-          || "未知错误"
+        this.lastRestoreError = restoreCause(status) || rollbackCause(status) || "原因待核验"
       } catch (error) { this.lastRestoreError = "" }
     },
     async uploadBackup(event) {
@@ -1199,6 +1197,7 @@ h1 { font:normal 28px/1.3 var(--palette-display); }
 .restore-modes .el-radio { margin-right: 0; white-space: normal; }
 .restore-categories { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
 .restore-categories .el-checkbox { margin-right: 0; }
+.restore-option.el-checkbox { display: flex; align-items: baseline; margin-right: 0; white-space: normal; }
 .restore-database-hint { margin-bottom: 14px; }
 .last-restore { margin-bottom: 16px; }
 .restore-progress { margin-bottom: 28px; padding: 20px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-color-hover); overflow-wrap: anywhere; }

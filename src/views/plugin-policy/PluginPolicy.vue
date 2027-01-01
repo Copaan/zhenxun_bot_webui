@@ -259,7 +259,7 @@ import { apiErrorDetail } from "@/utils/api-error"
 import { chatGroupId } from "@/views/ai/chatGroups"
 import PluginRangeDialog from "@/components/plugin/PluginRangeDialog.vue"
 import UpdateDialog from "@/components/plugin/UpdateDialog.vue"
-import { isPartial, rangeError, rangeWarning, switchPlugins } from "@/utils/plugin-range"
+import { isPartial, isPolicyRevisionConflict, rangeError, rangeWarning, switchPlugins } from "@/utils/plugin-range"
 import { accountLabel, accountName, effect, identityIndex, scopeName } from "./effect"
 import PolicyFeatures from "./PolicyFeatures.vue"
 import FeatureGroups from "./FeatureGroups.vue"
@@ -427,8 +427,10 @@ export default {
         else this.$message.success("策略已导入。")
         await this.loadAll()
         await this.loadTransfer()
-      } catch (error) { if (error !== "cancel" && error !== "close") this.$message.error(error?.response?.status === 409 ? "策略已变化，导入草稿保留，请核对后重新读取。" : apiErrorDetail(error, "导入失败")) }
-      finally { this.transferBusy = false }
+      } catch (error) {
+        if (error === "cancel" || error === "close") return
+        this.$message.error(isPolicyRevisionConflict(error) ? "策略已变化，导入草稿保留，请核对后重新读取。" : apiErrorDetail(error, "导入失败"))
+      } finally { this.transferBusy = false }
     },
     syncLocation() {
       const query = this.locationQuery
@@ -798,9 +800,8 @@ export default {
       this.policies = policies.data
     },
     async handleWriteError(error) {
-      const code = error?.response?.data?.detail?.code
-      if (code === "runtime_mutation_busy") return this.$message.warning("系统正在执行其他操作，本次未保存，请稍后重试。")
-      if (code !== "plugin_policy_revision_conflict") return this.$message.error(apiErrorDetail(error, "保存失败"))
+      if (error?.response?.data?.detail?.code === "runtime_mutation_busy") return this.$message.warning("系统正在执行其他操作，本次未保存，请稍后重试。")
+      if (!isPolicyRevisionConflict(error)) return this.$message.error(apiErrorDetail(error, "保存失败"))
       this.$message.warning("策略已变化，本次未保存，正在重新读取该目标。")
       if (!this.editingPolicy) return this.loadAll()
       const id = this.editingPolicy.id
@@ -879,7 +880,7 @@ export default {
         this[dialog] = false
         await this.loadAll()
       } catch (error) {
-        if (error?.response?.data?.detail?.code !== "plugin_policy_revision_conflict") return this.handleWriteError(error)
+        if (!isPolicyRevisionConflict(error)) return this.handleWriteError(error)
         this[dialog] = false
         this.$message.warning("策略或账号设置已变化，未保存。请重新选择并核对差异。")
         await this.loadAll()
@@ -904,7 +905,7 @@ export default {
           if (!this.destroyed) await this.loadAll()
         }
       } catch (error) {
-        this.$message.error(error?.response?.data?.detail?.code === "plugin_policy_revision_conflict" ? "账号设置已变化，请重新加载后再试" : apiErrorDetail(error, "删除账号失败"))
+        this.$message.error(isPolicyRevisionConflict(error) ? "账号设置已变化，请重新加载后再试" : apiErrorDetail(error, "删除账号失败"))
       } finally {
         this.deletingAccount = false
       }
@@ -926,7 +927,7 @@ export default {
         const resp = await this.deleteRequest(`${this.$root.prefix}/plugin-policy/policies/${policy.id}?expected_revision=${policy.revision}`, {}, { suppressErrorToast: true })
         if (resp.suc) { this.$message.success(resp.info); if (!this.destroyed) await this.loadAll() }
       } catch (error) {
-        if (error !== "cancel") this.$message.error(error?.response?.status === 409 ? "策略已变化，请重新加载后再试" : apiErrorDetail(error, "删除策略失败"))
+        if (error !== "cancel") this.$message.error(isPolicyRevisionConflict(error) ? "策略已变化，请重新加载后再试" : apiErrorDetail(error, "删除策略失败"))
       } finally {
         this.deletingPolicyId = null
       }

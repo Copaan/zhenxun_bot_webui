@@ -10,6 +10,7 @@ export const rangeOptions = [
 
 export const rangeName = value => rangeOptions.find(option => option.value === (value || "BOTH"))?.label
 export const isPartial = value => value === "GROUP" || value === "PRIVATE"
+export const isPolicyRevisionConflict = error => error?.response?.data?.detail?.code === "plugin_policy_revision_conflict"
 export const rangeWarning = "关闭后不保留原可用范围，再次开启时需重新选择。"
 
 export async function switchPlugins(vm, modules, blockType, revision, { setRange, notify = true } = {}) {
@@ -25,7 +26,7 @@ export async function switchPlugins(vm, modules, blockType, revision, { setRange
 export function rangeError(error) {
   const code = error?.response?.data?.detail?.code
   if (code === "runtime_mutation_busy") return "系统正忙，本次未保存，请稍后重试。"
-  if (code === "plugin_policy_revision_conflict") return "设置已变化，本次未保存，请核对最新状态。"
+  if (isPolicyRevisionConflict(error)) return "设置已变化，本次未保存，请核对最新状态。"
   if (error?.response?.status === 404 && !code) return "本体未提供范围设置接口，请更新本体。"
   return apiErrorDetail(error, "范围设置失败，请重新读取后核对。")
 }

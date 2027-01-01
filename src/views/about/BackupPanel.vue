@@ -131,7 +131,7 @@ import axios from "axios"
 import { getBaseUrl } from "@/utils/api"
 import { apiErrorDetail } from "@/utils/api-error"
 import { uploadBackupInChunks } from "@/utils/chunk-upload"
-import { reasonLabels, reasonText } from "@/utils/plugin-operation"
+import { recoveryNotes, restoreCause } from "@/utils/restoreFeedback"
 import { startRestartRecovery } from "@/utils/restart-recovery"
 import { formatBytes } from "@/utils/utils"
 import RestoreProgress from "@/components/system/RestoreProgress.vue"
@@ -210,24 +210,11 @@ export default {
     },
     restoreNotes() {
       const report = this.restore.dependencies || {}
-      const layer = report.layer || {}
-      const notes = []
+      const notes = recoveryNotes(this.restore)
       if (this.restore.recovery_archive) notes.push({ type: "info", text: "冲突配置已另存，请妥善保管：" + this.restore.recovery_archive })
       if (this.restore.historical_result) notes.push({ type: "warning", text: "这是历史记录，不代表已通过当前版本的迁移验证。" })
       if (this.restore.cleanup_error) notes.push({ type: "warning", text: "已确认的结果保持不变，临时材料待清理：" + this.restore.cleanup_error })
-      const rollbackLabels = { target_database: "目标数据库", original_instance: "原实例启动", dependencies: "依赖层", files: "文件", orm: "插件 ORM" }
-      const rollbackStates = { confirmed: "已确认", pending: "等待核验", unconfirmed: "结果未确认", not_applicable: "无需回退" }
-      Object.entries(this.restore.rollback_components || {}).forEach(([name, state]) => {
-        notes.push({ type: state === "unconfirmed" ? "warning" : "info", text: (rollbackLabels[name] || name) + "：" + (rollbackStates[state] || state) })
-      })
       if (this.restore.report?.preserved_tables?.length) notes.push({ type: "info", text: "已保留目标独有表：" + this.restore.report.preserved_tables.join("、") })
-      if (layer.state === "failed") {
-        notes.push({ type: "error", text: `插件依赖层安装失败，商店插件与恢复的依赖都未生效：${reasonText(layer.error_code)}${layer.detail ? `（${layer.detail}）` : ""}。请在插件商店查看依赖事务后处理。` })
-      } else if (layer.state === "pending") {
-        notes.push({ type: "info", text: this.restore.state === "preparing" ? "依赖候选尚未生效，原实例仍使用当前依赖；准备通过后自动切换。" : "插件依赖正在应用或等待启动验证。" })
-      } else if (layer.warnings?.length) {
-        notes.push({ type: "warning", text: `插件依赖已安装，但有以下问题未解决：${layer.warnings.join("；")}` })
-      }
       const implied = Object.entries(report.implied || {})
       if (implied.length) {
         notes.push({ type: "info", text: `以下依赖作为其他依赖的子依赖处理，按当前平台决定是否安装：${implied.map(([name, owner]) => `${name}（${owner}）`).join("、")}` })
@@ -242,9 +229,7 @@ export default {
       return notes
     },
     restoreError() {
-      const restore = this.restore
-      if (!restore.error_code || !reasonLabels[restore.error_code]) return restore.error
-      return `依赖无法安装：${reasonLabels[restore.error_code]}${restore.error_detail ? `（${restore.error_detail}）` : ""}`
+      return restoreCause(this.restore)
     },
     restoreWorking() {
       if (this.restoreOffline) return false
@@ -270,18 +255,18 @@ export default {
         rollback_target: { type: "warning", title: "正在回退目标数据库", detail: "仅撤销本任务变化，保留原有表和无关数据" },
         recovery_required: restore.recovery_pending
           ? { type: "info", title: "已提交回滚，等待重启核验", detail: "连接可能短暂中断，页面将自动续查。请勿重复提交。" }
-          : { type: "error", title: "迁移结果待核验", detail: "业务已暂停。请保留原备份和任务目录，先检查回滚条件。" },
+          : { type: "error", title: "迁移结果待核验", detail: this.restoreError ? "原任务失败：" + this.restoreError : "原任务失败原因待核验。" },
         done_partial: { type: "warning", title: restore.supplement_of ? "本轮补充完成，仍有未恢复项" : "已完成经确认的部分恢复",
           detail: restore.remaining?.length ? `来自 ${restore.name} · ${restore.remaining.length} 项可再次预检，请保留原备份。` : "未恢复内容见明细" },
         canceled: { type: "info", title: "任务已取消" },
         pending: { type: "info", title: migrationPhase(restore), detail: "候选已准备，正在停写排空并保存最终快照" },
         importing: { type: "info", title: `正在${action}：导入数据` },
-        failed_import: { type: "warning", title: "导入失败，正在回滚", detail: restore.error },
-        rollback_import: { type: "warning", title: "导入失败，正在回滚", detail: restore.error },
-        done: { type: incomplete ? "warning" : "success", title: incomplete ? `${action}完成，但有部分内容未生效` : `${action}完成`, detail: restore.kind === "switch" ? "已通过新数据库的启动验证" : `来自 ${restore.name}` },
-        failed: { type: "error", title: `${action}未执行`, detail: `${this.restoreError}。没有做任何改动。` },
-        rolled_back: { type: "warning", title: `${action}失败，已回滚到之前的状态`, detail: restore.error },
-        rollback_failed: { type: "error", title: `${action}失败，回滚也失败了`, detail: `导入错误：${restore.error}；回滚错误：${restore.rollback_error}。请检查数据库后手动处理。` },
+        failed_import: { type: "warning", title: "导入失败，正在回滚", detail: this.restoreError },
+        rollback_import: { type: "warning", title: "导入失败，正在回滚", detail: this.restoreError },
+        done: { type: incomplete ? "warning" : "success", title: action + (incomplete ? "完成，请查看提示" : "完成"), detail: restore.kind === "switch" ? "已通过新数据库的启动验证" : `来自 ${restore.name}` },
+        failed: { type: "error", title: action + "失败", detail: this.restoreError },
+        rolled_back: { type: "warning", title: action + "失败，已回滚到之前的状态", detail: this.restoreError },
+        rollback_failed: { type: "error", title: action + "失败，回滚未完成", detail: this.restoreError },
       }[restore.state] || { type: "info", title: restoreStateLabels[restore.state] || restore.state }
     },
   },
